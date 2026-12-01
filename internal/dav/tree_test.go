@@ -64,7 +64,7 @@ func (g *gate) wait(r *http.Request) {
 
 func (g *gate) RoundTrip(r *http.Request) (*http.Response, error) {
 	g.wait(r)
-	res, err := http.DefaultTransport.RoundTrip(r)
+	res, err := testHTTP.Transport.RoundTrip(r)
 	// An answer on its way when the gate closed waits too: a long-poll
 	// that a write ends mustn't bring the index past it.
 	g.wait(r)

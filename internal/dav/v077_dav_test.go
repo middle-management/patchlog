@@ -35,7 +35,10 @@ func (f *failRT) RoundTrip(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: f.status, Header: http.Header{"Retry-After": {"5"}, "Content-Type": {"application/json"}},
 			Body: io.NopCloser(strings.NewReader(`{"code":"unavailable","message":"try later"}`)), Request: r}, nil
 	}
-	return http.DefaultTransport.RoundTrip(r)
+	// testHTTP's pool, not http.DefaultTransport's: a parallel test's
+	// httptest.Server.Close closes the default one's idle connections,
+	// breaking a request in flight on one (a 502 where a 503 was due).
+	return testHTTP.Transport.RoundTrip(r)
 }
 
 // timeoutErr is a net.Error that timed out.

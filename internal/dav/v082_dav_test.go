@@ -304,7 +304,7 @@ func (f *v82NthRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	if f.next != nil {
 		return f.next.RoundTrip(r)
 	}
-	return http.DefaultTransport.RoundTrip(r)
+	return testHTTP.Transport.RoundTrip(r)
 }
 
 // v82Sweep fails each of a PUT's reads of the core in turn, one per

@@ -44,7 +44,7 @@ func TestGatewayDueRecheckCounts(t *testing.T) {
 			return &http.Response{StatusCode: 503, Header: http.Header{"Content-Type": {"application/json"}, "Retry-After": {"77"}},
 				Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body)), Request: r}, nil
 		}
-		return http.DefaultTransport.RoundTrip(r)
+		return testHTTP.Transport.RoundTrip(r)
 	})
 	srv := must(dav.New(dav.Options{Client: s.Client(t, client.WithHTTPClient(&http.Client{Transport: rt})), Namespaces: []string{"docs"},
 		Gateway: true, Logf: t.Logf, Now: clock, VerifyEvery: time.Minute}))
