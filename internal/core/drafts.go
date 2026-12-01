@@ -166,15 +166,16 @@ func (t *tx) schemaReadsServe(n *nsRow, w *nsRow) bool {
 }
 
 // copyRow is a revisions row with a given id in a resource of a given name,
-// anywhere in the deployment (revisions_by_id, D.2).
+// anywhere in the deployment (D.2), found by the id's key (revisions_id8,
+// idIs) and then whole.
 type copyRow struct {
 	seq, ns, res int64
 	state        int
 }
 
 func (t *tx) copyRows(id ids.ID, name string) []copyRow {
-	rows, err := t.Query(`SELECT r.seq, s.ns, s.res, s.state FROM revisions r JOIN resources s ON s.res = r.res
-		WHERE r.id = ? AND s.name = ? AND r.kind = 0 ORDER BY s.ns, r.seq`, id[:], name)
+	k, b := t.e.idArgs(id[:])
+	rows, err := t.Query(copyRowsSQL[b2i(t.e.pg)], k, b, name)
 	t.must(err)
 	defer rows.Close()
 	var out []copyRow
@@ -185,6 +186,28 @@ func (t *tx) copyRows(id ids.ID, name string) []copyRow {
 	}
 	t.must(rows.Err())
 	return out
+}
+
+// copyRowsSQL is copyRows' query by dialect. The revisions are found by
+// the key, across resources (revisions_id8), and each is then joined to
+// its resource by its primary key (TestIDKeyPlans: with no statistics
+// or current ones; SQLite statistics taken while resources was nearly
+// empty may scan it instead, which nothing here can rule out): driven from
+// the resources of the name instead, it would probe (res, key) or the key
+// once a resource of that name, in every namespace. In SQLite the CROSS
+// JOIN keeps the order and +s.name leaves the name's index out; on
+// Postgres the resource is a LATERAL subquery that OFFSET 0 keeps from
+// being flattened into a join (TestIDKeyPlans).
+var copyRowsSQL = [2]string{copyRowsSQLOf(false), copyRowsSQLOf(true)}
+
+func copyRowsSQLOf(pg bool) string {
+	if pg {
+		return `SELECT r.seq, s.ns, s.res, s.state FROM revisions r,
+		LATERAL (SELECT ns, res, state, name FROM resources WHERE res = r.res OFFSET 0) s
+		WHERE ` + idIsSQL(pg, "r.id") + ` AND r.kind = 0 AND s.name = ? ORDER BY s.ns, r.seq`
+	}
+	return `SELECT r.seq, s.ns, s.res, s.state FROM revisions r CROSS JOIN resources s
+		WHERE ` + idIsSQL(pg, "r.id") + ` AND r.kind = 0 AND s.res = r.res AND +s.name = ? ORDER BY s.ns, r.seq`
 }
 
 // credsRead reports whether any of creds may read resource name of n

@@ -179,6 +179,17 @@ func TestPGPurgeSearchPlans(t *testing.T) {
 	}
 	branch("post0", false)
 	branch("post1", false)
+	// Statistics taken when other names filled sealed and blob_epochs (as
+	// a pooled test database keeps them, or a deployment between its
+	// analyzes): "x" looks rare, which once turned the first seek into an
+	// aggregate over all of its rows.
+	if _, err := e.db.Exec(`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver)
+			SELECT (SELECT MIN(ns) FROM namespaces), 'doc', 'k' || g, 'n' || g, 'j', 0, 1 FROM generate_series(1, 5000) g;
+		INSERT INTO blob_epochs (ns, name, bid, epoch, created)
+			SELECT (SELECT MIN(ns) FROM namespaces), 'n' || g, decode(lpad(to_hex(g), 40, '0'), 'hex'), 1, 0 FROM generate_series(1, 5000) g;
+		ANALYZE sealed; ANALYZE blob_epochs; DELETE FROM sealed; DELETE FROM blob_epochs`); err != nil {
+		t.Fatal(err)
+	}
 	explain := func(t *tx, q string, args ...any) string {
 		rows, err := t.Tx.Query(`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) `+rebind(q), pgArgs(args)...)
 		t.must(err)
