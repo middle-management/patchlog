@@ -72,7 +72,7 @@ func TestV073SkipLacksKeys(t *testing.T) {
 	} {
 		kc := c
 		if x.status != 0 {
-			kc = c.With(client.WithHTTPClient(&http.Client{Transport: &v073KeysStatus{status: x.status, after: 1, rt: http.DefaultTransport}}),
+			kc = c.With(client.WithHTTPClient(&http.Client{Transport: &v073KeysStatus{status: x.status, after: 1, rt: http.DefaultTransport.(*http.Transport).Clone()}}),
 				client.WithKeys(client.NewKeys(nil)))
 		}
 		k := derived.NewKeys(kc, nil)
