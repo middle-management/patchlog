@@ -536,18 +536,22 @@ const purgeHoldersMax = 1000
 // copy per revision and kind, a sealing per blob and epoch), so their
 // namespaces are read one index seek each, the least ns above the one
 // before: a DISTINCT over the name's rows would read them all, however few
-// the namespaces, before it could tell whether there are too many.
+// the namespaces, before it could tell whether there are too many. Each
+// seek is an ORDER BY ns LIMIT 1, not a MIN(ns): with statistics that make
+// the name look rare (taken when other names filled the table), the
+// planner reads a MIN by aggregating every row of the name, where an
+// ordered index read is never costed above sorting them.
 const (
 	purgeHoldersByRow  = `SELECT r.ns, (SELECT MIN(h.ns_seq) FROM head_history h WHERE h.res = r.res) FROM resources r WHERE r.name = ? LIMIT ?`
 	purgeHoldersSealed = `WITH RECURSIVE h(ns) AS (
-			SELECT MIN(ns) FROM sealed WHERE name = ?
+			SELECT (SELECT x.ns FROM sealed x WHERE x.name = ? AND x.ns IS NOT NULL ORDER BY x.ns LIMIT 1)
 			UNION ALL
-			SELECT (SELECT MIN(x.ns) FROM sealed x WHERE x.name = ? AND x.ns > h.ns) FROM h WHERE h.ns IS NOT NULL)
+			SELECT (SELECT x.ns FROM sealed x WHERE x.name = ? AND x.ns > h.ns ORDER BY x.ns LIMIT 1) FROM h WHERE h.ns IS NOT NULL)
 		SELECT ns, CAST(NULL AS bigint) FROM h WHERE ns IS NOT NULL LIMIT ?`
 	purgeHoldersEpochs = `WITH RECURSIVE h(ns) AS (
-			SELECT MIN(ns) FROM blob_epochs WHERE name = ?
+			SELECT (SELECT x.ns FROM blob_epochs x WHERE x.name = ? AND x.ns IS NOT NULL ORDER BY x.ns LIMIT 1)
 			UNION ALL
-			SELECT (SELECT MIN(x.ns) FROM blob_epochs x WHERE x.name = ? AND x.ns > h.ns) FROM h WHERE h.ns IS NOT NULL)
+			SELECT (SELECT x.ns FROM blob_epochs x WHERE x.name = ? AND x.ns > h.ns ORDER BY x.ns LIMIT 1) FROM h WHERE h.ns IS NOT NULL)
 		SELECT ns, CAST(NULL AS bigint) FROM h WHERE ns IS NOT NULL LIMIT ?`
 	purgeBranchesFrom = `SELECT c.ns, c.name, c.base FROM unnest(?::bigint[], ?::bigint[]) AS v(base, lo) CROSS JOIN LATERAL
 			(SELECT ns, name, base FROM namespaces WHERE base = v.base AND base_at >= v.lo AND purged = 0 OFFSET 0) c`
