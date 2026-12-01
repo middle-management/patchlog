@@ -33,7 +33,7 @@ bodies as served, wire bytes and vectors are the same.
   table `ns_grants (grant_ref, ns) → first_seq` and a column `ns_config.first_seq` answer them,
   each row written once by a trigger as the first such entry is inserted, and the indexes are
   dropped. SQLite 337 → 309 bytes per write, Postgres 802 → 720 (indexes 438 → 356).
-  `revisions_by_id` stays: see docs/capacity/storage.
+  `revisions_by_id` stayed here (it is keyed by the id's first 8 bytes below).
   **Upgrading:** the migration fills both from the entries there are, one pass over `ns_log`
   (and on Postgres an update of every `ns_config` row), then drops the indexes; on Postgres it
   holds off writes for that pass. A database upgraded from before both migrations builds
@@ -53,8 +53,8 @@ bodies as served, wire bytes and vectors are the same.
   and 2.0–2.8 from 1,000,000 to 3,000,000 (the three hash-keyed indexes 174–517 MB), the WAL a
   write makes went 3.4 → 14.8 KiB, and p50 stayed at 8 ms, commit-bound on a disk that reads in
   0.2–0.35 ms. The smaller indexes move that step out by about a third (1.2 reads a write at
-  1,000,000 where 2.05, 13–21% less WAL), not away: they are still random-keyed, and so is
-  `revisions_by_id`, unchanged; latency didn't improve (p50 and p95 0.1–1.0 ms higher from
+  1,000,000 where 2.05, 13–21% less WAL), not away: they are still random-keyed, and so was
+  `revisions_by_id`, unchanged by this item (the next one); latency didn't improve (p50 and p95 0.1–1.0 ms higher from
   1,000,000 up, possibly the triggers). Kept for the bytes. Postgres single writes and
   1,000-item batches measured within run-to-run noise of before; SQLite 1,000-item batches 6%
   slower.
@@ -63,6 +63,19 @@ bodies as served, wire bytes and vectors are the same.
   constraint's index can't be dropped, it rebuilds `ns_log` and `revisions` (copied aside and
   back, every seq kept): a rewrite of the two largest tables. Stop instances of earlier versions
   first: on the new schema they would find an entry by id by scanning its namespace's entries.
+- **Revisions found across resources by their ids' first 8 bytes** (migrations
+  `035_revisions_found_by_their_ids_first_8_bytes` on SQLite, `037_…` on Postgres).
+  `revisions_by_id (id)`, the last index on a whole 20-byte id, is replaced by `revisions_id8`
+  on the key alone (renamed to match `revisions_res_id8`; never unique, so no trigger). Its two
+  lookups, `copyRows` (drafts in branches, purge reference checks, schema reads) and
+  `docRules` (a schema revision's rules marker), compare the key, then the whole id, and join
+  each revision found to its resource by primary key (a `CROSS JOIN` in SQLite, a `LATERAL …
+  OFFSET 0` subquery on Postgres), never from the resources of a name or namespace. Postgres
+  683 → 665 bytes per write (the index 40.7 → 22.5), SQLite 284 → 272 (29.1 → 16.9).
+  **Upgrading:** on Postgres the migration builds the new index (one read of `revisions`,
+  holding writes off for as long), drops the old one and analyzes `revisions`; on SQLite it
+  drops and creates the index, no table rebuild. Stop instances of earlier versions first: on
+  the new schema their `copyRows` would scan `revisions`.
 - **Not changed: Postgres column types and order, and `head_history`.** Laying `ns_log` and
   `revisions` out 8 → 4 → 2 → varlena with `integer` namespaces, authors and grant numbers would
   save about 32 bytes per write (15 and 17 a row, measured; the indexes don't shrink), but only
@@ -116,6 +129,10 @@ and the answers to the reference's 13 notes on v0.90.
 - **SQLite numbers.** A namespace purge frees the seqs of the namespace's last rows, which SQLite
   may give again: the namespace-document and data-key caches are flushed after such a purge, and
   a read that began before it caches nothing more; its second CDN purge is keyed on no entry.
+- **A purge's search by name reads one index entry per namespace whatever the statistics.** On
+  Postgres its seeks into `sealed` and `blob_epochs` were `MIN(ns)`, which statistics that made
+  the name look rare (taken while other names filled the table) planned as an aggregate over every
+  row of the name; each seek is now `ORDER BY ns LIMIT 1`.
 
 ## v0.34.0
 

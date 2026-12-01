@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -30,12 +31,18 @@ func decoy(id ids.ID) []byte {
 // namespace are written, found and replayed as themselves; an id already
 // in the resource or the namespace is still refused, as the unique
 // constraints refused it, and the refusal is a lost race (isConflict).
+// Across resources (copyRows, docRules), decoys of the same name in other
+// namespaces and in the resource itself are not taken for the revision.
 func TestIDKeyCollision(t *testing.T) {
 	t.Parallel()
 	e := openInstance(t, pgtest.DB(t), t.TempDir())
 	ctx := context.Background()
 	mkNS(t, e, "a", map[string]any{"read": "public"})
 	mkNS(t, e, "b", map[string]any{"read": "public"})
+	mkNS(t, e, "c", map[string]any{"read": "public"})
+	if _, err := put(e, "c", "x", "", 3); err != nil {
+		t.Fatal(err)
+	}
 	ga, err := put(e, "a", "x", "", 1)
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +76,12 @@ func TestIDKeyCollision(t *testing.T) {
 		t.must(err)
 		_, err = t.Exec(`INSERT INTO ns_log (ns, id, prev_seq, kind, body, config_seq, author, created)
 			SELECT ns, ?, -1, kind, '{}', config_seq, author, 0 FROM ns_log WHERE ns = ? AND prev_seq IS NULL`, decoy(entry), n.id)
+		t.must(err)
+		// And a live revision of c's x, a resource of the same name in
+		// another namespace, rules NULL (Legacy, rowRules).
+		_, err = t.Exec(`INSERT INTO revisions (res, id, first, kind, author, created)
+			SELECT r.res, ?, 0, 0, r.author, r.created FROM revisions r JOIN resources s ON s.res = r.res
+			WHERE s.ns = ? AND s.name = 'x' AND r.first = 1`, decoy(rev), t.nsByName("c").id)
 		t.must(err)
 		return nil
 	}); err != nil {
@@ -118,6 +131,29 @@ func TestIDKeyCollision(t *testing.T) {
 		}
 		if _, ok := t.nsLogSeq(nsA, ids.FromBytes(decoy(prev))); ok {
 			return errors.New("nsLogSeq found an id that isn't there by its key")
+		}
+		// Across resources: a's and b's x hold rev; the decoys in a's and
+		// c's x share its key and are live revisions of an x.
+		nsB, nsC := t.nsByName("b").id, t.nsByName("c").id
+		cr := t.copyRows(rev, "x")
+		if len(cr) != 2 || cr[0].ns != nsA || cr[1].ns != nsB {
+			return fmt.Errorf("copyRows %s: %+v, want a's and b's x", want, cr)
+		}
+		for _, c := range cr {
+			if got := t.revID(c.seq); got != rev {
+				return fmt.Errorf("copyRows %s: row %d is %s", want, c.seq, got)
+			}
+		}
+		if cr := t.copyRows(ids.FromBytes(decoy(rev)), "x"); len(cr) != 2 || cr[0].ns != nsA || cr[1].ns != nsC {
+			return fmt.Errorf("copyRows of the decoy: %+v, want a's and c's x", cr)
+		}
+		var n int
+		var least, rules sql.NullInt64
+		k, b := t.e.idArgs(rev[:])
+		t.must(t.QueryRow(docRulesSQL(t.e), k, b, t.e.arrayArg([]int64{nsA, nsC})).Scan(&n, &least))
+		t.must(t.QueryRow(`SELECT rules FROM revisions WHERE seq = ?`, cr[0].seq).Scan(&rules))
+		if n != 1 || least.Int64 != rules.Int64 {
+			return fmt.Errorf("docRules' rows of %s in a and c: %d, least rules %v; want 1, %v (the decoys are Legacy)", want, n, least, rules)
 		}
 		return nil
 	}); err != nil {
@@ -232,6 +268,16 @@ func TestIDKeyPlans(t *testing.T) {
 			`INSERT INTO ns_log (ns, id, prev_seq, kind, body, config_seq, author, created)
 				SELECT l.ns, substr(sha256(int8send(g) || '\x01'::bytea), 1, 20), 1000000 + g, 0, '{}', l.config_seq, l.author, 0 FROM ns_log l, generate_series(1, 20000) g WHERE l.seq = (SELECT MAX(seq) FROM ns_log)`,
 		}
+		// 2,000 resources named x, one live revision each, in namespaces
+		// of their own: copyRows and docRules must not go from the
+		// resources of a name or of namespaces into (res, key), one probe
+		// each.
+		fill = append(fill,
+			`INSERT INTO namespaces (name) SELECT 'other-' || g FROM generate_series(1, 2000) g`,
+			`INSERT INTO resources (ns, name) SELECT ns, 'x' FROM namespaces WHERE name LIKE 'other-%'`,
+			`INSERT INTO revisions (res, id, first, kind, author, created)
+				SELECT s.res, substr(sha256(int8send(s.res) || '\x02'::bytea), 1, 20), 1, 0, r.author, r.created
+				FROM resources s JOIN namespaces n ON n.ns = s.ns, revisions r WHERE n.name LIKE 'other-%' AND r.seq = (SELECT MAX(seq) FROM revisions)`)
 		if !pg {
 			fill = []string{
 				`WITH RECURSIVE g(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM g WHERE i < 20000)
@@ -240,13 +286,22 @@ func TestIDKeyPlans(t *testing.T) {
 				`WITH RECURSIVE g(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM g WHERE i < 20000)
 				INSERT INTO ns_log (ns, id, prev_seq, kind, body, config_seq, author, created)
 				SELECT l.ns, randomblob(20), 1000000 + i, 0, '{}', l.config_seq, l.author, 0 FROM ns_log l, g WHERE l.seq = (SELECT MAX(seq) FROM ns_log)`,
+				`WITH RECURSIVE g(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM g WHERE i < 2000)
+				INSERT INTO namespaces (name) SELECT 'other-' || i FROM g`,
+				`INSERT INTO resources (ns, name) SELECT ns, 'x' FROM namespaces WHERE name LIKE 'other-%'`,
+				`INSERT INTO revisions (res, id, first, kind, author, created)
+				SELECT s.res, randomblob(20), 1, 0, r.author, r.created
+				FROM resources s JOIN namespaces n ON n.ns = s.ns, revisions r WHERE n.name LIKE 'other-%' AND r.seq = (SELECT MAX(seq) FROM revisions)`,
 			}
 		}
 		// The statistics autovacuum would have taken by now: without them
 		// the Postgres triggers' plan, cached while the tables were nearly
-		// empty, may filter a whole (res) index (the migration).
-		if _, err := tx.Tx.Exec(`ANALYZE`); err != nil {
-			t.Fatal(err)
+		// empty, may filter a whole (res) index (the migration). SQLite
+		// has none until ANALYZE, as a deployment's (nothing runs it).
+		if pg {
+			if _, err := tx.Tx.Exec(`ANALYZE`); err != nil {
+				t.Fatal(err)
+			}
 		}
 		for _, q := range fill {
 			if _, err := tx.Tx.Exec(q); err != nil {
@@ -254,38 +309,37 @@ func TestIDKeyPlans(t *testing.T) {
 			}
 		}
 		kr, ir := idKeyArg(pg, h[:]), h[:]
-		// A revision of one resource by id: on Postgres the planner may
-		// also take revisions_by_id (id), as selective, depending on the
-		// statistics; the write inserts into both, so either page is one
-		// it reads anyway. SQLite compares +id (idIsSQL) and takes the key.
-		resRev := "revisions_res_id8"
-		if pg {
-			resRev = "revisions_res_id8|revisions_by_id"
-		}
+		nss := []int64{n.id}
+		// A revision of one resource by id: the planner may take
+		// revisions_res_id8 (res, key) or revisions_id8 (key), as selective,
+		// depending on the statistics; the write inserts into both, so
+		// either page is one it reads anyway. SQLite compares +id
+		// (idIsSQL), so never an index on the whole id.
+		resRev := "revisions_res_id8|revisions_id8"
 		type plan struct {
 			what, q, want string
 			args          []any
+			res           bool // and each revision's resource by its primary key
 		}
 		plans := []plan{
-			{"nsLogSeq", `SELECT seq FROM ns_log WHERE ns = ? AND ` + idIsSQL(pg, "id"), "ns_log_ns_id8", []any{n.id, kr, ir}},
-			{"revByID", `SELECT ` + tx.revCols() + ` FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id"), resRev, []any{res, kr, ir}},
-			{"locate", `SELECT ` + tx.revCols() + ` FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id") + ` AND seq <= ?`, resRev, []any{res, kr, ir, int64(1 << 40)}},
+			{"nsLogSeq", `SELECT seq FROM ns_log WHERE ns = ? AND ` + idIsSQL(pg, "id"), "ns_log_ns_id8", []any{n.id, kr, ir}, false},
+			{"revByID", `SELECT ` + tx.revCols() + ` FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id"), resRev, []any{res, kr, ir}, false},
+			{"locate", `SELECT ` + tx.revCols() + ` FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id") + ` AND seq <= ?`, resRev, []any{res, kr, ir, int64(1 << 40)}, false},
 			// Or by the gesture's own indexes, as selective.
-			{"gestures", `SELECT seq FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id") + ` AND (gesture = ? OR undoes = ?)`, "revisions_res_id8|revisions_by_gesture", []any{res, kr, ir, "g", "g"}},
-			{"lookupResource (seq)", lookupSQL[b2i(e.refs)][0][b2i(pg)], resRev, []any{kr, ir, "x", "n"}},
-			{"lookupResource (row)", lookupSQL[b2i(e.refs)][1][b2i(pg)], resRev, []any{"x", kr, ir, "n"}},
-			// Across resources, by the whole id (drafts.go copyRows,
-			// schemaload.go docRules): revisions_by_id, which stays.
-			{"copyRows", `SELECT r.seq, s.ns, s.res, s.state FROM revisions r JOIN resources s ON s.res = r.res
-				WHERE r.id = ? AND s.name = ? AND r.kind = 0 ORDER BY s.ns, r.seq`, "revisions_by_id", []any{ir, "x"}},
-			{"docRules", `SELECT COUNT(*), MIN(COALESCE(r.rules, 0)) FROM revisions r JOIN resources s ON s.res = r.res
-				WHERE r.id = ? AND r.kind = 0 AND ` + tx.e.inArray("s.ns", "bigint"), "revisions_by_id", []any{ir, tx.e.arrayArg([]int64{n.id})}},
+			{"gestures", `SELECT seq FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id") + ` AND (gesture = ? OR undoes = ?)`, "revisions_res_id8|revisions_id8|revisions_by_gesture", []any{res, kr, ir, "g", "g"}, false},
+			{"lookupResource (seq)", lookupSQL[b2i(e.refs)][0][b2i(pg)], resRev, []any{kr, ir, "x", "n"}, false},
+			{"lookupResource (row)", lookupSQL[b2i(e.refs)][1][b2i(pg)], resRev, []any{"x", kr, ir, "n"}, false},
+			// Across resources, by the key (drafts.go copyRows,
+			// schemaload.go docRules): revisions_id8 only, never from the
+			// resources of a name or namespace into (res, key).
+			{"copyRows", copyRowsSQL[b2i(pg)], "revisions_id8", []any{kr, ir, "x"}, true},
+			{"docRules", docRulesSQL(tx.e), "revisions_id8", []any{kr, ir, tx.e.arrayArg(nss)}, true},
 			// The SQLite triggers' probes, and the Postgres update triggers'
 			// (the Postgres insert triggers join the inserted rows to the
 			// table by the same condition, with nothing but the index left
 			// to the planner).
-			{"ns_log_id_unique", `SELECT 1 FROM ns_log WHERE ns = ? AND ` + key("id") + ` = ` + key(param) + ` AND ` + idCol + ` = ?`, "ns_log_ns_id8", []any{n.id, ir, ir}},
-			{"revisions_id_unique", `SELECT 1 FROM revisions WHERE res = ? AND ` + key("id") + ` = ` + key(param) + ` AND ` + idCol + ` = ?`, "revisions_res_id8", []any{res, ir, ir}},
+			{"ns_log_id_unique", `SELECT 1 FROM ns_log WHERE ns = ? AND ` + key("id") + ` = ` + key(param) + ` AND ` + idCol + ` = ?`, "ns_log_ns_id8", []any{n.id, ir, ir}, false},
+			{"revisions_id_unique", `SELECT 1 FROM revisions WHERE res = ? AND ` + key("id") + ` = ` + key(param) + ` AND ` + idCol + ` = ?`, resRev, []any{res, ir, ir}, false},
 		}
 		for _, analyzed := range []bool{false, true} {
 			if analyzed {
@@ -331,6 +385,9 @@ func TestIDKeyPlans(t *testing.T) {
 				for _, w := range strings.Split(p.want, "|") {
 					found = found || strings.Contains(got, w)
 				}
+				if p.res && !strings.Contains(got, "Index Scan using resources_pkey on resources") && !strings.Contains(got, "SEARCH s USING INTEGER PRIMARY KEY") {
+					t.Errorf("%s (analyzed %v):\n%s\nwant each resource by its primary key", p.what, analyzed, got)
+				}
 				if !found || strings.Contains(got, "Seq Scan on revisions") || strings.Contains(got, "Seq Scan on ns_log") || strings.Contains(got, "SCAN revisions") || strings.Contains(got, "SCAN ns_log") {
 					t.Errorf("%s (analyzed %v):\n%s\nwant %s, no scan", p.what, analyzed, got, p.want)
 				}
@@ -343,16 +400,26 @@ func TestIDKeyPlans(t *testing.T) {
 }
 
 // TestIDKeyUpgrade: a database written before the key indexes (migration
-// 033 in SQLite, 035 on Postgres), migrated: its rows are all there, its
-// foreign keys hold, its schema of ns_log and revisions is a fresh
-// database's, and it is written and read as before: an old write replays,
-// old revisions and entries are found by id, and new writes chain on.
+// 033 in SQLite, 035 on Postgres) or before revisions_id8 (034, 036),
+// migrated: its rows are all there, its foreign keys hold, its schema of
+// ns_log and revisions is a fresh database's, and it is written and read
+// as before: an old write replays, old revisions and entries are found by
+// id, within their resource and across resources (copyRows), and new
+// writes chain on.
 func TestIDKeyUpgrade(t *testing.T) {
+	befores := []int{35, 36} // Postgres: 035_purged_namespaces_keep_name_and_purge_id, 036_ids_found_by_their_first_8_bytes
+	if !pgtest.Enabled() {
+		befores = []int{33, 34} // SQLite: 033_…, 034_…
+	}
+	for _, before := range befores {
+		t.Run(fmt.Sprint(before), func(t *testing.T) { testIDKeyUpgrade(t, before) })
+	}
+}
+
+func testIDKeyUpgrade(t *testing.T, before int) {
 	path, fresh := pgtest.FreshDB(t), pgtest.FreshDB(t)
-	before := 35 // Postgres: 035_purged_namespaces_keep_name_and_purge_id
 	if !pgtest.Enabled() {
 		path, fresh = filepath.Join(t.TempDir(), "old.db"), filepath.Join(t.TempDir(), "fresh.db")
-		before = 33 // SQLite: 033_purged_namespaces_keep_name_and_purge_id
 	}
 	ctx := context.Background()
 	opts := func(p string) Options {
@@ -453,6 +520,17 @@ func TestIDKeyUpgrade(t *testing.T) {
 		if rv, err := e.ResourceRev(ctx, "a", "x", id, Credentials{}); err != nil || rv.Status != 200 {
 			t.Errorf("old revision %s: %+v %v", id, rv, err)
 		}
+	}
+	if err := e.read(ctx, func(t *tx) error {
+		for _, id := range revs {
+			rid, _ := ids.Parse(id)
+			if cr := t.copyRows(rid, "x"); len(cr) != 1 || t.revID(cr[0].seq) != rid {
+				return fmt.Errorf("copyRows %s: %+v", id, cr)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Error(err)
 	}
 	lg, err := e.NamespaceLog(ctx, "a", "", y.NSID, 0, Credentials{})
 	if err != nil || lg.Status != 200 || len(lg.Entries) != 1 {

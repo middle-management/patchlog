@@ -1673,9 +1673,9 @@ PATCH /r/matches-r7/derby  {"$schema": "/r/schemas/team/rev/X", …}
 
 - **Where drafts resolve.** Only in a write to a branch, and only for a path its namespace `N`
   can't resolve for the writer, because `N` lacks the revision or the writer can't read it
-  there: the server then looks the id up (index `revisions_by_id`) among the local, non-e2e
-  branches of `N`, branches of branches included, counting only revisions a branch wrote
-  itself. A candidate serves itself and its own branches, and the namespaces its own
+  there: the server then looks the id up (index `revisions_id8`, on the id's first 8 bytes)
+  among the local, non-e2e branches of `N`, branches of branches included, counting only
+  revisions a branch wrote itself. A candidate serves itself and its own branches, and the namespaces its own
   `drafts.for` lists (names, prefixes ending in `*`, or a bare `"*"` for every namespace) with
   their branches; branches of a candidate don't inherit it (branch creation drops `drafts`,
   `merged` and `abandoned`). `drafts` is `422` outside a local branch that isn't e2e. In a namespace that isn't a branch, paths resolve

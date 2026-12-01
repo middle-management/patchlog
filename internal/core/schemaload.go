@@ -207,8 +207,8 @@ func (t *tx) docRules(id ids.ID, doc any, sc *schemaCtx) schema.Rules {
 	nss := sc.copiesIn(t)
 	var n int
 	var least sql.NullInt64
-	t.must(t.QueryRow(`SELECT COUNT(*), MIN(COALESCE(r.rules, 0)) FROM revisions r JOIN resources s ON s.res = r.res
-		WHERE r.id = ? AND r.kind = 0 AND `+t.e.inArray("s.ns", "bigint"), id[:], t.e.arrayArg(nss)).Scan(&n, &least))
+	k, b := t.e.idArgs(id[:])
+	t.must(t.QueryRow(docRulesSQL(t.e), k, b, t.e.arrayArg(nss)).Scan(&n, &least))
 	rules := schema.V073
 	if n > 0 && least.Int64 == int64(schema.Legacy) {
 		rules = schema.Legacy
@@ -218,6 +218,21 @@ func (t *tx) docRules(id ids.ID, doc any, sc *schemaCtx) schema.Rules {
 	}
 	sc.copied[id] = rules
 	return rules
+}
+
+// docRulesSQL is docRules' query: the revisions with an id, found by its
+// key across resources (revisions_id8) and then whole, each joined to its
+// resource by its primary key and kept if in one of the namespaces of an
+// array argument, never driven from those namespaces' resources (as
+// copyRowsSQL).
+func docRulesSQL(e *Engine) string {
+	if e.pg {
+		return `SELECT COUNT(*), MIN(COALESCE(r.rules, 0)) FROM revisions r,
+		LATERAL (SELECT ns FROM resources WHERE res = r.res OFFSET 0) s
+		WHERE ` + e.idIs("r.id") + ` AND r.kind = 0 AND ` + e.inArray("s.ns", "bigint")
+	}
+	return `SELECT COUNT(*), MIN(COALESCE(r.rules, 0)) FROM revisions r CROSS JOIN resources s
+		WHERE ` + e.idIs("r.id") + ` AND r.kind = 0 AND s.res = r.res AND ` + e.inArray("+s.ns", "bigint")
 }
 
 // rowRules is the rules marker revision row seq was stored with: NULL
