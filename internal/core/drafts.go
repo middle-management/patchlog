@@ -190,7 +190,9 @@ func (t *tx) copyRows(id ids.ID, name string) []copyRow {
 
 // copyRowsSQL is copyRows' query by dialect. The revisions are found by
 // the key, across resources (revisions_id8), and each is then joined to
-// its resource by its primary key, whatever the statistics: driven from
+// its resource by its primary key (TestIDKeyPlans: with no statistics
+// or current ones; SQLite statistics taken while resources was nearly
+// empty may scan it instead, which nothing here can rule out): driven from
 // the resources of the name instead, it would probe (res, key) or the key
 // once a resource of that name, in every namespace. In SQLite the CROSS
 // JOIN keeps the order and +s.name leaves the name's index out; on

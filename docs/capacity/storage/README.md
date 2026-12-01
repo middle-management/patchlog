@@ -341,7 +341,10 @@ but indexes on `(ns, key)` and `(res, key)`, the key the id's first 8 bytes (mig
   `resources`, a plain join went `resources_name` → `revisions_id8` per resource). Plans
   (`TestIDKeyPlans`, 2,000 more resources named `x` in namespaces of their own, both stores,
   with and without statistics): `revisions_id8` then `resources_pkey` / `INTEGER PRIMARY KEY`,
-  nothing else. On Postgres the migration builds the index (one read of `revisions`, writes held
+  nothing else. In SQLite that holds with no statistics (a deployment's: nothing runs
+  `ANALYZE`) and with current ones; with statistics taken while `resources` held one row, the
+  planner scans `resources` for each revision found (it believes that as cheap), which no
+  query text can rule out, so the test leaves SQLite unanalyzed until its second pass. On Postgres the migration builds the index (one read of `revisions`, writes held
   off for as long), drops the old one and analyzes `revisions`; in SQLite it drops and creates
   the index. The Postgres insert triggers' join is left no plan but the index
   by its function's settings.
