@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.35.0
 
 ### Storage: what a pruned write leaves behind
 
