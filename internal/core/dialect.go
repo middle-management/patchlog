@@ -87,7 +87,9 @@ func rebind(q string) string {
 
 // Entry and revision ids are found by their first 8 bytes (docs/capacity/
 // storage/README.md, "The memory cliff"): ns_log and revisions are indexed
-// on (ns, idKey(id)) and (res, idKey(id)), not on the whole 20-byte id,
+// on (ns, idKey(id)) and (res, idKey(id)), and revisions on idKey(id)
+// alone for lookups across resources (migration 037 on Postgres, 035 on
+// SQLite), not on the whole 20-byte id,
 // and a lookup compares the whole id on the rows the index finds, so ids
 // sharing a prefix in one namespace or resource are told apart. A trigger
 // of each table (migration 036 on Postgres, 034 on SQLite) keeps the whole
@@ -121,10 +123,11 @@ func idKeyArg(pg bool, id []byte) any {
 func (e *Engine) idIs(col string) string { return idIsSQL(e.pg, col) }
 
 // In SQLite the whole id is compared as +col, which no index answers, so
-// the lookup takes the key index whatever the statistics, which otherwise
-// tip it to revisions_by_id (id). Either is as selective, and a write
-// inserts into both; one plan is simpler to check (TestIDKeyPlans). On
-// Postgres the planner takes either.
+// the lookup takes a key index whatever the statistics, which otherwise
+// tip it to an index on the whole id. A revision of one resource is found
+// by revisions_res_id8 (res, key) or revisions_id8 (key), across resources
+// (copyRows, docRules) by revisions_id8: as selective, and a write inserts
+// into both (TestIDKeyPlans). On Postgres the planner takes either.
 func idIsSQL(pg bool, col string) string {
 	if pg {
 		return idKeySQL(pg, col) + ` = ? AND ` + col + ` = ?`
