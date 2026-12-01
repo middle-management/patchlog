@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.35.0
 
 ### Storage: what a pruned write leaves behind
 
@@ -129,6 +129,10 @@ and the answers to the reference's 13 notes on v0.90.
 - **SQLite numbers.** A namespace purge frees the seqs of the namespace's last rows, which SQLite
   may give again: the namespace-document and data-key caches are flushed after such a purge, and
   a read that began before it caches nothing more; its second CDN purge is keyed on no entry.
+- **A purge's search by name reads one index entry per namespace whatever the statistics.** On
+  Postgres its seeks into `sealed` and `blob_epochs` were `MIN(ns)`, which statistics that made
+  the name look rare (taken while other names filled the table) planned as an aggregate over every
+  row of the name; each seek is now `ORDER BY ns LIMIT 1`.
 
 ## v0.34.0
 
