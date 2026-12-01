@@ -70,6 +70,7 @@ and the bytes per write don't depend on the count beyond the B-trees' fill).
 | `after-item1-{sqlite,pg}.json` | derived `ns_log` bodies and created times, grants by number |
 | `after-item2-{sqlite,pg}.json` | `ns_log_by_grant` and `ns_log_ns_config` replaced by rows written once |
 | `after-idkey-{sqlite,pg}.json` | ids found by their first 8 bytes (taken 2026-11-28; "The memory cliff") |
+| `after-idkey-byid-{sqlite,pg}.json` | `revisions_by_id` keyed by the id's first 8 bytes too, `revisions_id8` (taken 2026-12-01; "The prefix indexes") |
 
 | Run | Bytes per write | Tables | Indexes |
 |---|---|---|---|
@@ -81,6 +82,8 @@ and the bytes per write don't depend on the count beyond the B-trees' fill).
 | Postgres after item 2 | 720 | 364 | 356 |
 | SQLite, ids by key | 284 | 162 | 122 (the two id indexes 30 → 18, 32 → 20) |
 | Postgres, ids by key | 683 | 364 | 320 (the two id indexes 50 → 32 each) |
+| SQLite, revisions across resources by key | 272 | 162 | 110 (`revisions_by_id` 29.1 → `revisions_id8` 16.9) |
+| Postgres, revisions across resources by key | 665 | 364 | 301 (`revisions_by_id` 40.7 → `revisions_id8` 22.5) |
 
 The writes per second in the files are not comparable between runs: some ran beside test
 suites on the same host.
@@ -158,7 +161,8 @@ hash ids grow with every write: `ns_log (ns, id)` and `revisions (res, id)`, abo
 write each on Postgres (the table above). Ids are hashes (20 bytes, the CHECK constraint), so an
 insert lands on a random leaf page: once the indexes outgrow memory, every write should read
 pages from disk, and write latency should climb, where a seq-keyed index only touches its tail.
-`revisions_by_id (id)` (41 bytes a write) is random-keyed too, over every resource.
+`revisions_by_id (id)` (41 bytes a write) is random-keyed too, over every resource (since keyed
+by the id's first 8 bytes as well, `revisions_id8`, 22.5 bytes a write: "The prefix indexes").
 
 ### Method
 
@@ -287,9 +291,13 @@ a batch of 1,000 creates); one per row in SQLite (+6% on the batch, single write
 migration that rewrites `ns_log` and `revisions` on SQLite; and plans that rest on statistics
 where a unique index told the planner "one row" (above).
 
-The next lever is `revisions_by_id (id)`, as big (41 bytes a write) and as random, over every
-resource: the same key, `(key)` with the whole id compared, would cut it to about 22 bytes.
-Removing the step altogether takes an index whose inserts don't land at random, which an id
+The next lever was `revisions_by_id (id)`, as big (41 bytes a write) and as random, over every
+resource, and it has been pulled: it is now `revisions_id8 (key)`, the whole id compared, 22.5
+bytes a write on Postgres (683 → 665 a write) and 16.9 on SQLite (29.1; 284 → 272), measured as
+above (`after-idkey-byid-{pg,sqlite}.json`); the three hash-keyed indexes a write inserts into
+are then about 86 bytes where they were 141 before the key indexes on Postgres, 55 where 91 on
+SQLite. Its cliff points weren't measured; by the bytes the reads should start about 1.2 times
+later again than the "after" rows above. Removing the step altogether takes an index whose inserts don't land at random, which an id
 that is a hash can't give: only fewer of them (one per write instead of three), or memory.
 
 ### The prefix indexes
@@ -312,15 +320,30 @@ but indexes on `(ns, key)` and `(res, key)`, the key the id's first 8 bytes (mig
   changed: `nsLogSeq` (log paging and retries), `revByID` and the retry lookups of
   `lookupResource` (a write's idempotent-retry check, §7.2), `locate` (reads and as-of reads down
   an ancestry, branches' bases included), archive restores and gesture paging. In SQLite the
-  whole id is compared as `+id`, which no index answers, so the planner takes the key index
-  whatever the statistics (which otherwise tip it to `revisions_by_id (id)`; either is as
-  selective, and the write inserts into both). On Postgres it takes either. `TestIDKeyPlans` checks every one of these
+  whole id is compared as `+id`, which no index answers, so the planner takes a key index
+  whatever the statistics (which otherwise tipped it to `revisions_by_id (id)`, since keyed
+  too); `revisions_res_id8` and `revisions_id8` are as selective, and the write inserts into
+  both. On Postgres it takes either. `TestIDKeyPlans` checks every one of these
   statements, and the probes of SQLite's triggers and of the update triggers, on a resource of
   20,000 revisions and a namespace of 20,000 entries, before and after `ANALYZE`, on both
-  stores: all take `revisions_res_id8` or `ns_log_ns_id8` (on Postgres a revision's may take
-  `revisions_by_id`, gesture paging the gesture's own partial indexes, as selective). `docRules` and `copyRows` (drafts, purge
-  checks, schema reads) look revisions up by id across resources and keep `revisions_by_id`,
-  which the test checks too. The Postgres insert triggers' join is left no plan but the index
+  stores: all take `revisions_res_id8` or `ns_log_ns_id8` (a revision's may take
+  `revisions_id8`, gesture paging the gesture's own partial indexes, as selective).
+- **Across resources by the key too** (migrations `035_revisions_found_by_their_ids_first_8_bytes`
+  on SQLite, `037_…` on Postgres). `docRules` and `copyRows` (drafts, purge checks, schema reads)
+  look revisions up by id across resources: `revisions_by_id (id)` became `revisions_id8 (key)`
+  (renamed to match; it never was unique, so it needs no trigger), and both compare the key,
+  then the whole id. Each revision found is joined to its resource by primary key, never the
+  other way round: driven from the resources of a name, or of the namespaces docRules is given,
+  the lookup would probe the revisions once a resource, O(namespaces) for a common name. In
+  SQLite a `CROSS JOIN` keeps the order and `+s.name` / `+s.ns` leave the resources' other
+  indexes out; on Postgres the resource is a `LATERAL (… WHERE res = r.res OFFSET 0)` subquery,
+  which the planner can't flatten into a join (with the statistics of a nearly empty
+  `resources`, a plain join went `resources_name` → `revisions_id8` per resource). Plans
+  (`TestIDKeyPlans`, 2,000 more resources named `x` in namespaces of their own, both stores,
+  with and without statistics): `revisions_id8` then `resources_pkey` / `INTEGER PRIMARY KEY`,
+  nothing else. On Postgres the migration builds the index (one read of `revisions`, writes held
+  off for as long), drops the old one and analyzes `revisions`; in SQLite it drops and creates
+  the index. The Postgres insert triggers' join is left no plan but the index
   by its function's settings.
 - **The whole id stays unique in its namespace and in its resource.** A trigger of each table
   checks it through the key index and fails as the constraint did: on Postgres an `AFTER INSERT …
@@ -354,7 +377,9 @@ but indexes on `(ns, key)` and `(res, key)`, the key the id's first 8 bytes (mig
   the write succeeds with its own ids, its retry replays it, `revByID` and `nsLogSeq` find each
   row by its id and no id that isn't there; a second row with an id the resource or namespace
   holds, or two in one statement, is refused as a lost race; another resource may hold the same
-  id. `TestIDKeyUpgrade` migrates a database written before (both stores) and checks every row
+  id; `copyRows` and `docRules` take neither a decoy in the resource nor one in a resource of
+  the same name in another namespace. `TestIDKeyUpgrade` migrates a database written before the
+  key indexes, and one written before `revisions_id8` (both stores), and checks every row
   is there, the foreign keys and integrity hold (SQLite), the two tables' indexes, constraints,
   triggers and columns are a fresh database's, an old write replays, old revisions and entries
   are found, and new writes chain on.
@@ -370,7 +395,9 @@ Nothing a client sees changes: entry ids, served bodies, wire bytes and vectors 
 
 ## What was left
 
-- **`revisions_by_id (id)`** (29 bytes per write on SQLite, 41 on Postgres). Two lookups use it.
+- **`revisions_by_id (id)`** (29 bytes per write on SQLite, 41 on Postgres): done, as the index
+  on its first 8 bytes this paragraph ended on ("Across resources by the key too", above). What
+  follows is why it wasn't dropped outright. Two lookups use it.
   `docRules` asks only whether a Legacy-marked revision with an id exists in a few namespaces,
   which a partial index `(id) WHERE kind = 0 AND COALESCE(rules, 0) = 0`, nearly empty on new
   data, would answer exactly. But `copyRows` (drafts in branches, purge reference checks, schema
