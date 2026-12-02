@@ -21,6 +21,8 @@ How to write an entry (each version's section becomes its GitHub release notes):
 - `AppendLatest`, and e2e writes resent after a lost answer, no longer apply a change twice when a
   `412` hides that the first send was written: they find its revision in the log and stop.
 - `GET /` answers `"spec": "0.92"`.
+- The TypeScript client implements v0.92: `headAt`, and `patch` and `appendLatest` no longer
+  write twice after a `412`.
 
 ## v0.36.0
 
