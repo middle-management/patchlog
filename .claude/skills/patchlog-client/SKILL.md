@@ -1,6 +1,6 @@
 ---
 name: patchlog-client
-description: Writing to a patchlog server well (HTTP API or `patchlog` CLI). Use it to size patch sets, handle retries and conflicts, and choose between a direct write, a batch and a branch, and to merge, squash or rebase branches.
+description: Writing to a patchlog server well (HTTP API, `patchlog` CLI, or the TypeScript client clients/typescript/patchlog.ts). Use it to size patch sets, handle retries and conflicts, and choose between a direct write, a batch and a branch, and to merge, squash or rebase branches.
 ---
 
 # Working with patchlog as a client
@@ -11,6 +11,8 @@ Everyday work needs only this skill. The § numbers point to `docs/SPEC.md` and 
 in the patchlog repository, for edge cases.
 
 - **HTTP without the CLI:** [http.md](http.md) maps each command to its request.
+- **TypeScript (`clients/typescript/patchlog.ts`):** [typescript.md](typescript.md) maps each rule
+  to the client call that follows it, and lists what the client already does for you.
 - **Branching, merging, squashing or rebasing:** read [merging.md](merging.md).
 
 ## Model
