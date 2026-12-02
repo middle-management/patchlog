@@ -1,5 +1,15 @@
 # Changelog
 
+<!--
+How to write an entry (each version's section becomes its GitHub release notes):
+- One line per change, two at most, saying what a client or operator sees.
+- Group under short headings: the spec version, Storage, Fixes, Upgrading.
+- Upgrading says only what an operator must do or expect (stop old
+  instances, a table rewrite, writes held off).
+- No query plans, migration internals or measurement detail: those go in
+  the commit message or the docs, and the entry may link there.
+-->
+
 ## v0.35.0
 
 ### Storage: what a pruned write leaves behind
