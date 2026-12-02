@@ -22,6 +22,33 @@ How to write an entry (each version's section becomes its GitHub release notes):
   `412` hides that the first send was written: they find its revision in the log and stop.
 - `GET /` answers `"spec": "0.92"`.
 
+## v0.36.0
+
+- **A TypeScript client in one file**, `clients/typescript/patchlog.ts`, with no dependencies.
+  It runs in browsers, Node 20+, Deno and Bun, and implements spec **v0.91**.
+  - **Reads:** documents, logs and `/heads`, with each id, the chain and `Repr-Digest` checked.
+  - **Writes:** every write, each resent unchanged when its answer is lost. `patch` resends the
+    same patches on `412`; `appendLatest` handles contended documents.
+  - **Sessions:** `DocumentSession` applies edits at once, combines them into one write per
+    gesture, keeps one save in flight and rebases on remote changes, optionally live.
+  - **The rest of the API:** batches, namespaces, branches, gestures, blobs, long-poll and SSE.
+  - **Nonces** are added where a namespace requires them (§C.7).
+  - **Errors** are typed, one class per §12.1 code family.
+  - **Not covered:** sealed and end-to-end namespaces, and filtered views. Each raises an error
+    of its own.
+
+  `VERSION` names the release the file comes from, and `SPEC` the spec version. Each GitHub
+  release now carries `patchlog.ts` with `VERSION` stamped. CI runs the client's tests with Bun
+  (`bun check`, `bun test`) against a server built from the commit.
+- **The `patchlog-client` skill has a TypeScript page** (`typescript.md`). It maps each rule to
+  the client call that follows it, and lists what the client already does so callers don't redo
+  it.
+- **Two long-poll tests no longer race their first read.**
+  `TestV090DLongPollRevokedMidWaitIsRefused` and `TestV090DFilteredLongPollCookieDeathIsRefused`
+  revoked the grant or killed the cookie as soon as the first read began. Where that read was
+  slow (`-race`, Postgres), its own checks refused, rather than the wait. They now change
+  things once the long-poll waits. The server is unchanged.
+
 ## v0.35.0
 
 ### Storage: what a pruned write leaves behind

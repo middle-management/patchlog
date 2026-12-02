@@ -386,6 +386,9 @@ func (s *Server) filteredLongPoll(w http.ResponseWriter, r *http.Request, ns, vi
 			continue
 		}
 		if !atOnce {
+			if testLongPollWaiting != nil {
+				testLongPollWaiting()
+			}
 			select {
 			case <-wait:
 				continue

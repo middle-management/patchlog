@@ -1,7 +1,8 @@
 # Releases and images.
 #
 #   push a tag v1.2.3  → GitHub Release with binaries (linux, darwin,
-#                        windows × amd64, arm64) and checksums, and the
+#                        windows × amd64, arm64), the TypeScript client
+#                        (patchlog.ts, VERSION stamped) and checksums, and the
 #                        image ghcr.io/<owner>/patchlog:1.2.3, :1.2, :latest
 #                        (tags with a "-", e.g. v1.2.3-rc.1, are prereleases:
 #                        no :latest, no :1.2)
@@ -69,6 +70,10 @@ jobs:
             fi
             rm -rf "$dir"
           done
+          # The TypeScript client, as one file with its VERSION stamped.
+          sed "s/^export const VERSION: string = \"dev\";\$/export const VERSION: string = \"$VERSION\";/" \
+            clients/typescript/patchlog.ts > dist/patchlog.ts
+          grep -q "^export const VERSION: string = \"$VERSION\";\$" dist/patchlog.ts || { echo "patchlog.ts: VERSION not stamped"; exit 1; }
           (cd dist && sha256sum * > "patchlog_${VERSION}_checksums.txt")
           ls -l dist
       - name: release
