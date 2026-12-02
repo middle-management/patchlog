@@ -85,7 +85,7 @@ func TestEdgeGrantCookies(t *testing.T) {
 	}
 }
 
-// The README's example edge grant in the default format (§C.5 "Format"),
+// The example edge grant in docs/GUIDE.md in the default format (§C.5 "Format"),
 // which an edge implemented elsewhere can check itself against: the key
 // derived from an edge secret, the cookie's name and value, and a
 // verifier's answer to it.

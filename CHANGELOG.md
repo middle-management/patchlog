@@ -10,6 +10,13 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Docs
+
+- The README is a short overview; the guide, design notes, implementation status and
+  development notes moved to `docs/`.
+
 ## v0.38.0
 
 ### TypeScript client

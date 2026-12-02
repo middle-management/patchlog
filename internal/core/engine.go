@@ -10,7 +10,7 @@
 // writeOptimistic). That keeps invariant 6 exact: the configuration, heads
 // and revocations a write is checked against are the ones it is inserted
 // against. The rarer writes (config, branches, purges, prunes) still run
-// their whole gate inside the write transaction; see README.
+// their whole gate inside the write transaction; see docs/DESIGN.md.
 //
 // On Postgres several instances may share the database: advisory locks
 // per namespace replace the mutex (pglock.go), held shared by the writers

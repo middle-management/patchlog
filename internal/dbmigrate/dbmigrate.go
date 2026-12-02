@@ -1,5 +1,5 @@
 // Package dbmigrate applies a package's schema migrations with mmmigrate
-// (README, Schema migrations). Each package that owns tables keeps them as
+// (docs/DEVELOPMENT.md, Schema migrations). Each package that owns tables keeps them as
 // numbered migrations in its own migrations directory, one subdirectory
 // per dialect it supports (migrations/sqlite, migrations/postgres),
 // embedded in the binary, and applies them under a namespace of its own,
