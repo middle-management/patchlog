@@ -20,6 +20,11 @@ const pl = new PatchlogClient({ baseUrl: "https://pl.example", token: grant });
 
 `token` can be a function, so the client picks up a refreshed grant.
 
+To hand a less trusted part a weaker grant, narrow it first: a backend hands the browser a
+grant, and the browser passes `await narrowGrant(grant, { via: "svc:widget", can: ["read"] })` on.
+`sealGrant(grant)` stops further narrowing. Minting needs a key, so the backend or `patchlog
+grant mint` does it.
+
 ## Pick the call
 
 | You want to | Call | Not |
@@ -91,7 +96,7 @@ try {
 | `InputError` | Your value isn't I-JSON, or a name or id is malformed. Caught before sending |
 | `PatchError` | A patch doesn't apply locally (`applyPatch`, sessions) |
 | `ProtocolError` | The answer broke the protocol |
-| `UnsupportedError` | A sealed or e2e namespace: this client holds no keys |
+| `UnsupportedError` | A sealed or e2e namespace: this client holds no keys; or no Ed25519 in WebCrypto for `narrowGrant`/`sealGrant` |
 | `FilteredReadError` | Your grant reads a filtered view (§7.9) |
 
 ## Limits of this client

@@ -52,7 +52,7 @@ curl -L localhost:8080/r/matches/derby
 
 - **Go:** `internal/client`, which the CLI and every tool here use.
 - **TypeScript:** [clients/typescript/patchlog.ts](clients/typescript/patchlog.ts), one file with
-  no dependencies, attached to every release.
+  no dependencies, attached to every release. It narrows and seals grants too.
 - **How to write well** (patch sizes, retries, conflicts, branches and merging):
   [.claude/skills/patchlog-client](.claude/skills/patchlog-client/SKILL.md), also usable as a
   Claude Code skill.

@@ -1,5 +1,7 @@
 // Tests for patchlog.ts. Pure tests run anywhere; the integration tests start a real server in
 // development mode (`patchlog serve --dev`), from $PATCHLOG_BIN or built from this repository.
+// The grant tests use that binary's `grant` commands, and start a second server with
+// authentication on (`--operator-key`) to check narrowed grants are accepted and enforced.
 //
 //   bun install && bun check && bun test   # typecheck, then the tests
 //   PATCHLOG_BIN=/path/to/patchlog bun test
@@ -17,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readFileSync } from "node:fs";
 
 import {
-  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError, VERSION, SPEC,
+  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError, VERSION, SPEC, narrowGrant, sealGrant, inspectGrant,
   applyPatch, compareVersions, blobId, canonicalize, collect, compactPatches, hashId, isId, isStale, newGesture,
   revisionId, tombstoneId, reprDigest, type Json, type PatchSet, type SessionEvent, type NSEntry, type LogEntry,
 } from "./patchlog.ts";
@@ -187,6 +189,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 let server: ChildProcess | undefined;
 let base = "";
 let dir = "";
+let bin = "";
 
 async function freePort(): Promise<number> {
   return new Promise((res, rej) => {
@@ -208,20 +211,24 @@ function binary(): string {
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "patchlog-ts-"));
-  const bin = binary();
+  bin = binary();
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   server = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--db", join(dir, "test.db"), "--origin", base, "--log-page-size", "3"], {
     stdio: ["ignore", "ignore", "inherit"],
   });
+  await waitUp(base);
+});
+
+async function waitUp(url: string): Promise<void> {
   for (let i = 0; i < 200; i++) {
     try {
-      if ((await fetch(base + "/")).ok) return;
+      if ((await fetch(url + "/")).ok) return;
     } catch { /* starting */ }
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error("server didn't start");
-});
+}
 
 after(() => {
   server?.kill();
@@ -823,6 +830,229 @@ describe("against a dev server", () => {
     await assert.rejects(pl.append("ns", "x", "not-an-id", []), InputError);
     await assert.rejects(pl.createDoc("ns", "x", { big: 2 ** 60 }), InputError);
     await assert.rejects(pl.append("ns", "x", "1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll", [], { gesture: "nope" }), InputError);
+  });
+});
+
+// ─── grants (Biscuit, §C.8) ──────────────────────────────────────────────────────────────────
+
+// Values go as --flag=VALUE: a key or token may start with "-".
+const cli = (...args: string[]): string => execFileSync(bin, args, { encoding: "utf8" }).trim();
+const keygen = (): { pub: string; priv: string } => {
+  const out = cli("keygen");
+  return { pub: /public\s+(\S+)/.exec(out)![1]!, priv: /private\s+(\S+)/.exec(out)![1]! };
+};
+const inHour = () => new Date(Date.now() + 3600_000).toISOString().replace(/\.\d+Z$/, "Z");
+const goInspect = (token: string) => JSON.parse(cli("grant", "inspect", "--json", token)) as { blocks: Record<string, Json>[]; sealed: boolean };
+
+function unb64url(s: string): Uint8Array {
+  return new Uint8Array(Buffer.from(s.replace(/=+$/, ""), "base64url"));
+}
+
+// A protobuf message's fields in order, [number, varint or bytes]: enough to look inside a token.
+function pbFields(b: Uint8Array): [number, number | Uint8Array][] {
+  const out: [number, number | Uint8Array][] = [];
+  let i = 0;
+  const varint = () => {
+    let v = 0, m = 1;
+    for (;;) {
+      const c = b[i++]!;
+      v += (c & 0x7f) * m;
+      if (c < 0x80) return v;
+      m *= 128;
+    }
+  };
+  while (i < b.length) {
+    const k = varint();
+    if ((k & 7) === 0) out.push([k >> 3, varint()]);
+    else {
+      const l = varint();
+      out.push([k >> 3, b.subarray(i, i + l)]);
+      i += l;
+    }
+  }
+  return out;
+}
+const field = (fs: [number, number | Uint8Array][], n: number) => fs.filter(([k]) => k === n).map(([, v]) => v);
+const bytesOf = (fs: [number, number | Uint8Array][], n: number) => field(fs, n)[0] as Uint8Array;
+
+/** The token's SignedBlocks, each as { data, nextKey, sig, version }, and its proof's fields. */
+function tokenParts(token: string) {
+  const top = pbFields(unb64url(token));
+  const blocks = [...field(top, 2), ...field(top, 3)].map((sb) => {
+    const f = pbFields(sb as Uint8Array);
+    return { data: bytesOf(f, 1), nextKey: bytesOf(pbFields(bytesOf(f, 2)), 2), sig: bytesOf(f, 3), version: field(f, 5)[0] };
+  });
+  return { blocks, proof: pbFields(bytesOf(top, 4)) };
+}
+
+describe("grants (Biscuit tokens, §C.8)", () => {
+  let root = "";
+  before(() => {
+    const k = keygen();
+    root = cli("grant", "mint", `--key=${k.priv}`, "--block",
+      JSON.stringify({ kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }));
+  });
+
+  test("a narrowed token decodes with the Go CLI, and narrows again there and here", async () => {
+    const n = await narrowGrant(root, { via: "svc:reader", can: ["read"] });
+    assert.match(n, /^[A-Za-z0-9_-]+={0,2}$/);
+    assert.equal(n.length % 4, 0); // padded, as Go's Encode writes it
+    const go = goInspect(n);
+    assert.equal(go.sealed, false);
+    assert.deepEqual(go.blocks[1], { can: ["read"], via: "svc:reader" });
+    assert.deepEqual(inspectGrant(n), { sealed: false, blocks: [{ kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }, { can: ["read"], via: "svc:reader" }] });
+
+    // Go narrows the TypeScript token, and TypeScript the Go one ("biscuit:" and no padding too).
+    const gn = cli("grant", "narrow", `--grant=${n}`, "--block", '{"exp":"2029-01-01T00:00:00Z"}');
+    const tn = await narrowGrant("biscuit:" + gn.replace(/=+$/, ""), { via: "svc:last" });
+    assert.deepEqual(inspectGrant(tn).blocks.slice(1), [{ can: ["read"], via: "svc:reader" }, { exp: "2029-01-01T00:00:00Z" }, { via: "svc:last" }]);
+    assert.deepEqual(goInspect(tn).blocks.map((b) => b.via ?? null), [null, "svc:reader", null, "svc:last"]);
+  });
+
+  test("each block is signed over Biscuit's version 1 payload, binding the previous signature", async () => {
+    const n = await narrowGrant(await narrowGrant(root, { can: ["read"] }), { via: "x" });
+    const { blocks, proof } = tokenParts(n);
+    assert.equal(blocks.length, 3);
+    const te = new TextEncoder();
+    const le32 = (v: number) => new Uint8Array([v, 0, 0, 0]);
+    const cat = (...p: Uint8Array[]) => new Uint8Array(Buffer.concat(p));
+    for (let i = 1; i < blocks.length; i++) {
+      const b = blocks[i]!, prev = blocks[i - 1]!;
+      assert.equal(b.version, 1, `block ${i} version`);
+      const payload = cat(te.encode("\0BLOCK\0\0VERSION\0"), le32(1), te.encode("\0PAYLOAD\0"), b.data, te.encode("\0ALGORITHM\0"),
+        le32(0), te.encode("\0NEXTKEY\0"), b.nextKey, te.encode("\0PREVSIG\0"), prev.sig);
+      const key = await crypto.subtle.importKey("raw", new Uint8Array(prev.nextKey), { name: "Ed25519" }, false, ["verify"]);
+      assert.ok(await crypto.subtle.verify({ name: "Ed25519" }, key, new Uint8Array(b.sig), payload), `block ${i} signature`);
+    }
+    assert.equal(field(proof, 1).length, 1); // a next secret, so it can be narrowed again
+  });
+
+  test("symbols: a narrowing block reuses the root block's grant_block and its own repeated string", async () => {
+    const block = { can: ["read"] };
+    const n1 = await narrowGrant(root, block);
+    const n2 = await narrowGrant(n1, block);
+    const { blocks } = tokenParts(n2);
+    // Root block: symbols grant_block (1024) and its JSON (1025). The first narrowing block adds
+    // only its JSON (1026) and names its predicate 1024; the second adds nothing and reuses 1026.
+    const fact = (data: Uint8Array) => {
+      const f = pbFields(data);
+      const pred = pbFields(bytesOf(pbFields(bytesOf(f, 4)), 1));
+      return { symbols: field(f, 1).map((s) => new TextDecoder().decode(s as Uint8Array)), name: field(pred, 1)[0], term: field(pbFields(bytesOf(pred, 2)), 3)[0] };
+    };
+    assert.equal(fact(blocks[0]!.data).symbols[0], "grant_block");
+    assert.deepEqual(fact(blocks[1]!.data), { symbols: ['{"can":["read"]}'], name: 1024, term: 1026 });
+    assert.deepEqual(fact(blocks[2]!.data), { symbols: [], name: 1024, term: 1026 });
+    assert.deepEqual(goInspect(n2).blocks.slice(1), [block, block]);
+  });
+
+  test("sealing matches Go byte for byte, and a sealed token can't be narrowed", async () => {
+    const n = await narrowGrant(root, { can: ["read"] });
+    const sealed = await sealGrant(n);
+    assert.equal(sealed, cli("grant", "seal", `--grant=${n}`)); // Ed25519 signatures are deterministic
+    assert.equal(goInspect(sealed).sealed, true);
+    assert.equal(inspectGrant(sealed).sealed, true);
+    await assert.rejects(narrowGrant(sealed, { can: ["read"] }), (e: unknown) => e instanceof InputError && /sealed/.test(e.message));
+    await assert.rejects(sealGrant(sealed), InputError);
+    await assert.rejects(narrowGrant(cli("grant", "seal", `--grant=${root}`), { can: ["read"] }), InputError);
+  });
+
+  test("refuses what isn't a grant", async () => {
+    await assert.rejects(narrowGrant(root, []), InputError);
+    await assert.rejects(narrowGrant(root, { exp: 2 ** 60 }), InputError);
+    await assert.rejects(narrowGrant("not a token", {}), InputError);
+    assert.throws(() => inspectGrant(root.slice(0, 40)), InputError);
+    // A proof that doesn't match the last block's next key.
+    const { proof } = tokenParts(root);
+    const secret = bytesOf(proof, 1);
+    const raw = unb64url(root);
+    const at = Buffer.from(raw).lastIndexOf(Buffer.from(secret));
+    raw[at] = raw[at]! ^ 1;
+    await assert.rejects(narrowGrant(Buffer.from(raw).toString("base64url"), {}), /proof does not match/);
+    // §I.21 (v0.81's P.7): a symbol the authority block adds but only a later block uses
+    // (internal/grant/v081_vec_symbols_test.go).
+    const p7 = "ErwCCs8BCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91" +
+      "cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9" +
+      "CiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2h" +
+      "QE7hBmypVZ0aQNLkziAVYiQ9Kse5KI3wTLTk0O9IqxEkkhj9-2QHU9jXtI9A0cT45WdWauYECQwPCzvRBwIoL7ThM9ai-xXOYAQoARp6Cg4Y" +
+      "AyIKCggIgAgSAxiCCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuqBhd5W31DpjSCmT_VGkD073dRSsrJFv-DLYHazlyPesuHGJFEdxAHBaIV" +
+      "06Hmnpl9XshSYxTVZk1dqUF9DfIZns-MgOJZ5I6NqFMOLrENKAEiIgogYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8";
+    assert.throws(() => inspectGrant(p7), /block 0: unused symbol/);
+  });
+});
+
+describe("against a server with grants (--operator-key)", () => {
+  let auth: ChildProcess | undefined;
+  let authBase = "";
+  let ns = "";
+  let rootGrant = "";
+
+  before(async () => {
+    const op = keygen(), nsKey = keygen();
+    const port = await freePort();
+    authBase = `http://127.0.0.1:${port}`;
+    auth = spawn(bin, ["serve", "--addr", `127.0.0.1:${port}`, "--db", join(dir, "auth.db"), "--origin", authBase, `--operator-key=${op.pub}`], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    await waitUp(authBase);
+    ns = `g${process.pid}`;
+    const opGrant = cli("grant", "mint", `--key=${op.priv}`, "--block",
+      JSON.stringify({ kid: "operator", sub: "op:admin", ns: [ns], can: ["config"], exp: inHour() }));
+    await new PatchlogClient({ baseUrl: authBase, token: opGrant }).createNamespace(ns, {
+      read: "grant", keys: [{ kid: "ops", alg: "ed25519", pub: nsKey.pub, can: ["*"] }],
+    });
+    rootGrant = cli("grant", "mint", `--key=${nsKey.priv}`, "--block",
+      JSON.stringify({ kid: "ops", sub: "user:bob", ns: [ns], can: ["read", "create", "append"], exp: inHour() }));
+  });
+
+  after(() => auth?.kill());
+
+  const as = (token: string) => new PatchlogClient({ baseUrl: authBase, token, retry: { attempts: 1, baseDelayMs: 10, maxDelayMs: 50 } });
+  const status = (p: Promise<unknown>) => p.then(() => 0, (e: unknown) => (e instanceof PatchlogError ? e.status : -1));
+
+  test("the root grant writes (the control)", async () => {
+    assert.equal((await as(rootGrant).root()).auth, "grants");
+    const c = await as(rootGrant).createDoc(ns, "control", { n: 0 });
+    assert.equal((await as(rootGrant).append(ns, "control", c.id, [{ op: "replace", path: "/n", value: 1 }])).status, 201);
+  });
+
+  test("a grant narrowed here writes inside its scope and is refused (403) outside it", async () => {
+    // Fewer verbs (no append), and one resource.
+    const narrow = await narrowGrant(rootGrant, {
+      via: "svc:drafts", can: ["read", "create"], rules: [{ op: "test", path: "/resource", value: "draft" }],
+    });
+    const pl = as(narrow);
+    const c = await pl.createDoc(ns, "draft", { n: 0 });
+    assert.equal(c.status, 201);
+    assert.deepEqual((await pl.load(ns, "draft")).doc!.value, { n: 0 });
+    assert.equal(await status(pl.append(ns, "draft", c.id, [{ op: "replace", path: "/n", value: 1 }])), 403); // verb
+    assert.equal(await status(pl.createDoc(ns, "other", { n: 0 })), 403); // resource
+    assert.equal((await as(rootGrant).createDoc(ns, "other", { n: 0 })).status, 201); // the root grant may
+
+    // Sealed here, it still reads and writes in scope.
+    const sealed = as(await sealGrant(narrow));
+    assert.deepEqual((await sealed.load(ns, "draft")).doc!.value, { n: 0 });
+    assert.equal(await status(sealed.createDoc(ns, "draft", { n: 0 })), 0); // an identical retry is answered as written
+  });
+
+  test("Go and TypeScript narrow each other's tokens, and the server takes both", async () => {
+    const go = cli("grant", "narrow", `--grant=${rootGrant}`, "--block", JSON.stringify({ via: "svc:go", can: ["read", "create", "append"] }));
+    const ts = await narrowGrant(go, { via: "svc:ts", can: ["read", "create"] });
+    const goAgain = cli("grant", "narrow", `--grant=${ts}`, "--block", JSON.stringify({ via: "svc:go2", can: ["read", "create"] }));
+    for (const [i, token] of [go, ts, goAgain].entries()) {
+      assert.equal((await as(token).createDoc(ns, `x${i}`, { i })).status, 201, `token ${i}`);
+    }
+    const c = await as(rootGrant).createDoc(ns, "y", { n: 0 });
+    assert.equal(await status(as(go).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 1 }])), 0); // the Go block keeps append
+    assert.equal(await status(as(ts).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 2 }])), 403);
+    assert.equal(await status(as(goAgain).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 2 }])), 403);
+  });
+
+  test("a narrowing block with a bad signature is refused (401)", async () => {
+    const n = await narrowGrant(rootGrant, { can: ["read"] });
+    const raw = Buffer.from(unb64url(n));
+    const at = raw.lastIndexOf(Buffer.from(tokenParts(n).blocks[1]!.sig));
+    raw[at] = raw[at]! ^ 1;
+    assert.equal(await status(as(raw.toString("base64url")).load(ns, "control")), 401);
   });
 });
 

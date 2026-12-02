@@ -22,7 +22,7 @@ Open n". Where the reference does less than the text says, that is under Referen
 the list. Sections are SPEC.md's unless TOOLS.md is named; Addendum A and §E.2.6 are in
 SERVICES.md.
 
-9 are open: 4 from this version's work and 5 carried.
+10 are open: 5 from this version's work and 5 carried.
 
 1. **A malformed grant at a live public namespace** (§6.2 "Only request-shape errors ... may come
    before step 1 ... a grant's request-shape `401`s of §C.2 item 1", §7 "Public content doesn't
@@ -102,6 +102,30 @@ SERVICES.md.
    durably, at admission, bearer reads included, and an archive restore still clears `ns:{ns}` once
    a view is recorded, though "archive restores ... needn't clear them". *Question:* is admission
    what "served" means; and is a restore's clearing harmless, or to be dropped?
+
+10. **What a stock Biscuit library can do with grants** (§C.8 "a signature not over Biscuit's
+    version 1 payload makes the token invalid", "The server verifies the signature chain with a
+    Biscuit library", "Biscuit's Datalog is not evaluated"). Tried against
+    `@biscuit-auth/biscuit-wasm` 0.6.0 (biscuit-rust). It parses grants the reference mints and
+    verifies them. A narrowing block it appends to one of them is signed over the version 1
+    payload, and the reference accepts the result. A grant it mints itself is `401`: it signs
+    the authority block over the version 0 payload, and then signs the blocks it appends to that
+    token over version 0 too. So stock libraries can narrow grants but not mint them. Accepting
+    version 0 on the authority block alone wouldn't change that, since their narrowing blocks
+    would then be version 0. This is the rule v0.74 set, with biscuit-go's version 0 signing
+    already known (v0.74 note 21). The reference keeps it.
+
+    *Question:* narrowing blocks are facts, so a Biscuit authorizer finds no checks in a grant
+    and ignores its narrowing. Should §C.8 say that a consumer authorizes only by §C.2 over the
+    JSON blocks, never with a Biscuit authorizer? And should "a Biscuit library" include an
+    implementation of just this subset, as the reference's (`internal/grant/biscuit.go`) is?
+
+    The reference weighed replacing Biscuit and keeps it. Shared-secret tokens (macaroons)
+    don't verify from published keys. Single-signature tokens (JWT, PASETO) can't be narrowed
+    offline by a holder. Of the delegation-chain formats it looked at one, UCAN: 1.0 is still a
+    release candidate and brings DAG-CBOR, CIDs and varsig for no gain here. A format of our own
+    would be Biscuit's chain without its protobuf, saving about 60 lines per implementation and
+    losing the libraries above.
 
 ## Reference gaps
 

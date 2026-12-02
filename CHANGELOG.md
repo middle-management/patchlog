@@ -13,7 +13,15 @@ How to write an entry (each version's section becomes its GitHub release notes):
 ## Unreleased
 
 ### Docs
-- The README is a short overview; the full guide, design notes, implementation status and development notes moved to `docs/`.
+
+- The README is a short overview; the guide, design notes, implementation status and
+  development notes moved to `docs/`.
+
+## v0.38.0
+
+### TypeScript client
+
+- `narrowGrant`, `sealGrant` and `inspectGrant` narrow, seal and read grants, in browsers too.
 
 ## v0.37.0
 
