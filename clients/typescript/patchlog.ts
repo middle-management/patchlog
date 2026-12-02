@@ -25,6 +25,8 @@
  *  - Blobs (§7.8): ids, uploads, copies, verified downloads, ranges, raw documents.
  *  - Live reads: long-poll followers with cursors (§7.7) and SSE streams that reconnect (§7.3).
  *  - Nonces (§C.7): a fresh `$nonce` added to every patch set where the namespace requires one.
+ *  - Grants (§C.8): `narrowGrant` and `sealGrant` on a Biscuit token, with WebCrypto's Ed25519;
+ *    `inspectGrant` reads the blocks. Minting needs a namespace or operator key and isn't here.
  *  - Typed errors for every §12.1 code, transient-failure retries honouring `Retry-After`.
  *
  * Not covered: sealed (E2) and end-to-end (E3) namespaces, which need key handling; answers in
@@ -222,7 +224,10 @@ export class InputError extends Error {
   }
 }
 
-/** A sealed or end-to-end answer this client can't open (Addendum E). */
+/**
+ * A sealed or end-to-end answer this client can't open (Addendum E), or a grant to narrow or seal
+ * where WebCrypto has no Ed25519.
+ */
 export class UnsupportedError extends Error {
   constructor(message: string) {
     super(`patchlog: ${message}`);
@@ -428,15 +433,7 @@ export function canonicalize(v: unknown): string {
 }
 
 async function sha256(...parts: Uint8Array[]): Promise<Uint8Array> {
-  let n = 0;
-  for (const p of parts) n += p.length;
-  const buf = new Uint8Array(n);
-  let o = 0;
-  for (const p of parts) {
-    buf.set(p, o);
-    o += p.length;
-  }
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", concatBytes(...parts)));
 }
 
 const LF = new Uint8Array([0x0a]);
@@ -682,6 +679,415 @@ export function compactPatches(patches: readonly PatchOp[]): PatchSet {
     out.push(op);
   }
   return out;
+}
+
+// ─── Grants (§C.8) ───────────────────────────────────────────────────────────────────────────
+//
+// Grants are Biscuit v3 tokens, in the subset internal/grant/biscuit.go reads and writes: every
+// block holds the single fact grant_block("<canonical JSON>"), keys and signatures are Ed25519,
+// there are no third-party blocks and no context, and every block is signed over Biscuit's
+// version 1 payload, which binds the previous block's signature. This client narrows and seals
+// them; minting needs a namespace or operator key, and verifying is the server's.
+
+const GRANT_FACT = "grant_block";
+const GRANT_MAX_BLOCKS = 64;
+const BLOCK_VERSION = 3; // Biscuit 3.0 datalog, written; 3–6 are read
+const SIG_VERSION = 1;
+const SYMBOL_OFFSET = 1024;
+// Biscuit's default symbol table (indexes 0…27); a token's own symbols start at SYMBOL_OFFSET.
+const DEFAULT_SYMBOLS = ["read", "write", "resource", "operation", "right", "time", "role", "owner",
+  "tenant", "namespace", "user", "team", "service", "admin", "email", "group", "member", "ip_address",
+  "client", "client_ip", "domain", "path", "version", "cluster", "node", "hostname", "nonce", "query"];
+// PKCS#8 PrivateKeyInfo for an Ed25519 seed (RFC 8410), the 32 seed bytes follow: WebCrypto
+// can't import a raw private key.
+const PKCS8_ED25519 = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]);
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+/** A grant's blocks as `inspectGrant` reads them. */
+export interface GrantInfo {
+  /** Each block's JSON object, the root block first, then the narrowing blocks in order. */
+  blocks: JsonObject[];
+  /** Sealed (§C.8): the token carries a final signature, so nobody can narrow it further. */
+  sealed: boolean;
+}
+
+/**
+ * Reads a grant's blocks offline: the token's structure is checked as the server checks it
+ * (§C.8), but no signature is verified, so the blocks say what the token claims, not what a
+ * server will accept. Throws `InputError` for a token that isn't a grant.
+ */
+export function inspectGrant(token: string): GrantInfo {
+  const g = parseGrant(token);
+  const blocks = g.json.map((s, i) => {
+    const v: unknown = JSON.parse(s);
+    if (!isObject(v)) throw new InputError(`grant: block ${i} is not a JSON object`);
+    return v;
+  });
+  return { blocks, sealed: g.finalSig !== undefined };
+}
+
+/**
+ * Narrows a grant with one more block (§C.1, §C.8), e.g. `{ can: ["read"] }`, or `{ via:
+ * "svc:x", rules: [...] }`, so a backend can hand a browser a grant and the browser pass a
+ * narrower one to a less trusted part. The block is canonicalized (`canonicalize`) and signed
+ * with the token's proof; the result carries a fresh proof, so it can be narrowed again. A
+ * narrowing block only restricts, and the server refuses (401) one with fields a narrowing
+ * block can't have. Throws `InputError` for a sealed token or one that isn't a grant, and
+ * `UnsupportedError` where WebCrypto has no Ed25519.
+ */
+export async function narrowGrant(token: string, block: object): Promise<string> {
+  if (!isObject(block)) throw new InputError("grant: a block must be a JSON object");
+  const json = canonicalize(block);
+  const g = parseGrant(token);
+  if (!g.nextSecret) throw new InputError("grant: the grant is sealed, so it can't be narrowed");
+  if (g.blocks.length >= GRANT_MAX_BLOCKS) throw new InputError("grant: too many blocks");
+  await requireEd25519();
+  const last = g.blocks[g.blocks.length - 1]!;
+  const key = await importSeed(g.nextSecret, last.nextKey);
+  const next = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const nextKey = new Uint8Array(await crypto.subtle.exportKey("raw", next.publicKey));
+  const d = (await crypto.subtle.exportKey("jwk", next.privateKey)).d;
+  const nextSecret = d ? b64urlDecode(d) : new Uint8Array(0);
+  if (nextKey.length !== 32 || nextSecret.length !== 32) throw new UnsupportedError("grant: this runtime's Ed25519 keys don't export as expected");
+  const sb: SignedBlock = { data: encodeBlockData(json, g.symbols), nextKey, sig: new Uint8Array(0), version: SIG_VERSION };
+  sb.sig = await ed25519Sign(key, blockPayload(sb, last.sig));
+  return b64urlEncode(encodeGrant([...g.blocks, sb], { nextSecret }));
+}
+
+/**
+ * Seals a grant (§C.8): its proof becomes a final signature, so nobody can narrow it further.
+ * Throws `InputError` for a token already sealed or that isn't a grant, and `UnsupportedError`
+ * where WebCrypto has no Ed25519.
+ */
+export async function sealGrant(token: string): Promise<string> {
+  const g = parseGrant(token);
+  if (!g.nextSecret) throw new InputError("grant: the grant is already sealed");
+  await requireEd25519();
+  const last = g.blocks[g.blocks.length - 1]!;
+  const key = await importSeed(g.nextSecret, last.nextKey);
+  const finalSig = await ed25519Sign(key, concatBytes(last.data, le32(0), last.nextKey, last.sig));
+  return b64urlEncode(encodeGrant(g.blocks, { finalSig }));
+}
+
+interface SignedBlock {
+  data: Uint8Array; // the serialized Block, kept byte for byte: the signatures cover it
+  nextKey: Uint8Array;
+  sig: Uint8Array;
+  version: number;
+}
+
+interface ParsedGrant {
+  blocks: SignedBlock[];
+  json: string[]; // each block's grant_block string
+  symbols: string[]; // the token's own symbols, in order, for the next block
+  nextSecret?: Uint8Array;
+  finalSig?: Uint8Array;
+}
+
+let ed25519Support: Promise<void> | undefined;
+
+/** Resolves where WebCrypto signs with Ed25519, else rejects with `UnsupportedError`. */
+function requireEd25519(): Promise<void> {
+  ed25519Support ??= (async () => {
+    try {
+      await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+    } catch (e) {
+      throw new UnsupportedError(`narrowing or sealing a grant needs Ed25519 in WebCrypto (crypto.subtle), which this runtime lacks: ${errorMessage(e)}`);
+    }
+  })();
+  return ed25519Support;
+}
+
+/** The signing key of a 32-byte seed, checked against the public key it must have. */
+async function importSeed(seed: Uint8Array, pub: Uint8Array): Promise<CryptoKey> {
+  const key = await crypto.subtle.importKey("pkcs8", concatBytes(PKCS8_ED25519, seed), { name: "Ed25519" }, true, ["sign"]);
+  const x = (await crypto.subtle.exportKey("jwk", key)).x;
+  if (!x || !bytesEqual(b64urlDecode(x), pub)) throw new InputError("grant: the proof does not match the last block");
+  return key;
+}
+
+async function ed25519Sign(key: CryptoKey, data: BufferSource): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, key, data));
+}
+
+const le32 = (v: number): Uint8Array => new Uint8Array([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]);
+
+/** The version 1 signature payload of a narrowing block, binding the previous signature. */
+function blockPayload(sb: SignedBlock, prevSig: Uint8Array) {
+  return concatBytes(enc.encode("\0BLOCK\0\0VERSION\0"), le32(sb.version), enc.encode("\0PAYLOAD\0"), sb.data,
+    enc.encode("\0ALGORITHM\0"), le32(0), enc.encode("\0NEXTKEY\0"), sb.nextKey, enc.encode("\0PREVSIG\0"), prevSig);
+}
+
+function concatBytes(...parts: Uint8Array[]) {
+  let n = 0;
+  for (const p of parts) n += p.length;
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** URL-safe base64 with padding, as Biscuit tokens are written. */
+function b64urlEncode(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+/** URL-safe base64, padded or not. */
+function b64urlDecode(s: string): Uint8Array {
+  const raw = s.replace(/=+$/, "");
+  if (!/^[A-Za-z0-9_-]*$/.test(raw) || raw.length % 4 === 1 || (raw !== s && s.length % 4 !== 0)) {
+    throw new InputError("grant: not URL-safe base64");
+  }
+  const bin = atob(raw.replace(/-/g, "+").replace(/_/g, "/") + "==".slice(0, (4 - (raw.length % 4)) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// Protobuf, only the varint and length-delimited fields Biscuit's messages use.
+
+function pbVarint(out: number[], v: number): void {
+  while (v >= 128) {
+    out.push((v % 128) | 128);
+    v = Math.floor(v / 128);
+  }
+  out.push(v);
+}
+
+function pbUint(out: number[], field: number, v: number): number[] {
+  pbVarint(out, field * 8);
+  pbVarint(out, v);
+  return out;
+}
+
+function pbBytes(out: number[], field: number, v: Uint8Array | number[]): number[] {
+  pbVarint(out, field * 8 + 2);
+  pbVarint(out, v.length);
+  for (const b of v) out.push(b);
+  return out;
+}
+
+function encodeSignedBlock(sb: SignedBlock): number[] {
+  const b = pbBytes([], 1, sb.data);
+  pbBytes(b, 2, pbBytes(pbUint([], 1, 0), 2, sb.nextKey)); // PublicKey { Ed25519, key }
+  pbBytes(b, 3, sb.sig);
+  if (sb.version > 0) pbUint(b, 5, sb.version);
+  return b;
+}
+
+function encodeGrant(blocks: SignedBlock[], proof: { nextSecret: Uint8Array } | { finalSig: Uint8Array }): Uint8Array {
+  const b = pbBytes([], 2, encodeSignedBlock(blocks[0]!));
+  for (const sb of blocks.slice(1)) pbBytes(b, 3, encodeSignedBlock(sb));
+  pbBytes(b, 4, "nextSecret" in proof ? pbBytes([], 1, proof.nextSecret) : pbBytes([], 2, proof.finalSig));
+  return new Uint8Array(b);
+}
+
+/**
+ * The Block holding grant_block(json), given the symbols the token defined so far: a symbol is
+ * the default table's index, else the token's, else added by this block (as biscuit.go's
+ * encodeBlockData, so the indexes match every Biscuit implementation's).
+ */
+function encodeBlockData(json: string, symbols: readonly string[]): Uint8Array {
+  const added: string[] = [];
+  const index = (s: string): number => {
+    let i = DEFAULT_SYMBOLS.indexOf(s);
+    if (i >= 0) return i;
+    i = symbols.indexOf(s);
+    if (i >= 0) return SYMBOL_OFFSET + i;
+    i = added.indexOf(s);
+    if (i < 0) i = added.push(s) - 1;
+    return SYMBOL_OFFSET + symbols.length + i;
+  };
+  const name = index(GRANT_FACT);
+  const str = index(json);
+  const fact = pbBytes([], 1, pbBytes(pbUint([], 1, name), 2, pbUint([], 3, str)));
+  const b: number[] = [];
+  for (const s of added) pbBytes(b, 1, enc.encode(s));
+  pbUint(b, 3, BLOCK_VERSION);
+  pbBytes(b, 4, fact);
+  return new Uint8Array(b);
+}
+
+interface PbField { num: number; wt: number; v: number; b: Uint8Array }
+
+function pbParse(msg: string, data: Uint8Array): PbField[] {
+  const out: PbField[] = [];
+  let pos = 0;
+  const varint = (): number => {
+    let v = 0, mul = 1;
+    for (let i = 0; i < 10; i++) {
+      if (pos >= data.length) break;
+      const c = data[pos++]!;
+      v += (c & 0x7f) * mul;
+      if (c < 0x80) {
+        if (v > MAX_SAFE) break;
+        return v;
+      }
+      mul *= 128;
+    }
+    throw new InputError(`grant: ${msg}: malformed protobuf`);
+  };
+  while (pos < data.length) {
+    const k = varint();
+    const f: PbField = { num: Math.floor(k / 8), wt: k % 8, v: 0, b: new Uint8Array(0) };
+    if (f.num === 0 || f.num > 2 ** 29) throw new InputError(`grant: ${msg}: malformed protobuf`);
+    if (f.wt === 0) {
+      f.v = varint();
+    } else if (f.wt === 2) {
+      const l = varint();
+      if (l > data.length - pos) throw new InputError(`grant: ${msg}: malformed protobuf`);
+      f.b = data.subarray(pos, pos + l);
+      pos += l;
+    } else {
+      throw new InputError(`grant: ${msg}: unexpected protobuf wire type ${f.wt}`);
+    }
+    out.push(f);
+  }
+  return out;
+}
+
+// A message's fields: number → [wire type, repeated]. Unknown and repeated singular fields are
+// refused.
+type PbSchema = Record<number, [number, boolean]>;
+
+function pbMessage(msg: string, data: Uint8Array, schema: PbSchema): (num: number) => PbField[] {
+  const out = new Map<number, PbField[]>();
+  for (const f of pbParse(msg, data)) {
+    const d = schema[f.num];
+    if (!d) throw new InputError(`grant: ${msg}: unexpected field ${f.num}`);
+    if (f.wt !== d[0]) throw new InputError(`grant: ${msg}: field ${f.num} has the wrong wire type`);
+    const fs = out.get(f.num) ?? [];
+    if (!d[1] && fs.length > 0) throw new InputError(`grant: ${msg}: field ${f.num} repeated`);
+    fs.push(f);
+    out.set(f.num, fs);
+  }
+  return (num) => out.get(num) ?? [];
+}
+
+const SCHEMA_BISCUIT: PbSchema = { 1: [0, false], 2: [2, false], 3: [2, true], 4: [2, false] };
+const SCHEMA_SIGNED_BLOCK: PbSchema = { 1: [2, false], 2: [2, false], 3: [2, false], 4: [2, false], 5: [0, false] };
+const SCHEMA_PUBLIC_KEY: PbSchema = { 1: [0, false], 2: [2, false] };
+const SCHEMA_PROOF: PbSchema = { 1: [2, false], 2: [2, false] };
+const SCHEMA_BLOCK: PbSchema = { 1: [2, true], 2: [2, false], 3: [0, false], 4: [2, true], 5: [2, true], 6: [2, true], 7: [2, true], 8: [2, true] };
+const SCHEMA_FACT: PbSchema = { 1: [2, false] };
+const SCHEMA_PREDICATE: PbSchema = { 1: [0, false], 2: [2, true] };
+
+/** Parses a bearer grant as the server does (biscuit.go parseContainer), checking no signature. */
+function parseGrant(token: string): ParsedGrant {
+  if (typeof token !== "string") throw new InputError("grant: a token must be a string");
+  const data = b64urlDecode(token.startsWith("biscuit:") ? token.slice(8) : token);
+  if (data.length === 0) throw new InputError("grant: empty token");
+  const top = pbMessage("Biscuit", data, SCHEMA_BISCUIT); // rootKeyId (1) is ignored, as the server does
+  if (top(2).length === 0) throw new InputError("grant: no authority block");
+  if (top(3).length + 1 > GRANT_MAX_BLOCKS) throw new InputError("grant: too many blocks");
+  const blocks = [...top(2), ...top(3)].map((f, i) => {
+    try {
+      return parseSignedBlock(f.b);
+    } catch (e) {
+      throw new InputError(`grant: block ${i}: ${errorMessage(e).replace(/^patchlog: grant: /, "")}`);
+    }
+  });
+  blocks.forEach((sb, i) => {
+    if (sb.version !== SIG_VERSION) throw new InputError(`grant: block ${i}: signature not over Biscuit's version 1 payload`);
+  });
+  const g: ParsedGrant = { blocks, json: [], symbols: [] };
+  blocks.forEach((sb, i) => {
+    try {
+      const { json, added } = parseBlockData(sb.data, g.symbols);
+      g.json.push(json);
+      g.symbols.push(...added);
+    } catch (e) {
+      throw new InputError(`grant: block ${i}: ${errorMessage(e).replace(/^patchlog: grant: /, "")}`);
+    }
+  });
+  const proof = top(4)[0];
+  if (!proof) throw new InputError("grant: no proof");
+  const pf = pbMessage("Proof", proof.b, SCHEMA_PROOF);
+  const [secret] = pf(1), [final] = pf(2);
+  if (secret && !final) {
+    if (secret.b.length !== 32) throw new InputError("grant: invalid next secret");
+    g.nextSecret = secret.b;
+  } else if (final && !secret) {
+    if (final.b.length !== 64) throw new InputError("grant: invalid final signature");
+    g.finalSig = final.b;
+  } else {
+    throw new InputError("grant: the proof needs a next secret or a final signature");
+  }
+  return g;
+}
+
+function parseSignedBlock(data: Uint8Array): SignedBlock {
+  const m = pbMessage("SignedBlock", data, SCHEMA_SIGNED_BLOCK);
+  if (m(4).length > 0) throw new InputError("grant: third-party blocks are not allowed");
+  const [blk] = m(1), [pkf] = m(2), [sig] = m(3), [ver] = m(5);
+  if (!blk || !pkf || !sig) throw new InputError("grant: incomplete signed block");
+  if (ver && ver.v > 1) throw new InputError(`grant: unsupported signature version ${ver.v}`);
+  const pk = pbMessage("PublicKey", pkf.b, SCHEMA_PUBLIC_KEY);
+  const [alg] = pk(1), [key] = pk(2);
+  if (!alg || !key) throw new InputError("grant: incomplete public key");
+  if (alg.v !== 0) throw new InputError("grant: only Ed25519 keys are allowed");
+  if (key.b.length !== 32) throw new InputError("grant: invalid Ed25519 public key");
+  if (sig.b.length !== 64) throw new InputError("grant: invalid Ed25519 signature");
+  return { data: blk.b, nextKey: key.b, sig: sig.b, version: ver ? ver.v : 0 };
+}
+
+/** A Block's grant_block string and the symbols it adds (biscuit.go parseBlockData). */
+function parseBlockData(data: Uint8Array, symbols: readonly string[]): { json: string; added: string[] } {
+  const m = pbMessage("Block", data, SCHEMA_BLOCK);
+  const version = m(3)[0]?.v ?? 0;
+  if ((m(2)[0]?.b.length ?? 0) > 0) throw new InputError("grant: a block must not have a context");
+  if (m(5).length > 0) throw new InputError("grant: a block must not have rules");
+  if (m(6).length > 0) throw new InputError("grant: a block must not have checks");
+  if (m(7).length > 0) throw new InputError("grant: a block must not have scopes");
+  if (m(8).length > 0) throw new InputError("grant: a block must not have public keys");
+  if (m(4).length !== 1) throw new InputError("grant: a block must have exactly one fact");
+  if (version < 3 || version > 6) throw new InputError("grant: unsupported block version");
+  const added: string[] = [];
+  for (const f of m(1)) {
+    let s: string;
+    try {
+      s = utf8.decode(f.b);
+    } catch {
+      throw new InputError("grant: a symbol is not UTF-8");
+    }
+    if (DEFAULT_SYMBOLS.includes(s) || symbols.includes(s) || added.includes(s)) throw new InputError("grant: symbol defined twice");
+    added.push(s);
+  }
+  const lookup = (i: number): string | undefined => {
+    if (i < DEFAULT_SYMBOLS.length) return DEFAULT_SYMBOLS[i];
+    const j = i - SYMBOL_OFFSET;
+    if (j < 0) return undefined;
+    return j < symbols.length ? symbols[j] : added[j - symbols.length];
+  };
+  const notGrant = () => new InputError("grant: the fact must be grant_block(<string>)");
+  const [pf] = pbMessage("Fact", m(4)[0]!.b, SCHEMA_FACT)(1);
+  if (!pf) throw new InputError("grant: fact without predicate");
+  const pred = pbMessage("Predicate", pf.b, SCHEMA_PREDICATE);
+  const [name] = pred(1), terms = pred(2);
+  if (!name || terms.length !== 1 || lookup(name.v) !== GRANT_FACT) throw notGrant();
+  let term: PbField[];
+  try {
+    term = pbParse("Term", terms[0]!.b);
+  } catch {
+    throw notGrant();
+  }
+  if (term.length !== 1 || term[0]!.num !== 3 || term[0]!.wt !== 0) throw notGrant();
+  const json = lookup(term[0]!.v);
+  if (json === undefined) throw new InputError("grant: unknown symbol");
+  // Symbols a block defines but doesn't use would carry data outside its one fact.
+  for (const a of added) {
+    if (a !== GRANT_FACT && a !== json) throw new InputError("grant: unused symbol");
+  }
+  return { json, added };
 }
 
 // ─── Wire types ──────────────────────────────────────────────────────────────────────────────

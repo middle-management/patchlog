@@ -10,6 +10,12 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### TypeScript client
+
+- `narrowGrant`, `sealGrant` and `inspectGrant` narrow, seal and read grants, in browsers too.
+
 ## v0.37.0
 
 ### Spec v0.92
