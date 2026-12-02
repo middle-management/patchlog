@@ -84,6 +84,7 @@ func New(e *core.Engine, opts ...Option) *Server {
 	m.HandleFunc("GET /ns/{ns}/rev/{id}", s.nsRev)
 	m.HandleFunc("GET /ns/{ns}/rev/{id}/log", s.nsRevLog)
 	m.HandleFunc("GET /ns/{ns}/rev/{id}/heads", s.nsHeads)
+	m.HandleFunc("GET /ns/{ns}/rev/{id}/r/{name}", s.nsResourceAt)
 	m.HandleFunc("GET /ns/{ns}/log", s.nsLive)
 	m.HandleFunc("GET /ns/{ns}/events", s.nsEvents)
 	m.HandleFunc("GET /ns/{ns}/view/{view}/at/{at}/heads", s.viewHeads)
@@ -136,9 +137,34 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if ns := purgeableNS(r.URL.Path); ns != "" {
+		// A grant's request-shape 401s and 413s come before a purged
+		// namespace's 410, as request-shape errors (§8.5, §C.2 item 1).
+		if c := creds(r); c.Bearer != "" {
+			if err := s.e.PurgedGrantShape(r.Context(), ns, c.Bearer); err != nil {
+				telemetry.SetRoute(r, pattern)
+				writeErr(w, err)
+				return
+			}
+		}
+	}
 	r = s.edgeCred(r)
 	s.mux.ServeHTTP(w, r)
 	annotate(r)
+}
+
+// purgeableNS is the namespace a path to /r/{ns}/… or /ns/{ns} and below
+// names, whose purge answers every request to it 410 (§8.5); "" for
+// other paths.
+func purgeableNS(path string) string {
+	segs := strings.SplitN(path, "/", 4)
+	if len(segs) < 3 || segs[0] != "" || segs[2] == "" || (segs[1] != "r" && segs[1] != "ns") {
+		return ""
+	}
+	if segs[1] == "r" && len(segs) < 4 {
+		return ""
+	}
+	return segs[2]
 }
 
 // flag marks a query parameter that takes only the value 1 (§7).

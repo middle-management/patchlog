@@ -228,6 +228,7 @@ func TestV087RouteTable(t *testing.T) {
 		"/ns/{ns}/rev/{id}":                          refused,
 		"/ns/{ns}/rev/{id}/log":                      redirect,
 		"/ns/{ns}/rev/{id}/heads":                    redirect,
+		"/ns/{ns}/rev/{id}/r/{name}":                 {codes: []int{404}}, // in place (v0.92); {id} is a revision, no ns_id
 		"/ns/{ns}/log":                               redirect,
 		"/ns/{ns}/events":                            redirect,
 		"/ns/{ns}/view/{view}/at/{at}/heads":         filtered,

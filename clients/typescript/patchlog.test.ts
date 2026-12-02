@@ -341,6 +341,85 @@ describe("against a dev server", () => {
     assert.equal(new Set(log).size, 12);
   });
 
+  test("headAt reads a resource as of a namespace revision (v0.92)", async () => {
+    const pl = client();
+    const ns = await namespace();
+    const g = await pl.createDoc(ns, "n", { v: 1 });
+    const d = await pl.delete(ns, "n", g.id);
+    assert.deepEqual(await pl.headAt(ns, g.nsId!, "n"), { state: "live", id: g.id });
+    assert.deepEqual(await pl.headAt(ns, d.nsId!, "n"), { state: "tombstoned", id: d.id, last: g.id });
+    assert.deepEqual(await pl.headAt(ns, g.nsId!, "other"), { state: "absent" });
+    await assert.rejects(pl.headAt(ns, "nope", "n"), InputError);
+  });
+
+  // Past the retry window, a resend the server's retry lookup no longer reaches is a 412 naming
+  // the head the lost write made (§7.2, TOOLS §11). A stub answers the next PATCHes so.
+  async function stubbed412(ns: string, author: string) {
+    const s = { left: 0, head: "", forwarded: 0 };
+    const f: typeof fetch = async (input, init) => {
+      if (init?.method === "PATCH" && String(input).endsWith(`/r/${ns}/n`)) {
+        if (s.left-- > 0) {
+          return new Response(JSON.stringify({ code: "stale", head: s.head }), {
+            status: 412, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+          });
+        }
+        s.forwarded++;
+      }
+      return fetch(input, init);
+    };
+    return { s, pl: client(author, { fetch: f }) };
+  }
+
+  test("a 412 to a write that landed returns it; one that didn't rebases (v0.92)", async () => {
+    const ns = await namespace();
+    const { s, pl } = await stubbed412(ns, "alice");
+    const g = await client("alice").createDoc(ns, "n", { items: [] });
+    const add: PatchSet = [{ op: "add", path: "/items/-", value: "x" }];
+    // The write that landed, its answer lost.
+    const r = await client("alice").append(ns, "n", g.id, add);
+    // Its resend: 412 { head: r }. Found, so nothing more is sent.
+    Object.assign(s, { left: 1, head: r.id, forwarded: 0 });
+    let got = await pl.appendLatest(ns, "n", () => add, { head: g.id });
+    assert.equal(got.id, r.id);
+    assert.equal(got.status, 200);
+    assert.equal(s.forwarded, 0);
+    s.left = 1;
+    got = await pl.patch(ns, "n", add, { ifMatch: g.id, maxAttempts: 2 });
+    assert.equal(got.id, r.id);
+    assert.equal(s.forwarded, 0);
+    assert.deepEqual((await pl.load(ns, "n")).doc!.value, { items: ["x"] });
+
+    // Further back: the head moved on past r, which the log still holds.
+    const r2 = await pl.append(ns, "n", r.id, [{ op: "add", path: "/items/-", value: "y" }]);
+    Object.assign(s, { left: 1, head: r2.id, forwarded: 0 });
+    got = await pl.appendLatest(ns, "n", () => add, { head: g.id });
+    assert.equal(got.id, r.id);
+    assert.equal(s.forwarded, 0);
+
+    // A set that didn't land rebases on the head the 412 names.
+    const z: PatchSet = [{ op: "add", path: "/items/-", value: "z" }];
+    Object.assign(s, { left: 1, head: r2.id, forwarded: 0 });
+    got = await pl.appendLatest(ns, "n", () => z, { head: g.id });
+    assert.equal(got.id, await revisionId(r2.id, z));
+    assert.equal(got.status, 201);
+    assert.equal(s.forwarded, 1);
+    assert.deepEqual((await pl.load(ns, "n")).doc!.value, { items: ["x", "y", "z"] });
+  });
+
+  test("another writer's identical set on the same head isn't taken as ours (v0.92)", async () => {
+    const ns = await namespace();
+    const alice = client("alice"), bob = client("bob");
+    const g = await alice.createDoc(ns, "n", { items: [] });
+    const add: PatchSet = [{ op: "add", path: "/items/-", value: "x" }];
+    const r = await alice.append(ns, "n", g.id, add);
+    const got = await bob.appendLatest(ns, "n", () => add, { head: g.id });
+    assert.notEqual(got.id, r.id);
+    assert.equal(got.status, 201);
+    const viaPatch = await bob.patch(ns, "n", add, { ifMatch: g.id });
+    assert.equal(viaPatch.status, 201);
+    assert.deepEqual((await bob.load(ns, "n")).doc!.value, { items: ["x", "x", "x"] });
+  });
+
   test("lost answers are retried and answered with the original write", async () => {
     let dropped = 0;
     const flaky: typeof fetch = async (input, init) => {
@@ -564,6 +643,7 @@ describe("against a dev server", () => {
     const c = await client().createDoc(ns, "doc", { a: 1 });
     const pl = client("alice", { fetch: browserish });
     assert.deepEqual(await pl.head(ns, "doc"), { state: "live", id: c.id });
+    assert.deepEqual(await pl.headAt(ns, c.nsId!, "doc"), { state: "live", id: c.id });
     assert.equal((await pl.nsHead(ns)).id, (await client().nsHead(ns)).id);
     assert.ok(methods.includes("HEAD follow"));
     assert.equal((await pl.head(ns, "missing")).state, "absent");

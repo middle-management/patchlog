@@ -71,6 +71,7 @@ func TestV091PurgedNamespaceEveryRoute(t *testing.T) {
 		{"GET /ns/{ns}/rev/{id}", false, req{method: "GET", path: "/ns/old/rev/" + head}},
 		{"GET /ns/{ns}/rev/{id}/log", false, req{method: "GET", path: "/ns/old/rev/" + at + "/log"}},
 		{"GET /ns/{ns}/rev/{id}/heads", false, req{method: "GET", path: "/ns/old/rev/" + head + "/heads"}},
+		{"GET /ns/{ns}/rev/{id}/r/{name}", false, req{method: "GET", path: "/ns/old/rev/" + at + "/r/derby"}},
 		{"GET /ns/{ns}/log", false, req{method: "GET", path: "/ns/old/log?since=" + at + "&live=long-poll"}},
 		{"GET /ns/{ns}/events", true, req{method: "GET", path: "/ns/old/events"}},
 		{"GET /ns/{ns}/view/{view}/at/{at}/heads", false, req{method: "GET", path: "/ns/old/view/" + head + "/at/" + at + "/heads"}},
@@ -129,6 +130,25 @@ func TestV091PurgedNamespaceEveryRoute(t *testing.T) {
 				}
 			case cc != ccLong || !strings.Contains(got.H.Get("Cache-Tag"), "ns:old"):
 				t.Errorf("%s %s (%s): Cache-Control %q, Cache-Tag %q, want %q and ns:old", q.method, q.path, who, cc, got.H.Get("Cache-Tag"), ccLong)
+			}
+		}
+	}
+	// A grant's request-shape errors come first (v0.92, §C.2 item 1): a
+	// bearer that doesn't decode is 401, one over rulesPerGrant 413.
+	var many []any
+	for i := 0; i < 40; i++ {
+		many = append(many, map[string]any{"op": "test", "path": "/resource", "schema": map[string]any{"type": "string"}})
+	}
+	shape := map[string]int{
+		"not a grant": 401,
+		e.grant(star, "user:admin", []string{"old"}, all, map[string]any{"rules": many}): 413,
+	}
+	for _, rt := range routes {
+		for bearer, code := range shape {
+			q := rt.q
+			q.bearer = bearer
+			if got := e.do(q); got.Code != code || got.H.Get("Cache-Control") != "no-store" {
+				t.Errorf("%s %s: %d %s (Cache-Control %q), want %d no-store", q.method, q.path, got.Code, got.Body, got.H.Get("Cache-Control"), code)
 			}
 		}
 	}

@@ -73,6 +73,17 @@ func (c *Client) AppendLatest(ctx context.Context, ns, name, head string, b Back
 			return res, nil
 		}
 		ae, ok := AsAPIError(err)
+		if ok && ae.Status == 412 && attempt == 1 {
+			// Only the first send can have been written already, by an
+			// earlier call whose answer was lost: past the retry lookup's
+			// reach, its retry is a 412 (§7.2). Every later attempt's
+			// answer was read.
+			if w, landed, lerr := c.landed(ctx, ns, name, head, patches, ae.Head()); lerr != nil {
+				return nil, lerr
+			} else if landed {
+				return w, nil
+			}
+		}
 		if !ok || attempt >= b.MaxAttempts {
 			return nil, err
 		}
@@ -120,4 +131,69 @@ func (c *Client) AppendLatest(ctx context.Context, ns, name, head string, b Back
 			head = hd.ID
 		}
 	}
+}
+
+// landed reports whether patches, sent on parent ("" for a create), were
+// written by this client though the server answered 412 with head (§3.3,
+// §7.2, TOOLS §11): whether the entry right after parent on head's log is
+// the id they produce there, written by the client's principal. A retry
+// the retry lookup no longer reaches is answered as a new write, a 412
+// once the write moved the head on, so a client checks this before it
+// rebases, or it applies the same change twice. The principal is checked
+// too: another writer's identical set on the same head has the same id,
+// and the client's own is then still to be written. Where the entry
+// doesn't say who wrote it (served sealed), the id decides. The result
+// stands for the write: Status 200, as an idempotent retry's, and ID the
+// revision; the server didn't name its namespace entry, so NSID is "". A
+// head the 412 doesn't name is read. Only a 404, parent not on head's
+// log, means not written; any other refusal of the read is returned.
+func (c *Client) landed(ctx context.Context, ns, name, parent string, patches any, head string) (*WriteResult, bool, error) {
+	want, err := ExpectedRevision(parent, patches)
+	if err != nil {
+		return nil, false, err
+	}
+	if head == "" {
+		h, err := c.Head(ctx, ns, name)
+		if err != nil {
+			return nil, false, err
+		}
+		if h.State != Live && h.State != Tombstoned {
+			return nil, false, nil
+		}
+		head = h.ID
+	}
+	// One page of the range after parent up to head: its first entry is
+	// the one written on parent (§7.1).
+	es, _, err := c.LogPage(ctx, ns, name, head, parent)
+	if err != nil {
+		if ae, api := AsAPIError(err); api && ae.Status == 404 {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if len(es) == 0 || es[0].ID != want {
+		return nil, false, nil
+	}
+	if mine, err := c.wroteEntry(ctx, es[0]); err != nil || !mine {
+		return nil, false, err
+	}
+	return &WriteResult{Status: 200, ID: want}, true, nil
+}
+
+// wroteEntry reports whether e was written by the client's principal
+// (Principal): the root sub and kid of the grant it records, or, with
+// authentication disabled, its author. An entry that names neither, as
+// one served sealed, counts as the client's.
+func (c *Client) wroteEntry(ctx context.Context, e LogEntry) (bool, error) {
+	if e.Grant == nil && e.Author == "" {
+		return true, nil
+	}
+	sub, kid, err := c.Principal(ctx)
+	if err != nil {
+		return false, err
+	}
+	if e.Grant != nil {
+		return e.Grant.Sub == sub && e.Grant.Kid == kid, nil
+	}
+	return e.Author == sub, nil
 }

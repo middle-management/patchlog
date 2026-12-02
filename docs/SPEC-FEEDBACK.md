@@ -1,155 +1,111 @@
 # Reference-implementation notes for the spec writer
 
-`docs/SPEC.md` mirrors the canonical specification, now at **v0.91**, with `docs/SERVICES.md` and
+`docs/SPEC.md` mirrors the canonical specification, now at **v0.92**, with `docs/SERVICES.md` and
 `docs/TOOLS.md`, split from it in v0.80. This file collects what the reference does that the text
-doesn't yet describe. Open notes come in one list, from implementing v0.91; cite them as
-"v0.91 Open n". v0.91 answered the v0.90 list ("v0.90 Open n", 13 notes) and the first of the
-storage-bounds questions: what it settled is under "Settled in v0.91", and what it left open is
-rewritten in the new list, marked "was v0.90 Open n". v0.90 answered the v0.89 list (Settled in
-v0.90, 17 notes), v0.88 the v0.87 list (Settled in v0.88, 59 notes and three reference gaps),
-v0.87 the v0.86 list (Settled in v0.87), v0.86 the v0.85
-list (Settled in v0.86) and the four questions of the branch-limit report
-(docs/capacity/branches/report.md), v0.85 the v0.82 list (Settled in v0.85), v0.82 the v0.81 list
-(Settled in v0.82), the v0.77 list was answered in v0.78 to v0.81 (Settled in v0.81), and earlier
-lists before it.
+doesn't yet describe. Open notes come in one list, from implementing v0.92; cite them as
+"v0.92 Open n". v0.92 answered the v0.91 list ("v0.91 Open n", 10 notes) and the six
+storage-bounds questions left ("Storage n"): what it settled is under "Settled in v0.92", and
+what it left open is carried in the new list, marked "was v0.91 Open n". v0.91 answered the v0.90
+list (Settled in v0.91, 13 notes), v0.90 the v0.89 list (Settled in v0.90, 17 notes), v0.88 the
+v0.87 list (Settled in v0.88, 59 notes and three reference gaps), v0.87 the v0.86 list (Settled
+in v0.87), v0.86 the v0.85 list (Settled in v0.86) and the four questions of the branch-limit
+report (docs/capacity/branches/report.md), v0.85 the v0.82 list (Settled in v0.85), v0.82 the
+v0.81 list (Settled in v0.82), the v0.77 list was answered in v0.78 to v0.81 (Settled in v0.81),
+and earlier lists before it.
 
-## Open from v0.91
+## Open from v0.92
 
-From implementing v0.91 (branch `spec-v091`). Numbered afresh; cite these as "v0.91 Open n". Each
+From implementing v0.92 (branch `spec-v092`). Numbered afresh; cite these as "v0.92 Open n". Each
 entry gives the section, what the reference does now (the conservative reading where it had a
-choice) and the question. Notes from v0.90 that v0.91 leaves open are carried in place, by
-subject, marked "was v0.90 Open n" and cut to what remains; v0.91 counts all 13 answered, so each
-says what is left. The order is: purged namespaces (1–5), storage hooks (6), keys and sealing at
-`sealed` (7), the namespace log and caches (8–9) and services (10). Where the reference does
-less than the text says, that is under Reference gaps, after the list. Sections are SPEC.md's
-unless TOOLS.md is named; Addendum A and §E.2.6 are in SERVICES.md. Scenario numbers repeat
-across CONFORMANCE's groups: "Filtered reads scenario n" is one under "Filtered reads (§7.9)",
-"Protection scenario n" one under "Protection: content moving between namespaces", "Grant scope
-scenario n" one under "Grant scope".
+choice) and the question. Notes from v0.91 that v0.92 leaves open are carried, marked "was v0.91
+Open n". Where the reference does less than the text says, that is under Reference gaps, after
+the list. Sections are SPEC.md's unless TOOLS.md is named; Addendum A and §E.2.6 are in
+SERVICES.md.
 
-10 are open: 6 from this version's work and 4 carried.
+9 are open: 4 from this version's work and 5 carried.
 
-1. **What "authorship" a namespace purge removes** (§5 "no chain, entry, author, grant reference,
-   id or parent link", §8.5, the v0.91 change log "its log, document chain, resource ids, keys and
-   authorship go"). The reference deletes every row of the namespace, so no entry, revision or
-   document of it names an author or a grant any more (migration
-   `035_purged_namespaces_keep_name_and_purge_id`, `033_…` on SQLite, for namespaces purged
-   before). It keeps the deployment-wide dictionaries those rows pointed into: `authors` (an
-   author's name, by number) and `grants` (a stored grant, its blocks and root `sub` included),
-   whose rows other namespaces may share and which nothing indexes by namespace, so a name or
-   grant only the purged namespace used stays there, referenced by nothing. *Question:* does §5's
-   "author" cover such a dictionary row, so that one no other namespace refers to must go too,
-   or only the namespace's references to it?
+1. **A malformed grant at a live public namespace** (§6.2 "Only request-shape errors ... may come
+   before step 1 ... a grant's request-shape `401`s of §C.2 item 1", §7 "Public content doesn't
+   need the grant", §8.5 Answers afterwards). v0.92 has a purged namespace answer a bearer that
+   doesn't decode `401`, and one over `rulesPerGrant` `413`, before its `410`, "even where the
+   namespace was public", as the reference now does (`TestV092PurgedGrantShapeFirst`). At a live
+   public namespace the reference still ignores an unusable grant at a read that doesn't need one
+   and answers as to no credentials (`readerCheckURL`), the `413` included. *Question:* are a
+   grant's request-shape errors refused at every request that carries one, a live public read
+   included, or only where the grant would be used, and at a purged namespace because nothing is
+   left to tell?
 
-2. **A purged branch's base and position** (§5, §7.4 `/branches`, HTTP-31, CONFORMANCE scenario
-   109). A purged branch's row in its base's `/branches` has "`at` (from the base's `branch`
-   entry)". To find that entry and list the row by name under the base, the reference keeps, in
-   the purged branch's own namespace row, its base and the position it was made at, beside its
-   name and purge-ns id; nothing of it is served but that row. *Question:* are a branch's base and
-   `at`, which the base's own log records, within what §5 lets a purged namespace keep, or should
-   the base's `branch` entry be found otherwise (by the name in its body)?
+2. **The index's `410` and a malformed grant** (SERVICES §A.4 Unavailable namespaces: "purged:
+   `410` (`purged`), whatever the grant, as at the origin (§8.5)"). The origin now answers a
+   grant's request-shape `401` and `413` first. The reference's index answers a purged
+   namespace's query `410` whatever token it carries, one that doesn't parse included
+   (`TestPurgedAfterReadCheck`). *Question:* does "as at the origin" carry the request-shape
+   errors' order to the index too?
 
-3. **The refusal of a re-import after a followed purge-ns** (§G.1 Purges follow imports, §7.5,
-   FED-26, Protection scenario 43). "Once it has applied a `purge-ns` or its `410`, a later batch
-   that counts and names that namespace in `source` is `410` (`purged`)". The reference records
-   each followed purge-ns by origin and source namespace for the deployment (`purged_sources`),
-   whichever of its namespaces followed it, so a counting batch into any namespace is refused,
-   with `ns` the source namespace and `head` the origin's purge-ns id; it keeps that record when
-   the following namespace is purged itself. A batch "counts" as one the follow would record: an
-   import batch (`bundle` and `origin`), from a trusted origin, whose `author` is one of its
-   importers, under a grant that may `purge` at least one of the names it writes, judged at step
-   4 before the items' own checks. A batch by another principal, or under a grant that may purge
-   none of its names, is recorded as asserted and re-creates the content, which nothing follows.
-   *Question:* is the refusal per deployment or per following namespace, and should a batch that
-   doesn't count be refused too, as it re-creates what the origin purged?
+3. **`/ns/{ns}/rev/{ns_id}/r/{name}`: which check comes first** (§7.4, §7 step 4, HTTP-84,
+   scenarios 102 and 117). The reference checks the reader as at any resource URL (`401` without
+   credentials in a private namespace, `404` for a grant that may not read the name, before
+   anything is looked up), then whether `ns_id` is in the namespace's own chain (`404`), then the
+   row, judged on its revision for a reader whose rules read `/doc`. A reader judged by name alone
+   so gets the same `404` for an `ns_id` of another chain and for a name it may not read, but a
+   request without credentials in a private namespace learns nothing either way (`401`). The
+   answer's `404` carries the resource's tags and `heads:{ns}`, as a short-cached `404` of the
+   resource's other URLs carries theirs. *Question:* is the reader's check before the chain's, as
+   at `/r/{ns}/{name}/rev/{id}`, the intended order?
 
-4. **Rows that SQLite may number again** (§5, §8.5; not observable). A purge-ns now deletes the
-   rows of the namespace's last entries, so a later row may take a deleted row's seq on SQLite
-   (whose integer keys reuse the largest freed one). The reference keys no stored record on a
-   deleted entry's seq (the second CDN purge of the purge-ns goes unkeyed, `cdn_repurge`) and
-   flushes its caches keyed by seq or resource (namespace documents, data keys) after such a
-   purge, a read that began before it caching nothing more. Recorded for implementers rather than
-   as a question: §5 could note that a namespace purge frees numbers a deployment may give again.
+4. **A client's check before rebasing, and another writer's identical set** (§7.2, TOOLS §11
+   submit, scenario 115). "On `412`, `sync(body.head)`; if the log now holds the id the set would
+   have produced on the head it sent (§3.3), that send was written". Another principal's identical
+   set on the same head has that id too: the server answers its retry lookup `412` for it
+   ("Different principal, identical patches: `412`", HTTP-7), and a client reading TOOLS literally
+   would take that write for its own and drop its change. The reference's client also requires the
+   entry's grant (root `sub` and `kid`), or its author with authentication disabled, to be its own
+   principal, and rebases otherwise (`TestV092AppendLatestOthersIdenticalSet`); an entry that
+   names neither, as one served sealed, is taken on its id. *Question:* should TOOLS §11 say "by
+   its own principal", as §7.2's lookup does?
 
-5. **The index's `410` cache class** (SERVICES §A.4 Unavailable namespaces, §8.5, Filtered reads
-   scenario 101). A purged namespace's query is "`410` (`purged`), whatever the grant, as at the
-   origin", where the origin caches a read's `410` long and publicly. The reference's index answers
-   it `no-store`, as its other refusals, purging `idx:{ns}` with the drop. *Question:* is "as at
-   the origin" meant to cover the cache class too?
+5. **Rows that SQLite may number again** (was v0.91 Open 4; §5, §8.5; not observable). Unchanged in
+   v0.92. A purge-ns now deletes the rows of the namespace's last entries, so a later row may take
+   a deleted row's seq on SQLite (whose integer keys reuse the largest freed one). The reference
+   keys no stored record on a deleted entry's seq (the second CDN purge of the purge-ns goes
+   unkeyed, `cdn_repurge`) and flushes its caches keyed by seq or resource (namespace documents,
+   data keys) after such a purge, a read that began before it caching nothing more. Recorded for
+   implementers rather than as a question: §5 could note that a namespace purge frees numbers a
+   deployment may give again.
 
-6. **What `unavailable` covers** (§5, §12.1, Grant scope scenario 111; Storage 4 and 6 below).
-   The reference has no storage tier beyond its database and blob files, so it answers `503`
+6. **What `unavailable` covers** (was v0.91 Open 6; §5, §12.1, Grant scope scenario 111). The
+   reference has no storage tier beyond its database and blob files, so it answers `503`
    (`unavailable`, `Retry-After: 5`, `no-store`) where the database itself can't be reached: a
-   connection that can't be opened or is lost, from the transaction's start to any statement in
-   it, for every request (a typed error, `core.UnavailableError`, that any future tier returns
-   too); before v0.91 those were `500`. It never ends a log page early (§7.1 Paging): its pages
-   end only at their bounds. *Question:* is a database outage the "storage the answer needs can't
-   be reached for now" §5 means, so that `500` is kept for faults that waiting won't mend?
+   connection that can't be opened or is lost, from the transaction's start to any statement in it,
+   for every request (a typed error, `core.UnavailableError`, that any future tier returns too);
+   before v0.91 those were `500`. It never ends a log page early (§7.1 Paging): its pages end only
+   at their bounds. *Question:* is a database outage the "storage the answer needs can't be reached
+   for now" §5 means, so that `500` is kept for faults that waiting won't mend?
 
-7. **Sealings from an earlier draft** (§1 earlier drafts, CONF-6, §E.2.2 Stored once, §E.2.1,
-   Encryption scenario 83; was v0.90 Open 4). Unchanged in v0.91. The reference discards the blob
-   sealings of an earlier draft when it starts, and re-seals a resource's stored rows on their
-   next read, under the epoch their `kid` names; §E.2.2 has sealed bytes "produced once, stored,
-   and served identically forever". *Question:* does "a deployment may refuse or discard such
-   data" allow converting a row instead, so that the same `ETag` (`"{id}.{e}"`) then names other
-   bytes?
+7. **Sealings from an earlier draft** (was v0.91 Open 7; §1 earlier drafts, CONF-6, §E.2.2 Stored
+   once, §E.2.1, Encryption scenario 83). Unchanged in v0.92. The reference discards the blob
+   sealings of an earlier draft when it starts, and re-seals a resource's stored rows on their next
+   read, under the epoch their `kid` names; §E.2.2 has sealed bytes "produced once, stored, and
+   served identically forever". *Question:* does "a deployment may refuse or discard such data"
+   allow converting a row instead, so that the same `ETag` (`"{id}.{e}"`) then names other bytes?
 
-8. **`schema` on a head entry at E3** (§7.4 Entries, §8.3 Limits of purge, HTTP-82; was v0.90
-   Open 5). v0.91 adds that `schema` is a hint a verifying consumer checks, and that entries
-   written before it lack it, but keeps "absent where it has none and at E3". The reference
-   stores it whatever the level and leaves it out when it serves the entry if the namespace's
-   current level is E3, and a batch entry records a per-resource map of them, each placed on its
-   head item when served. *Question:* is the current level meant; and should §7.4 say that a batch
-   keeps one `schema` per resource?
+8. **`schema` on a head entry at E3** (was v0.91 Open 8; §7.4 Entries, §8.3 Limits of purge,
+   HTTP-82). v0.91 adds that `schema` is a hint a verifying consumer checks, and that entries
+   written before it lack it, but keeps "absent where it has none and at E3". The reference stores
+   it whatever the level and leaves it out when it serves the entry if the namespace's current
+   level is E3, and a batch entry records a per-resource map of them, each placed on its head item
+   when served. *Question:* is the current level meant; and should §7.4 say that a batch keeps one
+   `schema` per resource?
 
-9. **What "once a view has been served" is** (§8.3 CDN, §7.9 URLs and Cost, Filtered reads
-    scenario 89; was v0.90 Open 6). Unchanged in v0.91. The reference records service of a view
-    durably, at admission, bearer reads included, and an archive restore still clears `ns:{ns}`
-    once a view is recorded, though "archive restores ... needn't clear them". *Question:* is
-    admission what "served" means; and is a restore's clearing harmless, or to be dropped?
-
-10. **A branch indexed without its base** (SERVICES §A.4 Unavailable namespaces, Coverage, §C.4
-    Keys follow the base; was v0.90 Open 9 (2)). The reference answers `404` to every query of a
-    branch whose bases' logs it doesn't all follow, a public branch's included, not only at an
-    exchange. v0.91 settles the exchange's order (AUTH-22: `404` "only where no other refusal is
-    `401` or `403`") and leaves this. *Question:* is every query, a public one too, meant?
-
-## Open from the storage-bounds work
-
-From the "bounding log storage" suggestions (branch `storage-bounds`; measurements in
-docs/capacity/storage/README.md, the deep-cursor review in docs/capacity/storage/deep-cursor-review.md).
-Numbered on their own; cite them as "Storage n". They are not in the count above. v0.91
-answers 1, 5, 7 and 9 (Settled in v0.91); 2, 3, 4, 6, 8 and 10 stay, as they were.
-
-2. **The body of a single write's head entry** (§3.5, §7.4). The reference stores no body for a
-   single write's head and tombstone entries and rebuilds it on read, but only where the rebuild is
-   byte-identical to the canonical body at write time, so it can't drift. *Question:* may the spec
-   say outright that such an entry's body is exactly `{kind, resource, target}`, so an
-   implementation can derive it without that guard?
-
-3. **`via` and `author` on a single write's entry** (§7.4). They repeat the target revision's own.
-   *Question:* may they be stated as equal to it, so they can be derived too?
-
-4. **Which tables a deep cursor may move** (§8.6 "never pruned"). v0.91's paging hook (a page "MAY
-   end earlier, such as where storage divides the log") lets a log range be read from more than
-   one store, and `unavailable` covers one out of reach. *Question:* may the namespace log itself
-   move to object storage, or only revision payloads?
-
-6. **The retry lookup's reach** (§7.2). It covers the whole log, and v0.91 lets it answer `503` only
-   while storage can't be reached. *Question:* may it be bounded to the retry window, answering
-   writes beyond it as new ones?
-
-8. **A lazy purge** (§8.3, §8.5). v0.91 has a namespace purge keep only its name and purge-ns id,
-   which the reference does in the purge's own transaction. *Question:* may a purge answer once it
-   has destroyed the keys, with the rewrite done later, as archives already allow?
-
-10. **Deep cursor against prune and archive** (§8.6). Prune plus archive already moves history to
-    object storage. *Question:* what does a deep cursor add that the spec should name, rather than
-    extending prune and archive?
+9. **What "once a view has been served" is** (was v0.91 Open 9; §8.3 CDN, §7.9 URLs and Cost,
+   Filtered reads scenario 89). Unchanged in v0.92. The reference records service of a view
+   durably, at admission, bearer reads included, and an archive restore still clears `ns:{ns}` once
+   a view is recorded, though "archive restores ... needn't clear them". *Question:* is admission
+   what "served" means; and is a restore's clearing harmless, or to be dropped?
 
 ## Reference gaps
 
-Where the reference does less than v0.91 says, or computes something the text defines otherwise.
+Where the reference does less than v0.92 says, or computes something the text defines otherwise.
 They are not questions, so the count above leaves them out; each is the implementation's to
 close.
 
@@ -174,14 +130,78 @@ close.
    the janitor) read from the URL they are given and have no notion of an origin behind it: one
    pointed at a mirror or a CDN acts on its `410` alone.
 
-4. **A grant's request-shape errors at a purged namespace** (§6.2, §7, §8.5 Answers afterwards,
-   GATE-1, DEL-9). The `410` "comes right after request-shape errors (§6.2)", and GATE-1 counts
-   "a grant's request-shape `401`s of §C.2 item 1" among them, as it does `413` for `grantSize`
-   and `rulesPerGrant`. The reference answers the `410` once a request's URL, query, headers and
-   body are checked, as soon as the namespace's row is read, before it decodes the grant, which
-   it decodes against the namespace (its `ns` blocks and keys): a malformed bearer, or one over
-   `rulesPerGrant`, at a purged namespace gets the `410`, where the text has its `401` or `413`
-   first. Closing it takes a decode of the bearer that needs no namespace before the `410`.
+4. **Author and stored-grant rows a namespace purge leaves** (§5, §8.5 Shared storage, DEL-12;
+   was v0.91 Open 1, which v0.92 answered). "Storage that keeps something of several namespaces
+   once, such as identical entries, an author or a stored grant, removes this namespace's
+   references, and then whatever no other namespace refers to." The reference deletes every row
+   of the purged namespace, but not the `authors` and `grants` rows they pointed into, even where
+   nothing else refers to them. Doing it safely needs more than a `DELETE`: nothing indexes those
+   dictionaries by namespace except `ns_grants`, so "nothing else refers to" means a scan of
+   `revisions`, `ns_log` and `ns_config` (or new indexes on their busiest columns); the engine
+   caches author ids by name in every instance, and SQLite may give a freed number to a new
+   author or grant; and on Postgres a concurrent write in another namespace can reuse a grant row
+   the purge is deleting, with no foreign key to stop it. A per-namespace record of authors, as
+   `ns_grants` is of grants, plus a lock on reuse, would close it.
+
+## Settled in v0.92
+
+v0.92 answers the 10 notes open from v0.91 and the six storage-bounds questions left (Storage 2,
+3, 4, 6, 8 and 10), and adds one URL. Its change log names most answers; the rest were found by
+reading the v0.92 text and CONFORMANCE against it, and where a clause or scenario settles a note,
+the bullet quotes it. "n" below means v0.91 Open n. By the reference's reading 5 notes and all six
+storage questions are settled; 4, 6, 7, 8 and 9 stay open, carried above as v0.92 Open 5 to 9.
+Note 1's answer leaves Reference gap 4, and v0.91's Reference gap 4 (a grant's request-shape
+errors at a purged namespace) is closed.
+
+- **1** (what "authorship" a namespace purge removes): §8.5 Shared storage: "removes this
+  namespace's references, and then whatever no other namespace refers to (§5)", "such as ...
+  an author or a stored grant"; DEL-12. The reference doesn't yet: Reference gap 4.
+- **2** (a purged branch's base and position): §5: "A base's `branch` entry (§3.5), its name,
+  `at` and `target` included, is the base's, kept while the base is"; STO-3, scenario 109. The
+  reference stores that entry's body, so the base's log serves it and its chain verifies after
+  the branch's purge (`TestV092PurgedBranchEntryStaysTheBase`); the branch's row keeps, beside
+  its name and purge-ns id, its base and `at`, which are that entry's.
+- **3** (the refusal of a re-import after a followed purge-ns): §G.1: "Once the deployment has
+  applied a `purge-ns` or its `410`, in any of its namespaces, a later batch that counts ... is
+  `410` (`purged`) in all of them ..., even after the one that followed is purged"; FED-26,
+  Protection scenario 44, whose untrusted batch is "written, its `source` recorded as asserted,
+  and followed by nothing". As the reference does (`purged_sources`, `TestPurgesFollowRefusesReimport`).
+- **5** (the index's `410` cache class): SERVICES §A.4: "`no-store` or cached as long (§9)";
+  Filtered reads scenario 101. The reference's index answers it `no-store`, `GET /{ns}?q=` without
+  `at` included.
+- **10** (a branch indexed without its base): Filtered reads scenario 91: "A query of a public
+  `matches-r7` → `404` too: every query of a branch whose bases' logs the index doesn't all
+  follow, public or not". As the reference does (`basesUnfollowed`, before any grant is read).
+- **Storage 2 and 3** (a single write's entry body, its `via` and `author`): §7.4: "it hashes
+  exactly `{ resource, kind, target }` (§3.5), and its `author`, `via` and `grant` are the
+  target's (§5)"; §5 "a single write's may be its target's". The reference derives the body
+  (migration `031_ns_log_derived_bodies_and_grant_refs`, `033_…` on Postgres) and keeps the
+  guard that the rebuild equals the canonical bytes, which the text now makes redundant but
+  harmless; it still stores `author`, `via` and the grant on the entry's row, taken from the
+  request that wrote the target, so they are the target's.
+- **Storage 4** (where the namespace log may live): §8.6 "The namespace log is never pruned,
+  though it may be stored anywhere (§5)", DEL-18. The reference keeps it in its database.
+- **Storage 6** (the retry lookup's reach): §7.2: it "covers the resource's log in the namespace
+  written back to at least the retry window ..., and MAY stop there. A retry beyond its reach is
+  answered as though nothing were found, so never applied twice"; HTTP-7, scenario 114. The
+  reference's lookup is one id looked up by index, which a bound wouldn't make cheaper, so it
+  keeps reaching the resource's whole log (`TestV092RetryLookupReach`): an old retry is `200`.
+  Its client does the check §11 asks before rebasing on a `412` (`AppendLatest`, e2e resends;
+  `TestV092AppendLatestLandedBefore412`), which matters against a server that stops at the
+  window.
+- **Storage 8** (a lazy purge): §8.5: "The `204` MAY come before the rest is removed, once its
+  keys ... are destroyed and its archives deleted or unreadable, only where from then on,
+  restarts included, every request is answered as below and nothing kept is served ...".
+  Not taken: the reference's purge removes everything in its own transaction, keys and archive
+  deletions included, so its `204` already comes after the removal. Answering earlier would move
+  the trim to a background job that every reader, the follow, export and the janitor would have
+  to respect across restarts, for a latency gain only on very large namespaces.
+- **Storage 10** (deep cursor against prune and archive): the change log: "Prune and archive
+  stay the spec's way to move history out." Nothing to do.
+- **The new URL** (`GET /ns/{ns}/rev/{ns_id}/r/{name}`, §7.4, HTTP-84, scenarios 102, 117 to
+  119): implemented as the text has it (`TestV092ResourceAtRevision`, `…Branch`, `…Readers`,
+  `…JudgedOnTheRow`); `client.HeadAt` reads it. The CLI has no command for it: TOOLS doesn't ask
+  for one. Its order of checks is v0.92 Open 3.
 
 ## Settled in v0.91
 

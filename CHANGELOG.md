@@ -1,5 +1,29 @@
 # Changelog
 
+<!--
+How to write an entry (each version's section becomes its GitHub release notes):
+- One line per change, two at most, saying what a client or operator sees.
+- Group under short headings: the spec version, Storage, Fixes, Upgrading.
+- Upgrading says only what an operator must do or expect (stop old
+  instances, a table rewrite, writes held off).
+- No query plans, migration internals or measurement detail: those go in
+  the commit message or the docs, and the entry may link there.
+-->
+
+## Unreleased
+
+### Spec v0.92
+
+- `GET /ns/{ns}/rev/{ns_id}/r/{name}`: one resource as of a namespace revision, a `302` to its
+  head then, or its `410` or `404`; immutable, read as one of the resource's URLs (`client.HeadAt`).
+- A malformed grant, or one over `grantSize` or `rulesPerGrant`, gets its `401` or `413` before a
+  purged namespace's `410`, a public one's too.
+- `AppendLatest`, and e2e writes resent after a lost answer, no longer apply a change twice when a
+  `412` hides that the first send was written: they find its revision in the log and stop.
+- `GET /` answers `"spec": "0.92"`.
+- The TypeScript client implements v0.92: `headAt`, and `patch` and `appendLatest` no longer
+  write twice after a `412`.
+
 ## v0.36.0
 
 - **A TypeScript client in one file**, `clients/typescript/patchlog.ts`, with no dependencies.

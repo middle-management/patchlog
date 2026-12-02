@@ -41,7 +41,10 @@ const pl = new PatchlogClient({ baseUrl: "https://pl.example", token: grant });
   add your own retry around writes. A second, different request after a lost answer can write
   the change twice.
 - **`patch` handles 412 (rule 4):** it resends the *same* patches on the new head. Never catch
-  `isStale` and send a diff from the new head; that reverts other writers' edits.
+  `isStale` and send a diff from the new head; that reverts other writers' edits. If a 412
+  hides that your first send was written, `patch` and `appendLatest` return that revision
+  (status 200) instead of writing it again (v0.92).
+- **A resource as of a namespace revision:** `headAt(ns, nsId, name)`.
 - **Nonces (rule 7)** are added where the namespace requires them (`nonce: "auto"`), to blobs too.
 - **Checking answers:** every returned id, log chain and `Repr-Digest` is checked (`verify: true`).
   A `ProtocolError` means the server or a proxy answered wrongly. Report it; don't retry it.

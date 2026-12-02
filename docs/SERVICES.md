@@ -1,6 +1,6 @@
 # Patch Log — Services
 
-Status: draft v0.91 · 2026-11-27. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
+Status: draft v0.92 · 2026-12-02. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
 
 **Scope.** Services that follow namespaces through the protocol's public API and answer queries over them:
 
@@ -69,7 +69,7 @@ Served on the indexing service's own origin, e.g. `https://search.example/`.
 
 - **Unavailable namespaces.** A query of a namespace that is:
   - unfollowed, a branch whose bases' namespace logs it doesn't all follow (§C.4 Keys follow the base), or a sealed or end-to-end one whose keys the service lacks (§E.2.6: `/keys` answers it a `4xx` other than `408` and `429`, or gives none it can unwrap): `404`, at its exchange too, which mints no cookie and answers `404` only where no other refusal is `401` or `403` (§C.5.2 All or nothing), also where the service learns this only during the read check;
-  - purged: `410` (`purged`), whatever the grant, as at the origin (§8.5);
+  - purged: `410` (`purged`), whatever the grant, as at the origin (§8.5), `no-store` or cached as long (§9);
   - followed, without a checkpoint yet: once the reader's grant verifies, `503`, `no-store`, with `code: "behind"` and `Retry-After` (§A.5).
 
 - `schema` filters by an exact `$schema` reference, or by a schema's resource path `/r/{ns}/{name}` to match all its revisions.

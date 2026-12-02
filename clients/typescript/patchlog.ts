@@ -17,7 +17,10 @@
  *    set must produce.
  *  - The save loop: `patch` (resend the same patches on 412), `appendLatest` (contended writes
  *    with jittered backoff) and `DocumentSession` (local edits applied at once, coalesced, one
- *    save in flight, rebased on remote changes, optionally live).
+ *    save in flight, rebased on remote changes, optionally live). Before rebasing after a 412,
+ *    each first looks in the log for the revision its patches make on the head it sent, so a
+ *    write whose answer was lost isn't applied twice (§3.3, TOOLS §11).
+ *  - Reads at a namespace revision: `headAt`, one resource as of an `ns_id` (§7.4).
  *  - Batches (§7.5), namespaces, config, heads, branches, gestures, principal (§7.4, §7.6).
  *  - Blobs (§7.8): ids, uploads, copies, verified downloads, ranges, raw documents.
  *  - Live reads: long-poll followers with cursors (§7.7) and SSE streams that reconnect (§7.3).
@@ -60,7 +63,7 @@
 export const VERSION: string = "dev";
 
 /** The version of docs/SPEC.md this client implements: what `GET /` gives as `spec`. */
-export const SPEC = "0.91";
+export const SPEC = "0.92";
 
 /**
  * Compares two dotted versions component by component, as the spec compares them ("0.9" <
@@ -686,7 +689,7 @@ export function compactPatches(patches: readonly PatchOp[]): PatchSet {
 /** GET / (§7). */
 export interface Root {
   origin: string;
-  /** Dotted spec version, e.g. "0.91". */
+  /** Dotted spec version, e.g. "0.92". */
   spec: string;
   /** "grants" or "disabled". */
   auth: string;
@@ -764,7 +767,10 @@ export interface NSEntry {
 
 /** The outcome of a resource write. */
 export interface WriteResult {
-  /** 201, or 200 when the server answered an identical retry with the original write. */
+  /**
+   * 201, or 200 when the server answered an identical retry with the original write, or when a
+   * 412 hid that the write had landed and the log showed it (then without `nsId`).
+   */
   status: 200 | 201;
   /** The new revision or tombstone id. */
   id: Id;
@@ -1205,6 +1211,40 @@ export class PatchlogClient {
     return id;
   }
 
+  /**
+   * A resource's head as of namespace revision `nsId`, as that revision's `/heads` row gives it
+   * (`GET /ns/{ns}/rev/{ns_id}/r/{name}`, §7.4), without following the redirect: live with the
+   * head then, tombstoned with its tombstone and last, purged, or absent where the name had no
+   * row, the grant may not read the revision it names, or `nsId` isn't in the namespace's own
+   * chain. It is one of the resource's URLs: a grant that reads only that resource reads it.
+   */
+  async headAt(ns: string, nsId: Id, name: string, opts: CallOptions = {}): Promise<Head> {
+    resPath(ns, name);
+    checkId("namespace revision", nsId);
+    const path = `${nsPath(ns)}/rev/${nsId}/r/${name}`;
+    const a = await this.#request({ method: "GET", path, ok: [302, 404, 410], signal: opts.signal });
+    switch (a.status) {
+      case 302:
+        if (this.#hiddenRedirects && !a.headers.get("ETag")) {
+          // Browsers: HEAD it and let fetch follow to /rev/{id}, whose headers name it.
+          const f = await this.#request({ method: "HEAD", path, ok: [200, 404, 410], follow: true, signal: opts.signal });
+          if (f.status === 200) return { state: "live", id: f.headers.get("X-Revision") ?? this.#etag(f, path) };
+          if (f.status === 404) return { state: "absent" };
+          // A 410 at the target (pruned, or purged since) hides the id the 302 named.
+          throw new PatchlogError({ status: f.status, method: "HEAD", path, headers: f.headers });
+        }
+        return { state: "live", id: this.#etag(a, path) };
+      case 404:
+        return { state: "absent" };
+      default: {
+        const o = isObject(a.json) ? a.json : {};
+        const t = str(o.tombstone);
+        if (t) return { state: "tombstoned", id: t, last: str(o.last) };
+        return { state: "purged", purgedNamespace: o.code === "purged" ? str(o.head) : undefined };
+      }
+    }
+  }
+
   /** The document at revision `id` (immutable). A tombstone or purge is a 410, a pruned one 410 pruned. */
   async doc<T extends Json = Json>(ns: string, name: string, id: Id, opts: CallOptions = {}): Promise<Doc<T>> {
     checkId("revision", id);
@@ -1411,7 +1451,10 @@ export class PatchlogClient {
    * Append `patches` to the current head, and on 412 resend the same patches on the head the
    * refusal names (the skill's rule 4), up to `maxAttempts`. Put `test` ops in `patches` when
    * the change depends on values you read; pass `ifMatch` to start from the head you read.
-   * Creates the resource when it doesn't exist and `patches` is a genesis set.
+   * Creates the resource when it doesn't exist and `patches` is a genesis set. On a 412 to the
+   * first send, a log that holds the revision `patches` make on that head, written by this
+   * client's principal, is this write (TOOLS §11): it is returned, status 200, not resent. So
+   * without a nonce, two identical calls on one head from one principal make one write.
    */
   async patch(ns: string, name: string, patches: PatchSet, opts: WriteOptions & { ifMatch?: Id; maxAttempts?: number } = {}): Promise<WriteResult> {
     let head = opts.ifMatch;
@@ -1422,10 +1465,16 @@ export class PatchlogClient {
       head = h.id!;
     }
     const max = opts.maxAttempts ?? 10;
+    // The bytes sent, nonce included, are the ones whose id #landed looks for.
+    const sent = (await this.needsNonce(ns, opts.nonce)) ? withNonce(patches) : patches;
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.append(ns, name, head, patches, opts);
+        return await this.append(ns, name, head, sent, { ...opts, nonce: "never" });
       } catch (e) {
+        if (isStale(e) && attempt === 1) {
+          const w = await this.#landed(ns, name, head, sent, e.head, opts.signal);
+          if (w) return w;
+        }
         if (!isStale(e) || attempt >= max) throw e;
         head = e.head ?? (await this.head(ns, name, opts)).id;
         if (!head) throw e;
@@ -1438,6 +1487,9 @@ export class PatchlogClient {
    * grows with each loss in a row, without reading the head again. For contended documents
    * (counters, shared lists). `build` gets the head the attempt is made on; it may read the
    * document there, or return the same patches every time for changes that don't depend on it.
+   * As with `patch`, a 412 to the first send whose revision the log already holds, written by
+   * this client's principal, returns it (status 200): without a nonce, identical calls on one
+   * head from one principal make one write, so give each a distinct value where they must count.
    */
   async appendLatest(
     ns: string,
@@ -1455,9 +1507,18 @@ export class PatchlogClient {
     let losses = 0;
     for (let attempt = 1; ; attempt++) {
       const patches = await build(head);
+      // The bytes sent, nonce included, are the ones whose id #landed looks for.
+      const sent = (await this.needsNonce(ns, opts.nonce)) ? withNonce(patches) : patches;
       try {
-        return await this.append(ns, name, head, patches, opts);
+        return await this.append(ns, name, head, sent, { ...opts, nonce: "never" });
       } catch (e) {
+        if (isStale(e) && attempt === 1) {
+          // Only the first send can have been written already, by an earlier call whose answer
+          // was lost: past the retry lookup's reach, its retry is a 412 (§7.2). Every later
+          // attempt's answer was read.
+          const w = await this.#landed(ns, name, head, sent, e.head, opts.signal);
+          if (w) return w;
+        }
         if (!(e instanceof PatchlogError) || attempt >= attempts || (e.status !== 412 && e.status !== 429)) throw e;
         opts.onRetry?.(e);
         if (e.status === 412) {
@@ -1471,6 +1532,60 @@ export class PatchlogClient {
         }
       }
     }
+  }
+
+  /**
+   * Whether `sent`, appended on `parent`, was written by this client though the server answered
+   * 412 naming `head` (§3.3, §7.2, TOOLS §11): whether the entry right after `parent` on head's
+   * log is the id `sent` makes there, written by this client's principal. A retry the retry
+   * lookup no longer reaches is answered as a new write, a 412 once the write moved the head on,
+   * so a client checks this before it rebases, or it applies the same change twice. The
+   * principal is checked too: another writer's identical set on the same head has the same id,
+   * and ours is then still to be written. The result stands for the write: status 200, as an
+   * idempotent retry's, with no `nsId` (the server didn't name it). A head the 412 doesn't name
+   * is read. Only a 404, `parent` not on head's log, means not written; any other refusal of the
+   * read is thrown.
+   */
+  async #landed(ns: string, name: string, parent: Id, sent: PatchSet, head: Id | undefined, signal?: AbortSignal): Promise<WriteResult | undefined> {
+    const want = await hashId(parent, canonicalize(sent));
+    if (!head) {
+      const h = await this.head(ns, name, { signal });
+      if (h.state !== "live" && h.state !== "tombstoned") return undefined;
+      head = h.id!;
+    }
+    let entries: LogEntry[];
+    try {
+      // One page of the range after parent up to head: its first entry is the one written on
+      // parent (§7.1).
+      ({ entries } = await this.logPage(ns, name, head, parent, { signal }));
+    } catch (e) {
+      if (e instanceof PatchlogError && e.status === 404) return undefined;
+      throw e;
+    }
+    const first = entries[0];
+    if (!first || first.id !== want) return undefined;
+    if (!(await this.#wroteEntry(ns, first, signal))) return undefined;
+    return { status: 200, id: want, entry: first, patches: sent };
+  }
+
+  /**
+   * Whether `e` was written by this client's principal: the root sub and kid of the grant it
+   * records (as `GET /ns/{ns}/principal` names them for the client's grant), or, with
+   * authentication disabled, its author. An entry that names neither, as one served sealed,
+   * counts as the client's.
+   */
+  async #wroteEntry(ns: string, e: LogEntry, signal?: AbortSignal): Promise<boolean> {
+    if (!e.grant && !e.author) return true;
+    let sub = "", kid = "";
+    if ((await this.root({ signal })).auth === "disabled") {
+      sub = this.#author || "anonymous";
+    } else if (typeof this.#token === "function" ? await this.#token() : this.#token) {
+      const p = await this.principal(ns, { signal });
+      sub = p.principal?.id ?? "";
+      kid = p.kid ?? "";
+    }
+    if (e.grant) return e.grant.sub === sub && e.grant.kid === kid;
+    return e.author === sub;
   }
 
   // ── nonces ─────────────────────────────────────────────────────────────────

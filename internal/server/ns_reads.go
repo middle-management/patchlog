@@ -245,6 +245,52 @@ func (s *Server) nsHeads(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+// nsResourceAt is GET /ns/{ns}/rev/{id}/r/{name} (§7.4, v0.92): the
+// namespace revision's /heads row for the name, as one of the resource's
+// URLs. A head is a 302 to its /rev/{id} under the namespace asked, a
+// tombstone the 410 of its /rev/{id}, a purge a purge's 410, and no row,
+// an ns_id outside the namespace's own chain or a read the reader may not
+// make the short 404 of an id the resource doesn't have. Immutable but
+// for that 404, and tagged heads:{ns} with the resource's tags, so a
+// resource purge reaches every copy (§9).
+func (s *Server) nsResourceAt(w http.ResponseWriter, r *http.Request) {
+	ns, id, name := r.PathValue("ns"), r.PathValue("id"), r.PathValue("name")
+	if err := validNames(ns, name); err != nil {
+		writeErr(w, err)
+		return
+	}
+	tags := append(resTags(ns, name), "heads:"+ns)
+	h, err := s.e.ResourceAt(r.Context(), ns, id, name, creds(r))
+	if err != nil {
+		if s.writeErrShort(w, r, err, tags...) {
+			return
+		}
+		writeErr(w, err)
+		return
+	}
+	switch h.State {
+	case core.Live:
+		s.cache(w, r, ccImmutable, h.Public, tags...)
+		w.Header().Set("ETag", quote(h.Head))
+		w.Header().Set("Location", "/r/"+ns+"/"+name+"/rev/"+h.Head)
+		w.WriteHeader(302)
+	case core.Tombstoned:
+		s.cache(w, r, ccImmutable, h.Public, tags...)
+		w.Header().Set("ETag", quote(h.Head))
+		body := map[string]any{"code": "gone", "tombstone": h.Head}
+		if h.Last != "" {
+			body["last"] = h.Last
+		}
+		writeJSON(w, 410, body)
+	case core.Purged:
+		s.cache(w, r, ccLong, h.Public, tags...)
+		writeJSON(w, 410, map[string]any{"code": "gone"})
+	default:
+		s.cache(w, r, ccShort, h.Public, tags...)
+		writeJSON(w, 404, map[string]any{"code": "not_found"})
+	}
+}
+
 func (s *Server) nsBranches(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("ns")
 	if err := validNames(ns, ""); err != nil {
