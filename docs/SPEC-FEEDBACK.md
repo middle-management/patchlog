@@ -103,29 +103,29 @@ SERVICES.md.
    a view is recorded, though "archive restores ... needn't clear them". *Question:* is admission
    what "served" means; and is a restore's clearing harmless, or to be dropped?
 
-10. **Grants minted by stock Biscuit libraries** (§C.8 "a signature not over Biscuit's version 1
-    payload makes the token invalid", "The server verifies the signature chain with a Biscuit
-    library"). Tried against `@biscuit-auth/biscuit-wasm` 0.6.0 (biscuit-rust): it parses
-    grants the reference mints, and a narrowing block it appends verifies in the reference. A
-    grant it mints is refused (`401`): it signs the authority block over the version 0 payload.
-    On the authority block the two payloads differ only in framing. Version 1 adds a previous
-    signature only to later blocks, and the authority block has none. The reference still
-    refuses version 0 there in a bearer, and takes it in a stored form. *Question:* may a bearer's
-    authority block use either version, so stock libraries can mint grants, with version 1
-    still required of narrowing blocks?
+10. **What a stock Biscuit library can do with grants** (§C.8 "a signature not over Biscuit's
+    version 1 payload makes the token invalid", "The server verifies the signature chain with a
+    Biscuit library", "Biscuit's Datalog is not evaluated"). Tried against
+    `@biscuit-auth/biscuit-wasm` 0.6.0 (biscuit-rust). It parses grants the reference mints and
+    verifies them. A narrowing block it appends to one of them is signed over the version 1
+    payload, and the reference accepts the result. A grant it mints itself is `401`: it signs
+    the authority block over the version 0 payload, and then signs the blocks it appends to that
+    token over version 0 too. So stock libraries can narrow grants but not mint them. Accepting
+    version 0 on the authority block alone wouldn't change that, since their narrowing blocks
+    would then be version 0. This is the rule v0.74 set, with biscuit-go's version 0 signing
+    already known (v0.74 note 21). The reference keeps it.
 
-    Related: narrowing blocks are facts, so a generic Biscuit authorizer sees no checks in a
-    grant and would take a narrowed grant as unrestricted. §C.8 says Datalog isn't evaluated.
-    *Question:* should it also say that a consumer authorizes only by §C.2 over the JSON
-    blocks, never with a Biscuit authorizer, and that "a Biscuit library" includes an
-    implementation of just this subset (the reference's, `internal/grant/biscuit.go`, and the
-    TypeScript client's)?
+    *Question:* narrowing blocks are facts, so a Biscuit authorizer finds no checks in a grant
+    and ignores its narrowing. Should §C.8 say that a consumer authorizes only by §C.2 over the
+    JSON blocks, never with a Biscuit authorizer? And should "a Biscuit library" include an
+    implementation of just this subset, as the reference's (`internal/grant/biscuit.go`) is?
 
     The reference weighed replacing Biscuit and keeps it. Shared-secret tokens (macaroons)
     don't verify from published keys. Single-signature tokens (JWT, PASETO) can't be narrowed
-    offline by a holder. UCAN 1.0 is still a release candidate and brings DAG-CBOR, CIDs and
-    varsig for no gain here. A format of our own would be Biscuit's chain without its protobuf,
-    saving about 60 lines per implementation and losing the libraries above.
+    offline by a holder. Of the delegation-chain formats it looked at one, UCAN: 1.0 is still a
+    release candidate and brings DAG-CBOR, CIDs and varsig for no gain here. A format of our own
+    would be Biscuit's chain without its protobuf, saving about 60 lines per implementation and
+    losing the libraries above.
 
 ## Reference gaps
 
