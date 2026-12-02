@@ -40,6 +40,11 @@
  *   s.subscribe((ev) => render(s.value));
  *   s.edit([{ op: "replace", path: "/score", value: "2-0" }], { gesture });
  *   await s.flush();
+ *
+ * Using it well (for people and coding agents): how to cut patch sets, when to use a session,
+ * a batch or a branch, and what to do with each error are in the patchlog-client skill:
+ * https://github.com/middle-management/patchlog/tree/main/.claude/skills/patchlog-client
+ * (SKILL.md for the rules, typescript.md for the call that follows each rule).
  */
 
 // ─── JSON model ──────────────────────────────────────────────────────────────────────────────

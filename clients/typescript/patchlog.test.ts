@@ -1,8 +1,9 @@
 // Tests for patchlog.ts. Pure tests run anywhere; the integration tests start a real server in
 // development mode (`patchlog serve --dev`), from $PATCHLOG_BIN or built from this repository.
 //
-//   npm test                       # node --test --experimental-strip-types patchlog.test.ts
-//   PATCHLOG_BIN=/path/to/patchlog npm test
+//   bun install && bun run check          # typecheck, then `bun test`
+//   PATCHLOG_BIN=/path/to/patchlog bun test
+//   npm run test:node                      # the same tests under node --test
 
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
