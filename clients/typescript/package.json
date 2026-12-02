@@ -1,0 +1,14 @@
+{
+  "name": "patchlog-client",
+  "private": true,
+  "type": "module",
+  "description": "Single-file TypeScript client for the Patch Log HTTP API",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test --experimental-strip-types patchlog.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0"
+  }
+}
