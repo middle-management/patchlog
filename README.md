@@ -53,7 +53,7 @@ and serves immutable, CDN-cacheable revisions.
 | Streams and shared agent sessions: a proxy that keeps an upstream's streamed response as a resource, sessions of people and agents in one namespace, agents through MCP, recorded model calls | TOOLS Addendum J (suggested, non-normative; v0.83) | Partly: J.1–J.4, the stream proxy, are implemented by `patchlog streams` (see [Stream proxy](#stream-proxy-addendum-j1j4)): the stream document, writing, the narrowed read grant, resuming, abort and expiry, in plain and at-rest namespaces; sealed and end-to-end namespaces are refused at start, as the pattern is for neither (J.4 Encryption, v0.85). J.5–J.7 (shared sessions, agents through MCP, recording model calls) are not implemented: they are patterns built from core requests by tools outside this repository |
 | Reads, writes, gate order, `412`/`428`, idempotent retry, paged log ranges (`X-Log-Next`, bounded by entries and by `logPageBytes`) | §6.2, §7.1–§7.2 | ✅ (`serve --log-page-size`, `--log-page-bytes`; see [Design notes](#design-notes)) |
 | SSE events, long-poll with cursors | §7.3, §7.7 | ✅ |
-| Namespace documents (the spec's members validated strictly, others must start with `x-`), log, `/heads` (byte order of name, `?prefix=`), `/branches` (paged: `?after={key}`, `{ branches, next? }`, byte order of name; local branches only since v0.87) | §7.4 | ✅ |
+| Namespace documents (the spec's members validated strictly, others must start with `x-`), log, `/heads` (byte order of name, `?prefix=`), one resource as of a namespace revision (`GET /ns/{ns}/rev/{ns_id}/r/{name}`, v0.92), `/branches` (paged: `?after={key}`, `{ branches, next? }`, byte order of name; local branches only since v0.87) | §7.4 | ✅ |
 | `GET /ns?after={name}`: the deployment's namespaces for operators, branches and purged namespaces included, as `{ name, created, base?, frozen, purged }` (a purged one's `{ name, frozen, purged }`, v0.91) in byte order of name, paged by `logPageSize`, with `?prefix=`; answered only to an operator grant whose blocks name `"*"`, that carries no roles, and whose blocks list `config` where they carry `can` and carry no rule (`403`, `401`, `403` in that order, a key-scope failure being `403`), or to anyone under `serve --dev` | §7.4, §C.4 (v0.84, v0.85) | ✅ (`client.Namespaces`, `patchlog ns ls`; see [Grants](#grants)) |
 | Files and sync clients: `Last-Modified`, `Repr-Digest` and `If-Modified-Since` on `…/rev/{id}`, and `created`, `size` and `digest` on `/heads` entries, outside E2 and E3; raw documents at `…/raw`; moves recorded as `$successor`, named by the head's `410`; whole-document appends up to `documentSize` | §6.2, §6.6, §7.1, §7.4, §7.8, §8.1 | ✅ (see [Files and sync clients](#files-and-sync-clients-71-74-78-81)) |
 | Atomic batches (multi-step items, config changes, dry run, retry) | §7.5 | ✅ |
@@ -3526,6 +3526,15 @@ namespace document asks of it (see [Design notes](#design-notes)).
   client has them as `HeadItem.Created`, `Size` and `Digest`, a document's headers as
   `Doc.Modified` and `Doc.Digest`, and `client.ReprDigest(b)` computes the form to compare a copy
   with.
+- **`GET /ns/{ns}/rev/{ns_id}/r/{name}`** (§7.4, v0.92) answers as that revision's `/heads`
+  row for the name: `302` to `/r/{ns}/{name}/rev/{id}` with `ETag: "{id}"` for a head, under a
+  branch for a name it reads through; the tombstone's own `410` (with `tombstone` and `last`)
+  for a tombstone; a purge's `410` for a purge, also for a name purged since; `404` for no row
+  or an `ns_id` outside the namespace's own chain. Immutable but for that `404`, which is short,
+  and tagged `r:{ns}/{name}` and `heads:{ns}`, so a resource purge reaches every copy. It is one
+  of the resource's URLs: `read` on that resource, judged on the revision the row names, so a
+  partial reader is answered in place and a hidden head answers exactly as its `/rev/{id}` does
+  (`404`); only a `/ns/{ns}` cookie covers it. `client.HeadAt` reads it.
 - **Purges.** A config write that raises a namespace to sealed purges `ns:{ns}` with the write
   (§9), whatever its `read`, as making it private does, so no edge keeps `/heads` pages with
   these fields, or revisions with these headers. (A level is never lowered, and e2e is set only
@@ -3704,7 +3713,11 @@ row in its base's `/branches` `{ name, at, frozen: true, purged: true }`, `at` f
 any caller, dry runs too, at step 4, after the batch limits (§7.5); its idempotent retry, first
 recorded before the purge, still answers. Until v0.91 the namespace's documents and log stayed
 readable after a purge (but in a sealed namespace), and its other URLs answered `410` only after
-the read check.
+the read check. A grant in `Authorization` that doesn't decode, or whose rules don't compile, is
+`401` before the `410`, and one over `grantSize` or `rulesPerGrant` `413`, a public namespace's
+too (v0.92): they are request-shape errors (§C.2 item 1). The `authors` and `grants` rows the
+purged namespace's entries pointed into stay, shared and referenced by nothing of it, though
+v0.92 has those no other namespace refers to go too (docs/SPEC-FEEDBACK.md, Reference gaps).
 
 `maxTtl` is judged on the root block alone, `exp − max(now, nbf)`.
 
@@ -4029,6 +4042,10 @@ patchlog grant mint --key "$NSKEY" --block '{"kid":"editors","sub":"ann","ns":["
   client's `AppendLatest(ctx, ns, name, head, Backoff{}, build)` retries a lost race on the
   head the `412` names after a short random wait, which loses about half as many requests as
   retrying at once but doesn't share the document fairly between writers that never pause.
+  Before it rebases its first send on a `412`, it checks whether the log already holds the
+  revision its patches produce on the head it sent, an earlier call's write whose answer was
+  lost, and then answers that revision instead of applying the change twice (§3.3, TOOLS §11,
+  v0.92); an e2e write resent after a lost answer checks the same.
   Where several parties add to one list, make each entry a resource of its own: creates of
   different resources never collide, and they did 1,420 writes a second from 32 writers on
   Postgres where the shared document did 64 ("One resource per item").
@@ -4328,6 +4345,9 @@ patchlog grant mint --key "$NSKEY" --block '{"kid":"editors","sub":"ann","ns":["
   batch whose config change is stale by then answers `410` too, not the config's `412`, which
   would tell the client its change didn't apply when it did. Nor does it apply in a purged
   namespace, where every write is `410 purged`, with `head`, at that point (§8.5, v0.49).
+  Its reach is the resource's whole log in the namespace written, not just the retry window
+  that v0.92 lets it stop at: it is a lookup of one id, which a bound would make no cheaper, so a
+  retry from any time back is `200` with the entry as first recorded, never written again.
 - **Blobs before a restore** (§7.8): a tombstoned resource accepts uploads (only a purged one
   is `410`, and any upload to a purged namespace `410 purged`), so a restore can reference
   blobs uploaded after the delete, by a grant that may only restore.
