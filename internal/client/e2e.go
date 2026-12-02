@@ -87,6 +87,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -921,10 +922,15 @@ func (x *E2E) countLog(ctx context.Context, ns, name string) error {
 	return nil
 }
 
-// send sends a sealed patch set, resending the same bytes after a
-// transport failure or a retryable answer (an idempotent retry, §7.2).
-func (x *E2E) send(ctx context.Context, write func(body []byte) (*WriteResult, error), body []byte) (*WriteResult, error) {
+// send sends a sealed patch set to ns/name on parent ("" for a create),
+// resending the same bytes after a transport failure or a retryable answer
+// (an idempotent retry, §7.2). A 412 to a resend may still mean an earlier
+// send was written, past the retry lookup's reach: if the head's log holds
+// the id the bytes produce on parent, that is the write, and nothing is
+// sent again (§3.3, TOOLS §11). body nil sends [], a restore unchanged.
+func (x *E2E) send(ctx context.Context, ns, name, parent string, write func(body []byte) (*WriteResult, error), body []byte) (*WriteResult, error) {
 	var err error
+	resent := false
 	for attempt := 0; attempt < 3; attempt++ {
 		var w *WriteResult
 		if w, err = write(body); err == nil {
@@ -932,8 +938,20 @@ func (x *E2E) send(ctx context.Context, write func(body []byte) (*WriteResult, e
 		}
 		var ae *APIError
 		if errors.As(err, &ae) && !Retryable(err) {
+			if resent && ae.Status == 412 {
+				var patches any = []any{}
+				if body != nil {
+					patches = json.RawMessage(body)
+				}
+				if w, landed, lerr := x.c.landed(ctx, ns, name, parent, patches, ae.Head()); lerr != nil {
+					return nil, lerr
+				} else if landed {
+					return w, nil
+				}
+			}
 			return nil, err
 		}
+		resent = true
 		if ctx.Err() != nil {
 			return nil, err
 		}
@@ -993,7 +1011,7 @@ func (x *E2E) CreateSealed(ctx context.Context, ns, name string, patches any, op
 	if err != nil {
 		return nil, err
 	}
-	return x.send(ctx, func(b []byte) (*WriteResult, error) { return x.c.Create(ctx, ns, name, b, opts...) }, body)
+	return x.send(ctx, ns, name, "", func(b []byte) (*WriteResult, error) { return x.c.Create(ctx, ns, name, b, opts...) }, body)
 }
 
 // CreateDocSealed creates ns/name holding doc.
@@ -1014,7 +1032,7 @@ func (x *E2E) AppendSealed(ctx context.Context, ns, name, parent string, patches
 	if err != nil {
 		return nil, err
 	}
-	return x.send(ctx, func(b []byte) (*WriteResult, error) { return x.c.Append(ctx, ns, name, parent, b, opts...) }, body)
+	return x.send(ctx, ns, name, parent, func(b []byte) (*WriteResult, error) { return x.c.Append(ctx, ns, name, parent, b, opts...) }, body)
 }
 
 // RestoreSealed restores a tombstoned resource whose head is tombstone:
@@ -1029,7 +1047,7 @@ func (x *E2E) RestoreSealed(ctx context.Context, ns, name, tombstone string, pat
 		}
 	}
 	if patches == nil {
-		return x.send(ctx, func([]byte) (*WriteResult, error) { return x.c.Restore(ctx, ns, name, tombstone, []any{}, opts...) }, nil)
+		return x.send(ctx, ns, name, tombstone, func([]byte) (*WriteResult, error) { return x.c.Restore(ctx, ns, name, tombstone, []any{}, opts...) }, nil)
 	}
 	h, err := x.c.Head(ctx, ns, name)
 	if err != nil {
@@ -1047,7 +1065,7 @@ func (x *E2E) RestoreSealed(ctx context.Context, ns, name, tombstone string, pat
 	if err != nil {
 		return nil, err
 	}
-	return x.send(ctx, func(b []byte) (*WriteResult, error) { return x.c.Restore(ctx, ns, name, tombstone, b, opts...) }, body)
+	return x.send(ctx, ns, name, tombstone, func(b []byte) (*WriteResult, error) { return x.c.Restore(ctx, ns, name, tombstone, b, opts...) }, body)
 }
 
 // --- reads ----------------------------------------------------------------

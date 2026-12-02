@@ -73,6 +73,17 @@ func (c *Client) AppendLatest(ctx context.Context, ns, name, head string, b Back
 			return res, nil
 		}
 		ae, ok := AsAPIError(err)
+		if ok && ae.Status == 412 && attempt == 1 {
+			// Only the first send can have been written already, by an
+			// earlier call whose answer was lost: past the retry lookup's
+			// reach, its retry is a 412 (§7.2). Every later attempt's
+			// answer was read.
+			if w, landed, lerr := c.landed(ctx, ns, name, head, patches, ae.Head()); lerr != nil {
+				return nil, lerr
+			} else if landed {
+				return w, nil
+			}
+		}
 		if !ok || attempt >= b.MaxAttempts {
 			return nil, err
 		}
@@ -120,4 +131,41 @@ func (c *Client) AppendLatest(ctx context.Context, ns, name, head string, b Back
 			head = hd.ID
 		}
 	}
+}
+
+// landed reports whether patches, sent on parent ("" for a create), were
+// written though the server answered 412 with head (§3.3, §7.2, TOOLS
+// §11): whether head is, or follows, the id they produce on parent. A
+// retry the retry lookup no longer reaches is answered as a new write, a
+// 412 once the write moved the head on, so a client checks this before
+// it rebases, or it applies the same change twice. The result stands for
+// the write: Status 200, as an idempotent retry's, and ID the revision;
+// the server didn't name its namespace entry, so NSID is "". A head the
+// 412 doesn't name is read.
+func (c *Client) landed(ctx context.Context, ns, name, parent string, patches any, head string) (*WriteResult, bool, error) {
+	want, err := ExpectedRevision(parent, patches)
+	if err != nil {
+		return nil, false, err
+	}
+	if head == "" {
+		h, err := c.Head(ctx, ns, name)
+		if err != nil {
+			return nil, false, err
+		}
+		if h.State != Live && h.State != Tombstoned {
+			return nil, false, nil
+		}
+		head = h.ID
+	}
+	if head != want {
+		// One page of the range after want up to head answers whether
+		// want is an ancestor of head (a 404 when not, §7.1).
+		if _, _, err := c.LogPage(ctx, ns, name, head, want); err != nil {
+			if _, api := AsAPIError(err); api {
+				return nil, false, nil
+			}
+			return nil, false, err
+		}
+	}
+	return &WriteResult{Status: 200, ID: want}, true, nil
 }

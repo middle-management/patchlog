@@ -83,6 +83,43 @@ func (c *Client) Head(ctx context.Context, ns, name string) (*Head, error) {
 	return nil, r.apiError()
 }
 
+// HeadAt reads name's head as of namespace revision nsID, as that
+// revision's /heads row gives it (GET /ns/{ns}/rev/{ns_id}/r/{name},
+// §7.4), without following the redirect: Live with the head then,
+// Tombstoned with its tombstone and last, Purged, or NotFound where the
+// name had no row, the caller may not read the revision it names, or
+// nsID isn't in ns's own chain. It is one of the resource's URLs: a grant
+// that reads only that resource reads it.
+func (c *Client) HeadAt(ctx context.Context, ns, nsID, name string) (*Head, error) {
+	if err := checkRes(ns, name); err != nil {
+		return nil, err
+	}
+	if err := checkID("ns_id", nsID); err != nil {
+		return nil, err
+	}
+	r, err := c.do(ctx, "GET", "/ns/"+ns+"/rev/"+nsID+"/r/"+name, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	switch r.status {
+	case 302:
+		return &Head{State: Live, ID: r.etag()}, nil
+	case 404:
+		return &Head{State: NotFound}, nil
+	case 410:
+		m := r.obj()
+		if t := str(m, "tombstone"); t != "" {
+			return &Head{State: Tombstoned, ID: t, Last: str(m, "last")}, nil
+		}
+		h := &Head{State: Purged}
+		if str(m, "code") == "purged" {
+			h.PurgedNS = str(m, "head")
+		}
+		return h, nil
+	}
+	return nil, r.apiError()
+}
+
 // SuccessorOf is a document's top-level $successor if it has the form of
 // §8.1, which validation leaves out (§6.2 step 5), and "" otherwise.
 func SuccessorOf(doc any) string {
