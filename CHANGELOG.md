@@ -10,6 +10,11 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Docs
+- The README is a short overview; the full guide, design notes, implementation status and development notes moved to `docs/`.
+
 ## v0.37.0
 
 ### Spec v0.92

@@ -3,7 +3,7 @@ name: Pages
 # Publishes the playground (internal/playground/static) to GitHub Pages. The
 # hosted page is standalone: it calls the patchlog server named in its Server
 # box (http://localhost:8080 until changed), which has to allow the page's
-# origin with --cors-origin. See README, "Playground on GitHub Pages".
+# origin with --cors-origin. See docs/GUIDE.md, "Playground on GitHub Pages".
 
 on:
   push:

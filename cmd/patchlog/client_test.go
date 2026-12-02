@@ -30,7 +30,7 @@ func clientRun(t *testing.T, ctx context.Context, api string, args ...string) (s
 	return out.String(), errw.String(), err
 }
 
-// TestClientCommands runs the README's short tour with the client
+// TestClientCommands runs the short tour (docs/GUIDE.md) with the client
 // commands: each write supplies its precondition (§7.2), --if pins one,
 // and the reads, logs and watch see what was written.
 func TestClientCommands(t *testing.T) {

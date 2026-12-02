@@ -297,7 +297,7 @@ What a follower costs:
 - **Its re-polls are answered from memory.** A follower asks again at each interval boundary,
   devices ÷ 20 requests a second. A long-poll from its resource's head is answered without a
   transaction while nothing that could change the answer has happened
-  (`Engine.ResourceLiveLog`; README, "Long-poll reads are shared"). Only its first request,
+  (`Engine.ResourceLiveLog`; docs/DESIGN.md, "Long-poll reads are shared"). Only its first request,
   and a write to its resource, read the database.
 - **Boundaries are spread out.** Each log's long-poll intervals have a phase of their own
   (§7.7), so followers of different resources don't all ask at once.
@@ -448,7 +448,7 @@ with `children`.
   document and the `schema` tests of the rules evaluated for the write, together, and each
   step of each batch item has it to itself, so a batch of 1,000 documents like the 1 MiB one
   above is far within it. A write that needs more is refused `422`, `limit: "validationSteps"`.
-  The `core.schema.validate` span carries the validation's own count (README, "Telemetry").
+  The `core.schema.validate` span carries the validation's own count (docs/GUIDE.md, "Observability").
 - **A rule's schema fragment can be as costly as a document's schema**, and on any value: a
   fragment whose n levels each apply the next twice takes 2^n steps on a one-word string, and
   twelve levels fit in a kilobyte of a grant. Counted against the same limit, it is refused
@@ -1049,7 +1049,7 @@ Each limit is one of three kinds:
 | **Storage** | 6.8 GB on Postgres, 3.7 GB on SQLite for 5M revisions of ~500-byte documents. | Linear in revisions; pruning (§8.6) bounds it. |
 | **Memory** | Core: 0.2–0.3 GB through scans, reads and small writes, 0.4–0.6 GB after a whole run, 1.0 GB peak (1.4 GB on SQLite) with 3.5 MiB documents and 5,000 followers; about 60 KB more a waiting resource follower (2.3–2.6 GB at 40,000). The caches are bounded: up to 256 MiB of documents, 64 MiB of read-cache revisions and 65,536 grants (a few hundred MB at most) by default. | Give containers `GOMEMLIMIT`, 2 GB+ for an instance that serves large documents or many followers; size the caches with `serve --doc-cache-size`, `--read-cache-size` and `--grant-cache`. |
 | **Open files** | One socket a follower. | A `nofile` limit above the followers a core holds. |
-| **Upgrades** | Schema migrations run in a transaction at start (README "Schema migrations"); one that builds an index on a large table blocks writes to it while the index builds. | Create the index `CONCURRENTLY` beforehand under the same name: migrations are written with `IF NOT EXISTS`, so they then find it. |
+| **Upgrades** | Schema migrations run in a transaction at start (docs/DEVELOPMENT.md, "Schema migrations"); one that builds an index on a large table blocks writes to it while the index builds. | Create the index `CONCURRENTLY` beforehand under the same name: migrations are written with `IF NOT EXISTS`, so they then find it. |
 
 ## Settings
 

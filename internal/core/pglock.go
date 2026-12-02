@@ -75,7 +75,7 @@ import (
 //
 // The namespace's lock is thus held shared for a write's whole check and
 // insert, and serialisation per namespace is reduced to two statements and
-// the commit (README "Postgres").
+// the commit (docs/GUIDE.md, "Postgres").
 //
 // Locks are taken in ascending key order, whatever their mode, so writers
 // never deadlock on them. A resource write or batch knows its namespaces
