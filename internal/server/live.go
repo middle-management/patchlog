@@ -217,6 +217,9 @@ func (s *Server) longPoll(w http.ResponseWriter, r *http.Request, ns, header str
 			return
 		}
 		if !atOnce {
+			if testLongPollWaiting != nil {
+				testLongPollWaiting()
+			}
 			select {
 			case <-woken:
 				continue
@@ -236,6 +239,12 @@ func (s *Server) longPoll(w http.ResponseWriter, r *http.Request, ns, header str
 // testLongPollFetch, if set, is called before each read of a long-poll
 // (tests count them).
 var testLongPollFetch func()
+
+// testLongPollWaiting, if set, is called when a long-poll, its read done
+// and showing nothing, starts to wait: a test that changes something
+// "mid-wait" waits for it, since testLongPollFetch comes before the read's
+// checks, which a change made then would already see.
+var testLongPollWaiting func()
 
 // setLive sets the headers of a long-poll answer (§7.7, §9), private as
 // cache sets them.

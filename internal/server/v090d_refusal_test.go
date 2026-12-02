@@ -44,12 +44,16 @@ func TestV090DLongPollRevokedMidWaitIsRefused(t *testing.T) {
 	}
 	path := "/r/sec/quiet/log?live=long-poll"
 
-	var fetches atomic.Int64
+	var fetches, waiting atomic.Int64
 	testLongPollFetch = func() { fetches.Add(1) }
-	t.Cleanup(func() { testLongPollFetch = nil })
+	testLongPollWaiting = func() { waiting.Add(1) }
+	t.Cleanup(func() { testLongPollFetch, testLongPollWaiting = nil, nil })
 
-	// wake starts a long-poll with g, waits for its first read, then runs
-	// change (which commits to the namespace and so wakes it).
+	// poll starts a long-poll with g, waits until its first read is done
+	// and it waits, then runs change (which commits to the namespace and
+	// so wakes it). Waiting only for the read to start isn't enough: a
+	// change made while that read's checks still run is seen by them, and
+	// the refusal comes from the first read, not mid-wait.
 	poll := func(g string, change func()) *resp {
 		t.Helper()
 		// On Postgres the tailer's wake-ups for earlier commits (the
@@ -60,13 +64,14 @@ func TestV090DLongPollRevokedMidWaitIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		fetches.Store(0)
+		waiting.Store(0)
 		cur := waitCursor(t, newLiveClock(interval, resourceLogPath("sec", "quiet")), 10*time.Second)
 		done := make(chan *resp, 1)
 		go func() { done <- e.get(fmt.Sprintf("%s&cursor=%d", path, cur), g) }()
 		deadline := time.Now().Add(5 * time.Second)
-		for fetches.Load() < 1 {
+		for waiting.Load() < 1 {
 			if time.Now().After(deadline) {
-				t.Fatal("the long-poll made no first read")
+				t.Fatalf("the long-poll didn't start waiting (%d reads)", fetches.Load())
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -120,9 +125,10 @@ func TestV090DFilteredLongPollCookieDeathIsRefused(t *testing.T) {
 	if r := w.do(req{method: "GET", path: base + "/log?live=long-poll", hdr: cookieHdr(ck)}); r.Code != 200 {
 		t.Fatalf("the cookie's first long-poll: %d %s", r.Code, r.Body)
 	}
-	var fetches atomic.Int64
+	var fetches, waiting atomic.Int64
 	testLongPollFetch = func() { fetches.Add(1) }
-	t.Cleanup(func() { testLongPollFetch = nil })
+	testLongPollWaiting = func() { waiting.Add(1) }
+	t.Cleanup(func() { testLongPollFetch, testLongPollWaiting = nil, nil })
 	since := w.nsHead("matches", w.admin)
 	cur := waitCursor(t, newLiveClock(interval, filteredLogPath("matches", view)), 10*time.Second)
 	done := make(chan *resp, 1)
@@ -130,9 +136,11 @@ func TestV090DFilteredLongPollCookieDeathIsRefused(t *testing.T) {
 		done <- w.do(req{method: "GET", path: fmt.Sprintf("%s/log?live=long-poll&since=%s&cursor=%d", base, since, cur), hdr: cookieHdr(ck)})
 	}()
 	deadline := time.Now().Add(5 * time.Second)
-	for fetches.Load() < 1 {
+	// Until its first fetch is done and it waits: a cookie killed while
+	// that fetch's admission runs is refused by it, not mid-wait.
+	for waiting.Load() < 1 {
 		if time.Now().After(deadline) {
-			t.Fatal("the long-poll made no first fetch")
+			t.Fatalf("the long-poll didn't start waiting (%d fetches)", fetches.Load())
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
