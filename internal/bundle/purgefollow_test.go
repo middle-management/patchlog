@@ -419,4 +419,10 @@ func TestPurgesFollowRefusesReimport(t *testing.T) {
 	if err := batch(bob, "copy", "bobs"); err != nil {
 		t.Fatalf("a batch that doesn't count: %v", err)
 	}
+	// v0.92 (scenario 44): the refusal is the deployment's, and outlives
+	// the purge of the namespace that followed.
+	dst.purgeNS("matches")
+	if err := batch(dst.c, "copy", "derby-later"); !client.IsPurged(err) {
+		t.Fatalf("an import naming the purged origin namespace once the follower is purged: %v, want 410 purged", err)
+	}
 }
