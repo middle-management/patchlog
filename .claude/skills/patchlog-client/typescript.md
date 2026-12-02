@@ -2,9 +2,14 @@
 
 Part of the [patchlog-client skill](SKILL.md). It covers code that uses
 [`clients/typescript/patchlog.ts`](../../../clients/typescript/patchlog.ts), a single-file client
-with no dependencies. It runs in browsers, Node 20+, Deno and Bun. Copy the file into your
-project, or import it from this repository. The rules in SKILL.md still apply; this page shows
-which call follows each one.
+with no dependencies. It runs in browsers, Node 20+, Deno and Bun. The rules in SKILL.md still
+apply; this page shows which call follows each one.
+
+Take the file from a GitHub release (`patchlog.ts` among its assets) and commit it to your
+project. `VERSION` in it names the release, and `SPEC` the spec version it implements. Upgrade
+by replacing the file with a later release's. `compareVersions((await pl.root()).spec, SPEC)`
+is positive where the server implements a newer spec. Never refuse a server on that alone; it
+only tells you a newer client may exist.
 
 ```ts
 import { PatchlogClient, newGesture, isStale, isLimit } from "./patchlog.ts";

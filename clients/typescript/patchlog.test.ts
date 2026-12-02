@@ -14,14 +14,34 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { isDeepStrictEqual } from "node:util";
+import { readFileSync } from "node:fs";
 
 import {
-  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError,
-  applyPatch, blobId, canonicalize, collect, compactPatches, hashId, isId, isStale, newGesture,
+  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError, VERSION, SPEC,
+  applyPatch, compareVersions, blobId, canonicalize, collect, compactPatches, hashId, isId, isStale, newGesture,
   revisionId, tombstoneId, reprDigest, type Json, type PatchSet, type SessionEvent, type NSEntry, type LogEntry,
 } from "./patchlog.ts";
 
 // ─── pure ────────────────────────────────────────────────────────────────────────────────────
+
+describe("versions", () => {
+  test("compareVersions compares component by component", () => {
+    assert.equal(compareVersions("0.9", "0.10"), -1);
+    assert.equal(compareVersions("0.91", "0.91"), 0);
+    assert.equal(compareVersions("0.91", "0.91.0"), 0);
+    assert.equal(compareVersions("1.0", "0.99"), 1);
+    for (const bad of ["", "1..2", " 1", "v1", "1.-2", "1.x"]) {
+      assert.throws(() => compareVersions(bad, "1"), InputError, bad);
+    }
+  });
+
+  test("VERSION is the line the release workflow stamps", () => {
+    // .github/workflows/release.yml rewrites exactly this line; a release fails if it can't.
+    const src = readFileSync(new URL("./patchlog.ts", import.meta.url), "utf8");
+    assert.match(src, /^export const VERSION: string = "dev";$/m);
+    assert.equal(VERSION, "dev");
+  });
+});
 
 describe("ids (vectors from internal/ids/ids_test.go)", () => {
   test("revision and tombstone ids", async () => {
@@ -223,6 +243,8 @@ describe("against a dev server", () => {
     const r = await client().root();
     assert.equal(r.auth, "disabled");
     assert.equal(r.origin, base);
+    // A spec bump lands here first: check the client against the spec's changes, then move SPEC.
+    assert.equal(r.spec, SPEC, `the server implements spec ${r.spec}, this client ${SPEC}`);
   });
 
   test("create, read, append, delete, restore, purge", async () => {

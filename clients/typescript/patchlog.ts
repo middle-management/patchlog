@@ -41,11 +41,45 @@
  *   s.edit([{ op: "replace", path: "/score", value: "2-0" }], { gesture });
  *   await s.flush();
  *
+ * Versions: `VERSION` is the patchlog release this file comes from ("dev" outside one): each
+ * GitHub release carries this file with it stamped. `SPEC` is the spec version it implements;
+ * `GET /` (`root()`) gives the server's, and `compareVersions` compares the two.
+ *
  * Using it well (for people and coding agents): how to cut patch sets, when to use a session,
  * a batch or a branch, and what to do with each error are in the patchlog-client skill:
  * https://github.com/middle-management/patchlog/tree/main/.claude/skills/patchlog-client
  * (SKILL.md for the rules, typescript.md for the call that follows each rule).
  */
+
+// ─── Versions ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The patchlog release this file comes from, e.g. "v0.36.0"; "dev" outside a release. The
+ * release workflow rewrites this line, so keep it exactly as it is.
+ */
+export const VERSION: string = "dev";
+
+/** The version of docs/SPEC.md this client implements: what `GET /` gives as `spec`. */
+export const SPEC = "0.91";
+
+/**
+ * Compares two dotted versions component by component, as the spec compares them ("0.9" <
+ * "0.10" < "0.91"; a missing component counts as 0): negative if a is older, 0 if equal,
+ * positive if newer. Don't refuse a server on its version alone (§7): what it offers shows in
+ * its endpoints.
+ */
+export function compareVersions(a: string, b: string): number {
+  for (const v of [a, b]) {
+    if (!/^\d{1,15}(\.\d{1,15})*$/.test(v)) throw new InputError(`not a dotted version: ${JSON.stringify(v)}`);
+  }
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return Math.sign(d);
+  }
+  return 0;
+}
 
 // ─── JSON model ──────────────────────────────────────────────────────────────────────────────
 
