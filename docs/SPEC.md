@@ -1,6 +1,6 @@
 # Patch Log — Specification
 
-Status: draft v0.91 · 2026-11-27. See Changes at the end, and CHANGELOG.md for the full history.
+Status: draft v0.92 · 2026-12-02. See Changes at the end, and CHANGELOG.md for the full history.
 
 **Scope.** This document is the protocol: what a server stores, checks and answers. The core (§1–§10, §12, §13) specifies, implementation-neutrally, identity, validation, rules, the HTTP API with its filtered reads, caching, deletion, namespaces, atomic batches and branches for collaboratively edited JSON documents. Its addenda cover:
 
@@ -515,7 +515,7 @@ its author and `via`, the grant reference (Addendum C) and a creation time
 the `gesture`, `undoes` and author signature it was written with, if any (§7.2, §C.3)
 
 -
-persist an author, its `via` and a creation time for each namespace log entry, and the grant reference (§C.3) of each entry written on a request, with the grant's non-bearer form (none of these are part of its hash)
+persist an author, its `via` and a creation time for each namespace log entry, and the grant reference (§C.3) of each entry written on a request, with the grant's non-bearer form (none of these are part of its hash; a single write's may be its target's, §7.4)
 
 -
 persist each blob per resource with its type and nonce, and its uploader while it is pending, know which revisions reference it, and remove it on purge, after pruning, and when it stays unreferenced (§7.8). Blob bytes may live outside the database.
@@ -539,7 +539,7 @@ apply a batch atomically, holding invariants 2, 5 and 6 across all of its items
 for branches, persist `base` and answer "what was this resource's head as of namespace revision `n`?" for any resource and any `n` in a base's chain (§7.6)
 
 -
-after a namespace purge, retain its name and the id of its `purge-ns` entry, and nothing else of it: no chain, entry, author, grant reference, id or parent link (§8.5)
+after a namespace purge, retain its name and the id of its `purge-ns` entry, and nothing else of it: no chain, entry, author, grant reference, id or parent link (§8.5). A base's `branch` entry (§3.5), its name, `at` and `target` included, is the base's, kept while the base is (§7.4 `/branches`)
 
 How things are stored is the implementation's choice, compressed or encrypted (§E.1) included, as long as nothing observable changes: reads serve the exact canonical bytes, and ids and limits are computed over them. Storage that can't be reached for now answers `503` (`unavailable`, §12.1), and a log page may end early (§7.1).
 
@@ -945,7 +945,7 @@ A member the grant gives no value for is empty: `attrs` is `{}`, and `groups`, `
 **`read`** envelopes, used only to evaluate grant and role rules on reads (§C.2, item 5), carry only `action`, `resource`, `principal` and `doc`; rules that refer to `/now` are judged as that item says. With no writes, a `writes` predicate `within` holds there, and `covers` and `overlaps` don't.
 
 -
-`doc` is the document of the revision the read concerns: the head for `GET /r/{ns}/{name}` and the resource's other URLs that name no revision; for a blob, each stored document that references it (§7.8), the read passing where one does, or the head where none does; that revision for `/rev/{id}`; each entry's revision for a log, a stream or the gestures listing; each row's head for `/heads`. For a tombstone, it is the document the tombstone deleted.
+`doc` is the document of the revision the read concerns: the head for `GET /r/{ns}/{name}` and the resource's other URLs that name no revision; for a blob, each stored document that references it (§7.8), the read passing where one does, or the head where none does; that revision for `/rev/{id}`; the head as of `ns_id` for `/ns/{ns}/rev/{ns_id}/r/{name}` (§7.4); each entry's revision for a log, a stream or the gestures listing; each row's head for `/heads`. For a tombstone, it is the document the tombstone deleted.
 
 -
 It is `null` for purge entries, where the read concerns no revision or one whose document is no longer stored (purged, or pruned and not kept, §8.6), and in an end-to-end namespace, whose content the server never sees. Wherever it is `null`, a rule that refers to `/doc` fails as a whole, as one on `/now` does, except in the read check for a purged resource's `410` (§8.3), which sets such rules aside, `all`s flattened.
@@ -1349,7 +1349,7 @@ At E2, a sealed revision's, namespace document's or blob's `ETag` adds `.{e}`, t
 In `X-Revision`, `X-Namespace-Revision`, `X-Config-Revision`, `X-Log-Next` and `Last-Event-ID`, an id is unquoted.
 
 -
-**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.91", "auth": "grants" }`: the deployment's canonical origin (§C.3), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
+**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.92", "auth": "grants" }`: the deployment's canonical origin (§C.3), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
 
 -
 **Answers,** a service's too, may carry members this spec doesn't define, which clients ignore.
@@ -1573,7 +1573,7 @@ that entry was written by the **same principal**, the same root `sub` and `kid` 
 -
 the retry passes the verb check of §C.2 item 2.
 
-The lookup covers the resource's whole log in the namespace written. It doesn't cover entries a branch reads through (§7.6), nor a purged resource, whose answer is `410` (§6.2). Within the retry window (§6.6, §8.6) it always works.
+The lookup covers the resource's log in the namespace written back to at least the retry window (§6.6, §8.6), where it always works, and MAY stop there. A retry beyond its reach is answered as though nothing were found, so never applied twice: that entry moved the head on (§4 Linear). A client resending after a lost answer looks for that id in the log before rebasing on a `412` (§11). It doesn't cover entries a branch reads through (§7.6), nor a purged resource, whose answer is `410` (§6.2).
 
 -
 
@@ -1629,9 +1629,10 @@ It also ends, at the latest, when the grant or cookie it was admitted under expi
 |---|---|---|
 | `GET /ns?after={name}` | `200` with `{ "namespaces": [ … ], "next"? }`, a page of the namespaces the API can address, for operators only, as below | `no-store` |
 | `GET /ns/{ns}` | `302` with `Location: /ns/{ns}/rev/{ns_id}`, `ETag: "{ns_id}"`, `X-Config-Revision: {config_id}` | head pointer |
-| `GET /ns/{ns}/rev/{ns_id}` | `200` with the namespace document in force at that point in the chain, `ETag: "{ns_id}"`, `X-Config-Revision: {config_id}`. An `ns_id` not in the chain is `404` here, and at its `/log` and `/heads` | immutable (a `404` as short) |
+| `GET /ns/{ns}/rev/{ns_id}` | `200` with the namespace document in force at that point in the chain, `ETag: "{ns_id}"`, `X-Config-Revision: {config_id}`. An `ns_id` not in the chain is `404` here, and at its `/log`, `/heads` and `/r/{name}` | immutable (a `404` as short) |
 | `GET /ns/{ns}/rev/{ns_id}/log?since={a}` | `200` with an array of entries, shaped as below, following §3.5. `404` if `a` is neither `ns_id` nor earlier in its chain. Paged as in §7.1 | immutable |
 | `GET /ns/{ns}/rev/{ns_id}/heads?after={name}` | `200` with `{ "heads": [ … ], "next"? }`, a page of `{ resource, kind, target, created?, size?, digest? }`, one per resource as of that revision, as below | immutable |
+| `GET /ns/{ns}/rev/{ns_id}/r/{name}` | `302` with `Location: /r/{ns}/{name}/rev/{id}` and `ETag: "{id}"`, `id` the resource's head as of that revision; `404` and `410` as below | immutable (a `404` as short) |
 | `GET /ns/{ns}/events?since={ns_id}` | SSE of namespace entries (§7.3) | `no-store` |
 | `GET /ns/{ns}/principal` | `200` describing the grant in `Authorization` here, with `X-Config-Revision`; body and checks below | `no-store` |
 | `GET /ns/{ns}/gestures/{gesture}` | `400` or `404` as below; otherwise `200` with `[{ resource, id, kind, gesture?, undoes?, author, ns_id }]` | `no-store` |
@@ -1694,6 +1695,9 @@ Each entry is `{ id, prev, kind, resource?, name?, at?, target?, schema?, entrie
 `schema`, on a `head` entry, a batch's included, is the `$schema` of its revision's document (§6.1), absent where it has none and at E3. It is recorded when the entry is written, kept through pruning and purge, and not hashed, in a batch's `entries` either (§3.5), so it is a hint: a consumer that verifies what it fetches (§10, §G.2) checks it against the revision before relying on it. Entries written before the server recorded it lack it.
 
 -
+A single write's `head` or `tombstone` entry is derivable from its target: it hashes exactly `{ resource, kind, target }` (§3.5), and its `author`, `via` and `grant` are the target's (§5).
+
+-
 `gesture` and `undoes` are those of a single write. `gestures` maps each resource of a batch to a list of `{ "gesture"?, "undoes"? }`, one per step (§7.2). None of them is hashed.
 
 -
@@ -1742,6 +1746,17 @@ All three are optional, and readers MUST NOT rely on them.
 
 -
 Pages carry the tag `heads:{ns}` (§8.3).
+
+**`GET /ns/{ns}/rev/{ns_id}/r/{name}`.** One resource as of a namespace revision: the stable, linkable target for a reference recorded with an `ns_id`. Reads of several documents at one revision, and diffs, are built on it by clients.
+
+-
+It answers as that revision's `/heads` row for `{name}` says: the `302` for a `head`; for a `tombstone`, `410` as at the tombstone's `/rev/{id}` (§7.1); `404` where there is no row, or where `ns_id` isn't in the namespace's own chain (a base's is asked of the base). In a branch, `Location` is under the branch, read-through names included (§7.6).
+
+-
+It is one of the resource's URLs (§7 step 4, §C.2 item 5, §C.5): it needs `read` on the resource, judged on the revision the row names (§6.4.1), a failure answered as at that revision's `/rev/{id}`. A `purge` row answers `410` as the resource's other URLs do (§8.3), never `302`; a pruned target keeps its `302` (§8.6).
+
+-
+Of edge grants, only a `/ns/{ns}` cookie covers it (§2.1); other readers send their grant in `Authorization` (§9).
 
 **`GET /ns/{ns}/principal`.** The body is `{ "principal", "kid", "key", "operator", "can", "roles", "writer": { "frozen": bool, "successor"?, "nonce": "optional" | "required", "signatures": "optional" | "required", "level"?: "at-rest" | "sealed" | "e2e", "limits" } }`.
 
@@ -1979,7 +1994,7 @@ It answers as a submit would instead (Failure) where the `config` change fails s
 
 -
 
-**Idempotent retry.** The answer is `200` with an earlier batch, as in §7.2, if both hold:
+**Idempotent retry.** The answer is `200` with an earlier batch, as in §7.2 and with its reach, if both hold:
 
 -
 that batch's `batch` entry is by the same principal and contains exactly the entries this batch would produce, its config entry included, with the `config` change's `ifMatch` as that revision's parent (§7.4)
@@ -2048,7 +2063,7 @@ If-None-Match: *
 A taken name, even one taken by a purged namespace, is `412`, with no `head` or `config`.
 
   -
-A retry by the same principal with the same `at` and `patches` gets `200`, as in §7.2, until the branch is purged, and `412` after. One that omits `at` counts as naming the `at` recorded for that branch.
+A retry by the same principal with the same `at` and `patches` gets `200`, as in §7.2 but whatever its reach, until the branch is purged, and `412` after. One that omits `at` counts as naming the `at` recorded for that branch.
 
   -
 An `at` that isn't in the base's chain is `422`. A purged base is `410` with `code: "purged"` (§8.5).
@@ -2405,7 +2420,7 @@ Unrestricted readers keep the unfiltered URLs; at filtered ones their grant in `
 
 -
 
-**Answers** to a partial reader: `GET /ns/{ns}` is the head pointer of §7.4; `/heads`, log ranges, long-poll and events are filtered (below); a resource's URLs and the gestures listing (§7.4) serve visible revisions only (§C.2 item 5), logs as below. Other reads, such as `GET /ns/{ns}/rev/{ns_id}`, `/grants/{gid}` and `/branches`, answer as without this section (`403`).
+**Answers** to a partial reader: `GET /ns/{ns}` is the head pointer of §7.4; `/heads`, log ranges, long-poll and events are filtered (below); a resource's URLs, `/ns/{ns}/rev/{ns_id}/r/{name}` included (§7.4), and the gestures listing (§7.4) serve visible revisions only (§C.2 item 5), logs as below. Other reads, such as `GET /ns/{ns}/rev/{ns_id}`, `/grants/{gid}` and `/branches`, answer as without this section (`403`).
 
 -
 
@@ -2648,15 +2663,18 @@ Every resource is purged as in §8.3, without individual entries, and one `purge
 Only what §5 retains is kept: the name, which stays reserved, and the `purge-ns` entry's id. A sealed namespace's epoch keys are destroyed (§E.2.1).
 
 -
+The `204` MAY come before the rest is removed, once its keys (§E.1, §E.2.1) are destroyed and its archives deleted or unreadable (§8.3), only where from then on, restarts included, every request is answered as below and nothing kept is served, exported, archived, followed or read for any other answer. The removal then completes.
+
+-
 The CDN is purged by the tag `ns:{ns}` (§9).
 
 -
 
-**Answers afterwards.** Every request to `/r/{ns}/…` or `/ns/{ns}` and below is `410` with `code: "purged"` and `head`, the `ns_id` of the `purge-ns` entry, whatever the grant, as no key is left to verify one. It comes right after request-shape errors (§6.2), before §7's steps and any other answer, `not_offered` included, and a read's is cached as long (§9) whatever the namespace's `read` was. Only creating a namespace or a branch under its name, and a branch creator's retry once the branch is purged, are `412` instead (§7.6). An exchange for a grant naming it (§C.5.2), and a batch elsewhere whose local `source` names it (§7.5), are `410` too.
+**Answers afterwards.** Every request to `/r/{ns}/…` or `/ns/{ns}` and below is `410` with `code: "purged"` and `head`, the `ns_id` of the `purge-ns` entry, whatever the grant, as no key is left to verify one. It comes right after request-shape errors (§6.2), a grant's request-shape `401`s and `413`s (§C.2 item 1) included, even where the namespace was public, before §7's steps and any other answer, `not_offered` included, and a read's is cached as long (§9) whatever the namespace's `read` was. Only creating a namespace or a branch under its name, and a branch creator's retry once the branch is purged, are `412` instead (§7.6). An exchange for a grant naming it (§C.5.2), and a batch elsewhere whose local `source` names it (§7.5), are `410` too.
 
 -
 
-**Shared storage.** Storage that keeps identical entries of several namespaces once removes only this namespace's references.
+**Shared storage.** Storage that keeps something of several namespaces once, such as identical entries, an author or a stored grant, removes this namespace's references, and then whatever no other namespace refers to (§5).
 
 -
 
@@ -2787,7 +2805,7 @@ The first rule whose `select` matches a resource applies. `select` is a name `pr
 
 -
 
-**The namespace log is never pruned.**
+**The namespace log is never pruned,** though it may be stored anywhere (§5), paged as §7.1 says.
 
 -
 
@@ -2810,7 +2828,7 @@ The first rule whose `select` matches a resource applies. `select` is a name `pr
 | Response | Cache-Control | Tag (`Cache-Tag` / `Surrogate-Key`) |
 |---|---|---|
 | Head pointer (resource or namespace `302`, head `410`) | `public, max-age=0, s-maxage=1, stale-while-revalidate=5` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
-| Immutable (`/rev/{id}`, `/rev/{id}/log`, `/ns/{ns}/rev/{ns_id}`, its `/heads` pages (also tagged `heads:{ns}`, §7.4), namespace log ranges (sealed ones may be sealed again with other bytes, §E.2.2), `/ns/{ns}/grants/{gid}` (`private` at E3, §C.3.1), `/blob/{bid}`, `/blob/{bid}/e/{e}` and their ranges) | `public, max-age=86400, s-maxage=31536000, immutable` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
+| Immutable (`/rev/{id}`, `/rev/{id}/log`, `/ns/{ns}/rev/{ns_id}`, its `/heads` pages and `/r/{name}` answers (also tagged `heads:{ns}`, §7.4), namespace log ranges (sealed ones may be sealed again with other bytes, §E.2.2), `/ns/{ns}/grants/{gid}` (`private` at E3, §C.3.1), `/blob/{bid}`, `/blob/{bid}/e/{e}` and their ranges) | `public, max-age=86400, s-maxage=31536000, immutable` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
 | Short (unknown id `404`; at E3 a `not_offered` `/rev/{id}`, §7.1) | `public, max-age=5` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
 | Long (`410` of a purged resource or namespace, on a URL that isn't `no-store`, §8.3, §8.5) | `public, max-age=86400, s-maxage=31536000` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
 | Pruned (`410` below a horizon) | `public, max-age=3600` | `r:{ns}/{name}`, `ns:{ns}` |
@@ -3042,7 +3060,7 @@ a tombstoned head, with `tombstone`, `last` and, outside sealed and end-to-end n
 a create, append or delete on a tombstoned resource, with `head` the tombstone (§7.2, §8.1)
 
 -
-a revision URL that names a tombstone, with `tombstone` and `last` (§7.1)
+a revision URL that names a tombstone, or a read as of a namespace revision that finds one, with `tombstone` and `last` (§7.1, §7.4)
 
 -
 a purged resource (§8.3)
@@ -3213,7 +3231,7 @@ Tags are `{kind}:{value}` (§9).
 |---|---|---|
 | `ns:{ns}` | every response of the namespace that §9's table tags, and filtered reads at its `at` | §9, §7.9 |
 | `r:{ns}/{name}` | responses for the resource, and those of a branch that reads it through `{ns}`, where §9 Base tags allows | §9 |
-| `heads:{ns}` | `/heads` pages, filtered ones included, and those of a branch with `{ns}` as a base, where §9 Base tags allows | §7.4, §9, §7.9 |
+| `heads:{ns}` | `/heads` pages, filtered ones included, and those of a branch with `{ns}` as a base, where §9 Base tags allows; `/ns/{ns}/rev/{ns_id}/r/{name}` answers (§7.4) | §7.4, §9, §7.9 |
 | `idx:{ns}` | index answers (Addendum A) | §A.4 |
 
 ### 12.9 Reserved keys and schema keywords
@@ -3740,7 +3758,7 @@ Trust in it rests on TLS and the origin, unless a verifier pins operator keys ob
 **Ids are not secrets.** Ids leak through logs, referrers and parent links: defence in depth, never access control.
 
 -
-**The stream is metadata.** Reads of `/ns/{ns}` and everything under it, its events stream and long-poll included, require **unrestricted** `read` (§2.1), while a resource's own URLs, its events included, need `read` on that resource.
+**The stream is metadata.** Reads of `/ns/{ns}` and everything under it, its events stream and long-poll included, require **unrestricted** `read` (§2.1), while a resource's own URLs, its events and `/ns/{ns}/rev/{ns_id}/r/{name}` (§7.4) included, need `read` on that resource.
 
   -
 
@@ -4706,7 +4724,7 @@ Its hooks in the core are in §3.5, §6.5, §7, §7.5 and §8.6.
 -
 **Names are stable across environments.** Keep them the same everywhere (§11.1), and let the origin say which environment it is.
 
-**Purges follow imports.** A namespace imported from another deployment, as full history or snapshots, records that deployment's origin in its import batches' `source` (§7.5, §G.4.4). Its operator may trust that origin and name the principals that import from it. Any writer can assert a `source` (§7.5), so only import batches whose `author` is such a principal count (§7.2), whenever written, under a grant that could `purge` the names they write when written (§C.2). Its deployment SHOULD then follow that origin's namespace log from the first such batch's `source.at`, and apply each `purge` there of a name such a batch wrote, and each `purge-ns`, or a `410` `purged` from that log (§8.5), to every such name, as §8.3 does locally: its own chains for the name, its upstream namespace's (§G.4.4), its branches and its cache tags. Once it has applied a `purge-ns` or its `410`, a later batch that counts and names that namespace in `source` is `410` (`purged`), as for a local one (§7.5). It writes these entries itself (§7.4); one that §6.1 refuses as `in_use` waits for an operator.
+**Purges follow imports.** A namespace imported from another deployment, as full history or snapshots, records that deployment's origin in its import batches' `source` (§7.5, §G.4.4). Its operator may trust that origin and name the principals that import from it. Any writer can assert a `source` (§7.5), so only import batches whose `author` is such a principal count (§7.2), whenever written, under a grant that could `purge` the names they write when written (§C.2). Its deployment SHOULD then follow that origin's namespace log from the first such batch's `source.at`, and apply each `purge` there of a name such a batch wrote, and each `purge-ns`, or a `410` `purged` from that log (§8.5), to every such name, as §8.3 does locally: its own chains for the name, its upstream namespace's (§G.4.4), its branches and its cache tags. Once the deployment has applied a `purge-ns` or its `410`, in any of its namespaces, a later batch that counts and names that namespace in `source` is `410` (`purged`) in all of them, as for a local one (§7.5), even after the one that followed is purged. It writes these entries itself (§7.4); one that §6.1 refuses as `in_use` waits for an operator.
 
 ## G.2 External consumers
 
@@ -5715,14 +5733,16 @@ Still missing: a sealed Biscuit token accepted (§C.8).
 
 ## Changes
 
-The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.90:
+The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.91:
 
-- **v0.91:** bounded storage for purged namespaces, two storage hooks, and the reference's 13 notes on v0.90 answered.
+- **v0.92:** one resource as of a namespace revision, the reference's notes on v0.91 and its open storage questions answered.
 
-  - **A purged namespace keeps only its name and its `purge-ns` id** (§5, §8.5): its log, document chain, resource ids, keys and authorship go, so purging a namespace is a real erasure and rotating namespaces bounds storage. Every request to it answers `410` (`purged`) before any of §7's steps, whatever the grant, cached as a public answer; its name and `purge-ns` id are no secret (§E.4). `GET /ns` and `/branches` rows for it carry only what remains. A `410` stands in for the `purge-ns` entry for consumers (§10) and followers (§G.1). A batch whose local `source` names it is `410` (§7.5), and a follower refuses later batches naming a namespace whose purge it applied.
+  - **`GET /ns/{ns}/rev/{ns_id}/r/{name}`** (§7.4) answers as that revision's `/heads` row for the name: a `302` to `/r/{ns}/{name}/rev/{id}`, a `410` if tombstoned or purged, a `404` if the name didn't exist. It takes only the namespace's own chain, is immutable but for its short-cached `404`, and is tagged `r:` and `heads:`, so purges reach it. It is one of the resource's URLs: it needs `read` on that resource, judged on the revision the row names, so a partial reader gets it in place and a hidden head answers as its `/rev/{id}` does. It is the linkable target for a reference recorded with an `ns_id`; consistent reads and diffs stay with the client.
 
-  - **Storage hooks.** A page MAY end earlier where the server's storage divides the log, provided the same URL always ends at the same entry (§7.1). `unavailable` (`503`, `Retry-After`, `no-store`) answers when storage the answer needs can't be reached for now (§12.1).
+  - **Retries.** The retry lookup must reach back at least over the retry window and may stop there; a retry from further back answers as a new write would (`412`, `410`, `409`), never applied twice. Before rebasing after a `412`, a client checks whether the revision its patches would have produced already exists (§3.3, TOOLS §11).
 
-  - **Notes.** A consumer of a public namespace learns its `view` from the exchange's `prefixes`, or from `/keys` where sealed. A blob's own URL answers in place and redirects straight to its epoch URL. Each revision gets its own validation budget at a resource's URLs too. Followed purges count import batches by `author`, judged under the grant they were written with. A config write may keep an earlier draft's undefined member unchanged. The index's range filters stay out of the spec.
+  - **Storage.** A single write's entry body is exactly `{kind, resource, target}` and its `via` and `author` are the target revision's, so an implementation may derive them. Where the namespace log is stored is the implementation's, so long as nothing observable changes. A namespace purge MAY answer `204` once its keys are destroyed and its archives deleted or unreadable, if every later request is answered `410` and nothing kept is used; the rewrite may follow. Prune and archive stay the spec's way to move history out.
 
-  - **The reference changes:** the purged-namespace skeleton and its `410` before every check, the paging and `unavailable` hooks, batches' `410` for purged sources, followers refusing re-imports, and the notes' items.
+  - **Purged namespaces.** Author and stored-grant rows nothing else refers to go with the purge. A purged branch's `branch` entry in its base is the base's, kept while the base is. A follower's refusal of later imports survives the purge of the namespace that followed. A grant's request-shape `401` and `413` come before the purged `410`. The index's `410` may be cached long or not at all.
+
+  - **The reference changes:** the new URL, the bounded retry lookup with the client check, the lazy purge's conditions, and the notes' items.
