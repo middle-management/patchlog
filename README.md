@@ -4043,9 +4043,10 @@ patchlog grant mint --key "$NSKEY" --block '{"kid":"editors","sub":"ann","ns":["
   head the `412` names after a short random wait, which loses about half as many requests as
   retrying at once but doesn't share the document fairly between writers that never pause.
   Before it rebases its first send on a `412`, it checks whether the log already holds the
-  revision its patches produce on the head it sent, an earlier call's write whose answer was
-  lost, and then answers that revision instead of applying the change twice (§3.3, TOOLS §11,
-  v0.92); an e2e write resent after a lost answer checks the same.
+  revision its patches produce on the head it sent, written by its own principal (an earlier
+  call's write whose answer was lost), and then answers that revision instead of applying the
+  change twice (§3.3, TOOLS §11, v0.92); an e2e write resent after a lost answer checks the same.
+  Another writer's identical set on that head has the same id, and is rebased on.
   Where several parties add to one list, make each entry a resource of its own: creates of
   different resources never collide, and they did 1,420 writes a second from 32 writers on
   Postgres where the shared document did 64 ("One resource per item").

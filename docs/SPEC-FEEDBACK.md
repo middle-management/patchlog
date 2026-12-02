@@ -22,7 +22,7 @@ Open n". Where the reference does less than the text says, that is under Referen
 the list. Sections are SPEC.md's unless TOOLS.md is named; Addendum A and §E.2.6 are in
 SERVICES.md.
 
-8 are open: 3 from this version's work and 5 carried.
+9 are open: 4 from this version's work and 5 carried.
 
 1. **A malformed grant at a live public namespace** (§6.2 "Only request-shape errors ... may come
    before step 1 ... a grant's request-shape `401`s of §C.2 item 1", §7 "Public content doesn't
@@ -53,7 +53,18 @@ SERVICES.md.
    resource's other URLs carries theirs. *Question:* is the reader's check before the chain's, as
    at `/r/{ns}/{name}/rev/{id}`, the intended order?
 
-4. **Rows that SQLite may number again** (was v0.91 Open 4; §5, §8.5; not observable). Unchanged in
+4. **A client's check before rebasing, and another writer's identical set** (§7.2, TOOLS §11
+   submit, scenario 115). "On `412`, `sync(body.head)`; if the log now holds the id the set would
+   have produced on the head it sent (§3.3), that send was written". Another principal's identical
+   set on the same head has that id too: the server answers its retry lookup `412` for it
+   ("Different principal, identical patches: `412`", HTTP-7), and a client reading TOOLS literally
+   would take that write for its own and drop its change. The reference's client also requires the
+   entry's grant (root `sub` and `kid`), or its author with authentication disabled, to be its own
+   principal, and rebases otherwise (`TestV092AppendLatestOthersIdenticalSet`); an entry that
+   names neither, as one served sealed, is taken on its id. *Question:* should TOOLS §11 say "by
+   its own principal", as §7.2's lookup does?
+
+5. **Rows that SQLite may number again** (was v0.91 Open 4; §5, §8.5; not observable). Unchanged in
    v0.92. A purge-ns now deletes the rows of the namespace's last entries, so a later row may take
    a deleted row's seq on SQLite (whose integer keys reuse the largest freed one). The reference
    keys no stored record on a deleted entry's seq (the second CDN purge of the purge-ns goes
@@ -62,7 +73,7 @@ SERVICES.md.
    implementers rather than as a question: §5 could note that a namespace purge frees numbers a
    deployment may give again.
 
-5. **What `unavailable` covers** (was v0.91 Open 6; §5, §12.1, Grant scope scenario 111). The
+6. **What `unavailable` covers** (was v0.91 Open 6; §5, §12.1, Grant scope scenario 111). The
    reference has no storage tier beyond its database and blob files, so it answers `503`
    (`unavailable`, `Retry-After: 5`, `no-store`) where the database itself can't be reached: a
    connection that can't be opened or is lost, from the transaction's start to any statement in it,
@@ -71,14 +82,14 @@ SERVICES.md.
    at their bounds. *Question:* is a database outage the "storage the answer needs can't be reached
    for now" §5 means, so that `500` is kept for faults that waiting won't mend?
 
-6. **Sealings from an earlier draft** (was v0.91 Open 7; §1 earlier drafts, CONF-6, §E.2.2 Stored
+7. **Sealings from an earlier draft** (was v0.91 Open 7; §1 earlier drafts, CONF-6, §E.2.2 Stored
    once, §E.2.1, Encryption scenario 83). Unchanged in v0.92. The reference discards the blob
    sealings of an earlier draft when it starts, and re-seals a resource's stored rows on their next
    read, under the epoch their `kid` names; §E.2.2 has sealed bytes "produced once, stored, and
    served identically forever". *Question:* does "a deployment may refuse or discard such data"
    allow converting a row instead, so that the same `ETag` (`"{id}.{e}"`) then names other bytes?
 
-7. **`schema` on a head entry at E3** (was v0.91 Open 8; §7.4 Entries, §8.3 Limits of purge,
+8. **`schema` on a head entry at E3** (was v0.91 Open 8; §7.4 Entries, §8.3 Limits of purge,
    HTTP-82). v0.91 adds that `schema` is a hint a verifying consumer checks, and that entries
    written before it lack it, but keeps "absent where it has none and at E3". The reference stores
    it whatever the level and leaves it out when it serves the entry if the namespace's current
@@ -86,7 +97,7 @@ SERVICES.md.
    when served. *Question:* is the current level meant; and should §7.4 say that a batch keeps one
    `schema` per resource?
 
-8. **What "once a view has been served" is** (was v0.91 Open 9; §8.3 CDN, §7.9 URLs and Cost,
+9. **What "once a view has been served" is** (was v0.91 Open 9; §8.3 CDN, §7.9 URLs and Cost,
    Filtered reads scenario 89). Unchanged in v0.92. The reference records service of a view
    durably, at admission, bearer reads included, and an archive restore still clears `ns:{ns}` once
    a view is recorded, though "archive restores ... needn't clear them". *Question:* is admission
@@ -138,7 +149,7 @@ v0.92 answers the 10 notes open from v0.91 and the six storage-bounds questions 
 3, 4, 6, 8 and 10), and adds one URL. Its change log names most answers; the rest were found by
 reading the v0.92 text and CONFORMANCE against it, and where a clause or scenario settles a note,
 the bullet quotes it. "n" below means v0.91 Open n. By the reference's reading 5 notes and all six
-storage questions are settled; 4, 6, 7, 8 and 9 stay open, carried above as v0.92 Open 4 to 8.
+storage questions are settled; 4, 6, 7, 8 and 9 stay open, carried above as v0.92 Open 5 to 9.
 Note 1's answer leaves Reference gap 4, and v0.91's Reference gap 4 (a grant's request-shape
 errors at a purged namespace) is closed.
 
@@ -166,7 +177,8 @@ errors at a purged namespace) is closed.
   target's (§5)"; §5 "a single write's may be its target's". The reference derives the body
   (migration `031_ns_log_derived_bodies_and_grant_refs`, `033_…` on Postgres) and keeps the
   guard that the rebuild equals the canonical bytes, which the text now makes redundant but
-  harmless; it stores `author`, `via` and the grant on the entry's row, equal to the target's.
+  harmless; it still stores `author`, `via` and the grant on the entry's row, taken from the
+  request that wrote the target, so they are the target's.
 - **Storage 4** (where the namespace log may live): §8.6 "The namespace log is never pruned,
   though it may be stored anywhere (§5)", DEL-18. The reference keeps it in its database.
 - **Storage 6** (the retry lookup's reach): §7.2: it "covers the resource's log in the namespace

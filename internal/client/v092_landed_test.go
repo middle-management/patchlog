@@ -126,3 +126,39 @@ func TestV092HeadAt(t *testing.T) {
 		}
 	}
 }
+
+// Another writer's identical set on the same head has the same id: a
+// 412 naming it isn't this client's write, which still goes in.
+func TestV092AppendLatestOthersIdenticalSet(t *testing.T) {
+	t.Parallel()
+	s := clienttest.New(t, clienttest.Options{})
+	ctx := context.Background()
+	alice := s.Client(t, client.WithAuthor("alice"))
+	bob := s.Client(t, client.WithAuthor("bob"))
+	if _, err := alice.CreateNamespace(ctx, "hot", map[string]any{"read": "public"}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := alice.CreateDoc(ctx, "hot", "n", map[string]any{"items": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := []any{map[string]any{"op": "add", "path": "/items/-", "value": "x"}}
+	r, err := alice.Append(ctx, "hot", "n", g.ID, add)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := bob.AppendLatest(ctx, "hot", "n", g.ID, client.Backoff{}, func(string) (any, error) { return add, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID == r.ID || got.Status != 201 {
+		t.Fatalf("bob's set: %+v, want written after alice's %s", got, r.ID)
+	}
+	_, d, err := bob.Load(ctx, "hot", "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := d.Value.(map[string]any)["items"].([]any); len(items) != 2 {
+		t.Fatalf("items %v, want both writers' x", items)
+	}
+}
