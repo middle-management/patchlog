@@ -4,13 +4,10 @@
   "type": "module",
   "description": "Single-file TypeScript client for the Patch Log HTTP API",
   "scripts": {
-    "check": "tsc -p . && bun test",
-    "typecheck": "tsc -p .",
     "test": "bun test",
     "test:node": "node --test --experimental-strip-types patchlog.test.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
-    "typescript": "^5.8.0"
+    "@types/node": "^22.10.0"
   }
 }

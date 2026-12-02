@@ -39,7 +39,7 @@ jobs:
       - run: go build -o "$RUNNER_TEMP/patchlog" ./cmd/patchlog
         working-directory: .
       - run: bun install
-      - run: bun run typecheck
+      - run: bun check
       - run: bun test
         env:
           PATCHLOG_BIN: ${{ runner.temp }}/patchlog

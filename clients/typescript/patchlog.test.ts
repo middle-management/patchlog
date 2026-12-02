@@ -1,7 +1,7 @@
 // Tests for patchlog.ts. Pure tests run anywhere; the integration tests start a real server in
 // development mode (`patchlog serve --dev`), from $PATCHLOG_BIN or built from this repository.
 //
-//   bun install && bun run check          # typecheck, then `bun test`
+//   bun install && bun check && bun test   # typecheck, then the tests
 //   PATCHLOG_BIN=/path/to/patchlog bun test
 //   npm run test:node                      # the same tests under node --test
 
