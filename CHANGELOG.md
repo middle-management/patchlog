@@ -10,7 +10,7 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
-## Unreleased
+## v0.38.0
 
 ### TypeScript client
 
