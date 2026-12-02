@@ -351,11 +351,13 @@ export function canonicalize(v: unknown): string {
         stack.add(x);
         if (Array.isArray(x)) {
           out.push("[");
-          x.forEach((e, i) => {
+          // An index loop, so holes (`[1, , 3]`) are seen and refused, not skipped.
+          for (let i = 0; i < x.length; i++) {
+            const e: unknown = x[i];
             if (i > 0) out.push(",");
             if (e === undefined) throw new InputError(`${path}/${i}: undefined is not JSON`);
             walk(e, `${path}/${i}`);
-          });
+          }
           out.push("]");
         } else {
           const proto = Object.getPrototypeOf(x);
@@ -1237,18 +1239,20 @@ export class PatchlogClient {
 
   /** Rebuild the document at `to` (default: head) from its log. Fails if history was pruned. */
   async replay(ns: string, name: string, opts: CallOptions & { to?: Id } = {}): Promise<Json | undefined> {
+    // `live` is tracked apart from `doc`, since null is a document.
     let doc: Json | undefined;
-    let last: Json | undefined;
+    let live = false;
     for await (const e of this.log(ns, name, opts)) {
       if (e.kind === "tombstone") {
-        last = doc;
-        doc = undefined;
+        live = false;
         continue;
       }
       if (!e.patches) throw new ProtocolError(`${resPath(ns, name)}: entry ${e.id} has no patches (pruned)`);
-      doc = applyPatch(doc ?? last, e.patches);
+      // A genesis applies to nothing; a restore to the last live document (§8.2).
+      doc = applyPatch(e.parent === "" ? undefined : doc, e.patches);
+      live = true;
     }
-    return doc;
+    return live ? doc : undefined;
   }
 
   // ── resources: writes ──────────────────────────────────────────────────────
@@ -1277,7 +1281,7 @@ export class PatchlogClient {
   async #write(ns: string, name: string, parent: Id | "", patches: PatchSet, opts: WriteOptions): Promise<WriteResult> {
     const path = resPath(ns, name);
     checkGestures(opts);
-    const sent = (await this.#needsNonce(ns, opts.nonce)) ? withNonce(patches) : patches;
+    const sent = (await this.needsNonce(ns, opts.nonce)) ? withNonce(patches) : patches;
     const body = canonicalize(sent);
     const a = await this.#request({
       method: "PATCH",
@@ -1342,6 +1346,8 @@ export class PatchlogClient {
       query: { force: opts.force ? "1" : undefined },
       headers: { "If-Match": `"${head}"` },
       ok: [204],
+      // Purges have no idempotent retry (§7.2): after a lost 204 a resend is a 410. Not retried.
+      attempts: 1,
       signal: opts.signal,
     });
     return a.headers.get("X-Namespace-Revision") ?? undefined;
@@ -1430,7 +1436,11 @@ export class PatchlogClient {
 
   // ── nonces ─────────────────────────────────────────────────────────────────
 
-  async #needsNonce(ns: string, mode: NonceMode | undefined): Promise<boolean> {
+  /**
+   * Whether writes to `ns` add a fresh `$nonce` (§C.7) under `mode` (default: the client's):
+   * in "auto", what `GET /ns/{ns}/principal` says, learnt once an hour.
+   */
+  async needsNonce(ns: string, mode?: NonceMode): Promise<boolean> {
     const m = mode ?? this.#nonce;
     if (m !== "auto") return m === "always";
     const cached = this.#nonceRequired.get(ns);
@@ -1645,6 +1655,7 @@ export class PatchlogClient {
       query: { force: opts.force ? "1" : undefined },
       headers: { "If-Match": `"${head}"` },
       ok: [204],
+      attempts: 1,
       signal: opts.signal,
     });
     return a.headers.get("X-Namespace-Revision") ?? undefined;
@@ -1707,7 +1718,7 @@ export class PatchlogClient {
    */
   async batch(ns: string, req: BatchRequest, opts: CallOptions & { dryRun?: boolean; sourceAuthorization?: string[]; nonce?: NonceMode } = {}): Promise<BatchResult> {
     checkGestures(req);
-    const nonce = await this.#needsNonce(ns, opts.nonce);
+    const nonce = await this.needsNonce(ns, opts.nonce);
     const items = req.items?.map((it) => {
       if (!isResourceName(it.resource)) throw new InputError(`invalid resource name ${JSON.stringify(it.resource)}`);
       if (!!it.ifMatch === !!it.ifNoneMatch) throw new InputError(`batch item ${it.resource}: exactly one of ifMatch and ifNoneMatch`);
@@ -1783,11 +1794,14 @@ export class PatchlogClient {
    * Upload bytes as a pending blob of `ns/name` and return its reference. It stays invisible until
    * a write references it, and is deleted after `blobGrace` (24 h) if none does. Pass
    * `nonce: true` (or a nonce) in non-public namespaces so the id can't confirm a guess (§C.7).
+   * By default a blob gets a nonce exactly where patch sets do (`needsNonce`), which covers
+   * namespaces that require one (§7.8).
    */
   async uploadBlob(ns: string, name: string, data: Uint8Array, type: string, opts: CallOptions & { nonce?: boolean | string } = {}): Promise<BlobRef> {
     const t = blobType(type);
     if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(t)) throw new InputError(`invalid media type ${JSON.stringify(type)}`);
-    const nonce = opts.nonce === true ? newNonce() : typeof opts.nonce === "string" ? opts.nonce : "";
+    const want = opts.nonce ?? (await this.needsNonce(ns));
+    const nonce = want === true ? newNonce() : typeof want === "string" ? want : "";
     const bid = await blobId(data, t, nonce);
     await this.#request({
       method: "PUT",
@@ -1840,9 +1854,12 @@ export class PatchlogClient {
   }
 
   /** Upload bytes and write the reference at `at` in one step (retrying on 412). */
-  async putBlobAt(ns: string, name: string, at: string, data: Uint8Array, type: string, opts: WriteOptions & { nonce?: NonceMode; blobNonce?: boolean } = {}): Promise<{ ref: BlobRef; write: WriteResult }> {
+  async putBlobAt(ns: string, name: string, at: string, data: Uint8Array, type: string, opts: WriteOptions & { blobNonce?: boolean } = {}): Promise<{ ref: BlobRef; write: WriteResult }> {
     parsePointer(at);
-    const ref = await this.uploadBlob(ns, name, data, type, { signal: opts.signal, nonce: opts.blobNonce });
+    const ref = await this.uploadBlob(ns, name, data, type, {
+      signal: opts.signal,
+      nonce: opts.blobNonce ?? (await this.needsNonce(ns, opts.nonce)),
+    });
     const write = await this.patch(ns, name, [{ op: "add", path: at, value: ref as unknown as Json }], opts);
     return { ref, write };
   }
@@ -1851,8 +1868,13 @@ export class PatchlogClient {
   async raw(ns: string, name: string, id?: Id, opts: CallOptions = {}): Promise<Id> {
     if (id) checkId("revision", id);
     const path = `${resPath(ns, name)}${id ? `/rev/${id}` : ""}/raw`;
-    const a = await this.#request({ method: "GET", path, ok: [302], signal: opts.signal });
-    const loc = a.headers.get("Location") ?? "";
+    let a = await this.#request({ method: "GET", path, ok: [302], signal: opts.signal });
+    let loc = a.headers.get("Location") ?? "";
+    if (!loc && this.#hiddenRedirects) {
+      // Browsers hide the 302: follow it with HEAD and read where it landed.
+      a = await this.#request({ method: "HEAD", path, ok: [200], follow: true, signal: opts.signal });
+      loc = new URL(a.url, this.baseUrl).pathname;
+    }
     const bid = loc.split("/blob/")[1];
     if (!bid || !isId(bid)) throw new ProtocolError(`${path} redirects to ${JSON.stringify(loc)}`);
     return bid;
@@ -2053,6 +2075,18 @@ export interface SessionOptions {
  *  - a lost answer is retried unchanged, which the server answers with the original result;
  *  - with `live`, remote revisions are applied as they arrive.
  */
+/** A write the session has sent: resent byte for byte until it settles. */
+interface InFlight {
+  edits: PendingEdit[];
+  /** The patch set as sent, `$nonce` included. */
+  sent: PatchSet;
+  /** "" for a create; else the head it appends on (a tombstone for a restore). */
+  parent: Id | "";
+  /** The id the write makes: an entry with it in the log is this write, however we learn of it. */
+  expected: Id;
+  restoring: boolean;
+}
+
 export class DocumentSession<T extends Json = Json> {
   readonly ns: string;
   readonly name: string;
@@ -2066,12 +2100,16 @@ export class DocumentSession<T extends Json = Json> {
   #lastLive: T | undefined;
   #value: T | undefined;
   #pending: PendingEdit[] = [];
+  #inflight: InFlight | undefined;
   #listeners = new Set<(ev: SessionEvent<T>) => void>();
   #lock: Promise<unknown> = Promise.resolve();
   #saving: Promise<void> | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #live: AbortController | undefined;
   #waiters: { resolve: () => void; reject: (e: unknown) => void }[] = [];
+  /** Counts edits and flushes, so a halt can tell whether new demand arrived after it. */
+  #demand = 0;
+  #haltedAt = -1;
 
   constructor(client: PatchlogClient, ns: string, name: string, opts: SessionOptions = {}) {
     resPath(ns, name);
@@ -2094,7 +2132,7 @@ export class DocumentSession<T extends Json = Json> {
   get saved(): T | undefined { return this.#saved; }
   /** The document as the user sees it: `saved` with pending edits applied. */
   get value(): T | undefined { return this.#value; }
-  /** Edits not yet saved. */
+  /** Edits not yet saved, the one being sent included. */
   get pending(): readonly PendingEdit[] { return this.#pending; }
   get dirty(): boolean { return this.#pending.length > 0; }
 
@@ -2131,6 +2169,9 @@ export class DocumentSession<T extends Json = Json> {
     if (head.state === "tombstoned" && head.last) {
       lastLive = await this.#client.doc<T>(this.ns, this.name, head.last, opts).then((d) => d.value, () => undefined);
     }
+    if (this.#final()) return;
+    // Our in-flight write may be the head: then it is saved, and `doc` is its document.
+    if (this.#inflight && head.id === this.#inflight.expected) this.#complete(head.id, 200, undefined, false);
     this.#head = head.id;
     this.#saved = doc?.value;
     this.#lastLive = lastLive;
@@ -2148,6 +2189,7 @@ export class DocumentSession<T extends Json = Json> {
     checkGestures(opts);
     this.#value = applyPatch(this.#value, patches) as T;
     this.#pending.push({ patches: cloneJson(patches as unknown as Json) as unknown as PatchSet, ...opts });
+    this.#demand++;
     this.#emit({ type: "change", value: this.#value, source: "local" });
     this.#schedule();
   }
@@ -2159,15 +2201,22 @@ export class DocumentSession<T extends Json = Json> {
     checkGestures(opts);
     this.#value = cloneJson(doc);
     this.#pending.push({ patches: genesis(doc), gesture: opts.gesture, create: true });
+    this.#demand++;
     this.#emit({ type: "change", value: this.#value, source: "local" });
     this.#schedule();
   }
 
-  /** Resolves once every edit made so far is saved; rejects if saving gave up or stopped. */
+  /**
+   * Resolves once nothing is pending: every edit was saved, or dropped and reported by a
+   * `conflict` or `rejected` event. Rejects if saving stopped (frozen, deleted, forbidden,
+   * closed) or gave up after `maxSaveAttempts` transient failures; the edits stay pending, and
+   * the next edit or `flush()` tries again.
+   */
   flush(): Promise<void> {
     if (this.#state === "closed") return Promise.reject(new Error("patchlog: session closed"));
     if (this.#pending.length === 0 && !this.#saving) return Promise.resolve();
     const p = new Promise<void>((resolve, reject) => this.#waiters.push({ resolve, reject }));
+    this.#demand++;
     if (this.#timer !== undefined) {
       clearTimeout(this.#timer);
       this.#timer = undefined;
@@ -2176,25 +2225,26 @@ export class DocumentSession<T extends Json = Json> {
     return p;
   }
 
-  /** Throw away unsaved edits. */
+  /** Throw away unsaved edits. An edit already sent can't be recalled and is kept. */
   discard(): void {
-    if (!this.#pending.length) return;
-    this.#pending = [];
+    const keep = this.#inflight?.edits ?? [];
+    if (this.#pending.length === keep.length) return;
+    this.#pending = this.#pending.filter((p) => keep.includes(p));
     this.#rebuild("rollback");
   }
 
   /** Follow remote changes by long-poll until `stopLive()` or `close()`. */
   startLive(): void {
-    if (this.#live || this.#state === "closed") return;
+    if (this.#live || this.#final()) return;
     const ctl = (this.#live = new AbortController());
     void (async () => {
       let failures = 0;
-      while (!ctl.signal.aborted && this.#state !== "purged") {
+      while (!ctl.signal.aborted && !this.#final()) {
         try {
           for await (const e of this.#client.followResource(this.ns, this.name, { since: this.#head ?? "", signal: ctl.signal })) {
             failures = 0;
             await this.#locked(() => this.#applyRemote(e));
-            if ((this.#state as SessionState) === "purged") return;
+            if (this.#final()) return;
           }
         } catch (e) {
           if (ctl.signal.aborted) return;
@@ -2215,7 +2265,7 @@ export class DocumentSession<T extends Json = Json> {
     this.#live = undefined;
   }
 
-  /** Stop following and saving. Unsaved edits stay in `pending` but are no longer sent. */
+  /** Stop following and saving, for good. Unsaved edits stay in `pending` but aren't sent. */
   close(): void {
     this.stopLive();
     if (this.#timer !== undefined) clearTimeout(this.#timer);
@@ -2223,20 +2273,27 @@ export class DocumentSession<T extends Json = Json> {
     this.#fail(new Error("patchlog: session closed"));
   }
 
+  /** Closed and purged are final, and nothing but close() ends frozen. */
+  #final(): boolean {
+    return this.#state === "closed" || this.#state === "purged";
+  }
+
   #writable(): void {
-    if (this.#state === "closed" || this.#state === "purged" || this.#state === "frozen") {
+    if (this.#final() || this.#state === "frozen") {
       throw new Error(`patchlog: ${this.ns}/${this.name} is ${this.#state}`);
     }
   }
 
   #setState(s: SessionState, error?: unknown): void {
+    if (this.#state === "closed" || (this.#state === "purged" && s !== "closed")) return;
+    if (this.#state === "frozen" && s !== "closed" && s !== "purged" && s !== "frozen") return;
     if (this.#state === s && error === undefined) return;
     this.#state = s;
     this.#emit({ type: "state", state: s, error });
   }
 
   #schedule(): void {
-    if (this.#saving || this.#timer !== undefined || this.#state === "closed") return;
+    if (this.#saving || this.#timer !== undefined || this.#final()) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.#kick();
@@ -2245,12 +2302,24 @@ export class DocumentSession<T extends Json = Json> {
 
   #kick(): void {
     if (this.#saving) return;
-    this.#saving = this.#saveLoop().then((halted) => {
-      this.#saving = undefined;
-      if (!this.#pending.length) this.#settle();
-      // Edits made during the last write wait for their own save; a halt waits for a new edit.
-      else if (!halted) this.#schedule();
-    });
+    this.#saving = this.#saveLoop().then(
+      (halted) => {
+        this.#saving = undefined;
+        if (!this.#pending.length) this.#settle();
+        // Edits made during the last write wait for their own save.
+        else if (!halted) this.#schedule();
+        // A halt waits for new demand; an edit or flush() that came while the loop was halting
+        // is that demand, unless nothing can be written any more.
+        else if (this.#demand !== this.#haltedAt && !this.#final() && this.#state !== "frozen") this.#schedule();
+        else this.#fail(new Error(`patchlog: ${this.ns}/${this.name}: saving stopped with edits pending`));
+      },
+      (e) => {
+        // A bug or an unexpected failure: never leave flush() hanging or #saving stuck.
+        this.#saving = undefined;
+        this.#emit({ type: "error", error: e });
+        this.#fail(e);
+      },
+    );
   }
 
   #settle(): void {
@@ -2284,13 +2353,52 @@ export class DocumentSession<T extends Json = Json> {
     }
     this.#pending = kept;
     this.#value = v as T | undefined;
+    this.#repin();
     if (dropped.length) this.#emit({ type: "conflict", dropped, error: error! });
     this.#emit({ type: "change", value: this.#value, source: dropped.length ? "rollback" : source });
+  }
+
+  // After the head moved: an in-flight write whose edits were all kept goes again, the same
+  // patches on the new head (never a diff); one that lost an edit is unpinned and rebatched.
+  #repin(): void {
+    const f = this.#inflight;
+    if (!f) return;
+    if (!f.edits.every((e) => this.#pending.includes(e))) {
+      this.#inflight = undefined;
+      return;
+    }
+    const restoring = this.#state === "tombstoned";
+    const parent: Id | "" = f.edits[0]!.create && !restoring ? "" : this.#head ?? "";
+    if (parent !== f.parent) {
+      f.parent = parent;
+      f.restoring = restoring;
+      f.expected = ""; // recomputed before it is sent
+    }
+  }
+
+  // The in-flight write is in the log as `id`: it is saved.
+  #complete(id: Id, status: 200 | 201, nsId?: Id, apply = true): void {
+    const f = this.#inflight!;
+    if (apply) {
+      const base = f.edits[0]!.create ? undefined : f.restoring ? this.#lastLive : this.#saved;
+      this.#saved = applyPatch(base, f.sent) as T;
+    }
+    this.#lastLive = undefined;
+    this.#head = id;
+    this.#pending = this.#pending.filter((p) => !f.edits.includes(p));
+    this.#inflight = undefined;
+    this.#setState("live");
+    this.#emit({ type: "saved", id, nsId, status });
   }
 
   // Apply one log entry to the saved state; false if it doesn't continue our head.
   #advance(e: LogEntry): boolean {
     if (e.parent !== (this.#head ?? "")) return false;
+    if (this.#inflight && e.id === this.#inflight.expected) {
+      // Our own write, whose answer we haven't had (or lost): not a remote change.
+      this.#complete(e.id, 200);
+      return true;
+    }
     if (e.kind === "tombstone") {
       this.#lastLive = this.#saved;
       this.#saved = undefined;
@@ -2299,7 +2407,7 @@ export class DocumentSession<T extends Json = Json> {
       return true;
     }
     if (!e.patches) return false;
-    const base = this.#state === "tombstoned" ? this.#lastLive : this.#saved;
+    const base = e.parent === "" ? undefined : this.#state === "tombstoned" ? this.#lastLive : this.#saved;
     if (base === undefined && e.parent !== "") return false;
     this.#saved = applyPatch(base, e.patches) as T;
     this.#lastLive = undefined;
@@ -2309,7 +2417,7 @@ export class DocumentSession<T extends Json = Json> {
   }
 
   async #applyRemote(e: LogEntry): Promise<void> {
-    if (e.id === this.#head) return;
+    if (e.id === this.#head || this.#final()) return;
     if (this.#advance(e)) this.#rebuild("remote");
     // Our own save already moved past it, or we missed some: read the range we lack.
     else await this.#catchUp();
@@ -2318,9 +2426,21 @@ export class DocumentSession<T extends Json = Json> {
   // Read the log from our head to the server's (or `target`) and apply it; reload if we can't.
   async #catchUp(target?: Id): Promise<void> {
     try {
+      if (!this.#head && target) {
+        // We had nothing (a create that lost the race): the target revision is immutable, so
+        // read it rather than a head pointer a cache may still answer 404 for.
+        const d = await this.#client.doc<T>(this.ns, this.name, target);
+        if (this.#final()) return;
+        this.#head = target;
+        this.#saved = d.value;
+        this.#setState("live");
+        this.#rebuild("remote");
+        return;
+      }
       const to = target ?? (await this.#client.head(this.ns, this.name)).id;
       if (!to || to === this.#head || !this.#head) return await this.#load();
       for await (const e of this.#client.log(this.ns, this.name, { since: this.#head, to })) {
+        if (this.#final()) return;
         if (!this.#advance(e)) return await this.#load();
       }
       this.#rebuild("remote");
@@ -2348,62 +2468,56 @@ export class DocumentSession<T extends Json = Json> {
     return { edits, patches };
   }
 
+  // Pin the next write: its edits, its exact bytes (nonce included) and the id they make.
+  async #pin(): Promise<InFlight | undefined> {
+    if (!this.#inflight) {
+      const b = this.#nextBatch();
+      if (!b) return undefined;
+      const sent = (await this.#client.needsNonce(this.ns)) ? withNonce(b.patches) : b.patches;
+      const restoring = this.#state === "tombstoned";
+      const parent: Id | "" = b.edits[0]!.create && !restoring ? "" : this.#head ?? "";
+      this.#inflight = { edits: b.edits, sent, parent, expected: "", restoring };
+    }
+    const f = this.#inflight;
+    if (!f.expected) f.expected = await revisionId(f.parent, f.sent);
+    return f;
+  }
+
   // Save until nothing is pending. Resolves true if it halted with edits still pending.
   async #saveLoop(): Promise<boolean> {
     let failures = 0;
     while (this.#pending.length) {
-      if (this.#state === "closed") return true;
+      if (this.#final()) {
+        this.#haltedAt = this.#demand;
+        return true;
+      }
       const step = await this.#locked(async (): Promise<"next" | "halt" | "retry"> => {
-        const b = this.#nextBatch();
-        if (!b) return "next";
-        const { edits, patches } = b;
-        const first = edits[0]!;
-        const opts = { gesture: first.gesture, undoes: first.undoes };
+        if (this.#final() || this.#state === "frozen") return "halt";
+        let f: InFlight | undefined;
         try {
-          const restoring = this.#state === "tombstoned";
-          const res = first.create && !restoring
-            ? await this.#client.create(this.ns, this.name, patches, opts)
-            : await this.#client.append(this.ns, this.name, this.#head!, patches, opts);
-          const base = first.create ? undefined : restoring ? this.#lastLive : this.#saved;
-          this.#saved = applyPatch(base, res.patches ?? patches) as T;
-          this.#lastLive = undefined;
-          this.#head = res.id;
-          this.#pending.splice(0, edits.length);
-          this.#setState("live");
-          this.#emit({ type: "saved", id: res.id, nsId: res.nsId, status: res.status });
+          f = await this.#pin();
+          if (!f) return "next";
+          const opts = { gesture: f.edits[0]!.gesture, undoes: f.edits[0]!.undoes, nonce: "never" as const };
+          const res = f.parent === ""
+            ? await this.#client.create(this.ns, this.name, f.sent, opts)
+            : await this.#client.append(this.ns, this.name, f.parent, f.sent, opts);
+          if (this.#final()) return "halt";
+          if (res.id !== f.expected) throw new ProtocolError(`${this.ns}/${this.name}: saved as ${res.id}, expected ${f.expected}`);
+          this.#complete(res.id, res.status, res.nsId);
+          this.#rebuild("remote");
           failures = 0;
           return "next";
         } catch (e) {
-          if (isStale(e)) {
-            // Apply what others wrote, then resend the same pending patches (never a diff).
-            await this.#catchUp(e.head);
-            return "next";
-          }
-          if (e instanceof PatchlogError && e.status === 410) {
-            // Deleted or purged under us: catch up, which drops edits that no longer apply.
-            await this.#load();
-            if (this.#pending.length && (this.#state === "purged" || !this.#pending[0]!.create)) {
-              this.#setState(this.#state, e);
-              this.#fail(e);
+          try {
+            return await this.#onSaveError(e, f);
+          } catch (e2) {
+            // Catching up failed too: transient failures back off, anything else stops.
+            if (!isTransient(e2)) {
+              this.#fail(e2);
+              this.#emit({ type: "error", error: e2 });
               return "halt";
             }
-            return "next";
-          }
-          if (isFrozen(e)) {
-            this.#setState("frozen", e);
-            this.#fail(e);
-            return "halt";
-          }
-          if (e instanceof PatchlogError && (e.status === 422 || e.status === 413 || e.status === 400)) {
-            this.#pending.splice(0, edits.length);
-            this.#emit({ type: "rejected", dropped: edits, error: e });
-            this.#rebuild("rollback");
-            return "next";
-          }
-          if (!isTransient(e)) {
-            this.#setState(this.#state, e);
-            this.#fail(e);
-            return "halt";
+            e = e2;
           }
           this.#emit({ type: "error", error: e });
           if (++failures >= this.#opts.maxSaveAttempts) {
@@ -2413,10 +2527,52 @@ export class DocumentSession<T extends Json = Json> {
           return "retry";
         }
       });
-      if (step === "halt") return true;
+      if (step === "halt") {
+        this.#haltedAt = this.#demand;
+        return true;
+      }
       if (step === "retry") await sleep(backoff(failures, 500, 30_000));
     }
     return false;
+  }
+
+  // What a failed write means for the session. Throws a transient error to back off and resend.
+  async #onSaveError(e: unknown, f: InFlight | undefined): Promise<"next" | "halt"> {
+    if (this.#final()) return "halt";
+    if (isStale(e)) {
+      // Apply what others wrote, then resend the same patches on the new head (#repin). A
+      // stale answer that teaches us nothing new (a lagging cache) backs off instead.
+      const before = this.#head;
+      await this.#catchUp(e.head);
+      if (this.#head === before && this.#inflight === f && f) throw new TransportError("PATCH", resPath(this.ns, this.name), e, false);
+      return "next";
+    }
+    if (e instanceof PatchlogError && e.status === 410) {
+      // Deleted or purged under us: reload, which drops edits that no longer apply.
+      await this.#load();
+      if (this.#pending.length && (this.#final() || !this.#pending[0]!.create)) {
+        this.#setState(this.#state, e);
+        this.#fail(e);
+        return "halt";
+      }
+      return "next";
+    }
+    if (isFrozen(e)) {
+      this.#setState("frozen", e);
+      this.#fail(e);
+      return "halt";
+    }
+    if (f && e instanceof PatchlogError && (e.status === 422 || e.status === 413 || e.status === 400)) {
+      this.#pending = this.#pending.filter((p) => !f.edits.includes(p));
+      this.#inflight = undefined;
+      this.#emit({ type: "rejected", dropped: f.edits, error: e });
+      this.#rebuild("rollback");
+      return "next";
+    }
+    if (isTransient(e)) throw e; // keep the write pinned; resend it unchanged
+    this.#setState(this.#state, e);
+    this.#fail(e);
+    return "halt";
   }
 }
 
@@ -2484,7 +2640,8 @@ function nsPath(ns: string): string {
 /** The genesis patch set of a whole document. */
 export const genesis = (doc: Json): PatchSet => [{ op: "add", path: "", value: doc }];
 
-function withNonce(patches: PatchSet): PatchSet {
+/** `patches` with a fresh `$nonce` added (§C.7): inside a whole-document value, else as an op. */
+export function withNonce(patches: PatchSet): PatchSet {
   // A genesis or whole-document replace carries the nonce inside the document.
   if (patches.length === 1 && (patches[0]!.op === "add" || patches[0]!.op === "replace") && patches[0]!.path === "") {
     const v = (patches[0] as { value: Json }).value;

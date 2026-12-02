@@ -562,7 +562,159 @@ describe("against a dev server", () => {
     assert.deepEqual(s.value, { items: [0, 1, 2, 3, 4, 5, 6, 99] });
   });
 
+  // ── session regressions (each a reproduced bug) ──
+
+  // A fetch that loses the answer of the next `drop` PATCHes after the server has written them.
+  function losing() {
+    const ctl = { drop: 0, patches: 0 };
+    const f: typeof fetch = async (u, init) => {
+      const r = await fetch(u, init);
+      if (init?.method === "PATCH") {
+        ctl.patches++;
+        if (ctl.drop > 0) {
+          ctl.drop--;
+          await r.arrayBuffer();
+          throw new TypeError("answer lost");
+        }
+      }
+      return r;
+    };
+    return { ctl, f };
+  }
+
+  for (const variant of ["nonce", "edit during backoff", "live"] as const) {
+    test(`session: a lost answer never applies an edit twice (${variant})`, async () => {
+      const ns = await namespace();
+      const { ctl, f } = losing();
+      const pl = client("alice", { fetch: f, nonce: variant === "nonce" ? "always" : "never", retry: { attempts: 1 } });
+      await pl.createDoc(ns, "d", { list: [] });
+      const s = await pl.session<{ list: string[]; other?: number }>(ns, "d", { live: variant === "live" });
+      if (variant === "edit during backoff") {
+        s.subscribe((ev) => { if (ev.type === "error" && s.value!.other === undefined) s.edit([{ op: "add", path: "/other", value: 1 }]); });
+      }
+      if (variant === "live") await new Promise((r) => setTimeout(r, 100));
+      ctl.drop = 1;
+      s.edit([{ op: "add", path: "/list/-", value: "x" }]);
+      await s.flush();
+      s.close();
+      const doc = (await client().load(ns, "d")).doc!.value as { list: string[] };
+      assert.deepEqual(doc.list, ["x"]);
+      assert.deepEqual(stripNonce(s.value), stripNonce(doc));
+      assert.deepEqual(s.value, s.saved);
+    });
+  }
+
+  test("session: a failing catch-up neither hangs flush() nor stops later saves", async () => {
+    const ns = await namespace();
+    await client().createDoc(ns, "d", { n: 0 });
+    // The first 412 takes the network down for reads, until the test brings it back.
+    let netDown = false, armed = true;
+    const f: typeof fetch = async (u, init) => {
+      if (netDown && (init?.method ?? "GET") !== "PATCH") throw new TypeError("network down");
+      const r = await fetch(u, init);
+      if (init?.method === "PATCH" && r.status === 412 && armed) {
+        armed = false;
+        netDown = true;
+      }
+      return r;
+    };
+    const pl = client("alice", { fetch: f, retry: { attempts: 2, baseDelayMs: 1, maxDelayMs: 2 } });
+    const s = await pl.session<Record<string, Json>>(ns, "d", { maxSaveAttempts: 2 });
+    await client("bob").patch(ns, "d", [{ op: "replace", path: "/n", value: 1 }]);
+    s.edit([{ op: "add", path: "/m", value: 2 }]);
+    const timeout = (ms: number) => new Promise((r) => setTimeout(() => r("hung"), ms));
+    const first = await Promise.race([s.flush().then(() => "resolved", () => "rejected"), timeout(5000)]);
+    assert.equal(first, "rejected");
+    netDown = false;
+    s.edit([{ op: "add", path: "/z", value: 3 }]);
+    assert.equal(await Promise.race([s.flush().then(() => "resolved"), timeout(5000)]), "resolved");
+    assert.deepEqual(stripNonce((await client().load(ns, "d")).doc!.value), { n: 1, m: 2, z: 3 });
+  });
+
+  test("session: close() is final, even with a save in flight", async () => {
+    const ns = await namespace();
+    await client().createDoc(ns, "d", { n: 0 });
+    let release: () => void = () => {};
+    const f: typeof fetch = async (u, init) => {
+      if (init?.method === "PATCH") await new Promise<void>((r) => (release = r));
+      return fetch(u, init);
+    };
+    const s = await client("alice", { fetch: f }).session<Record<string, Json>>(ns, "d");
+    s.edit([{ op: "replace", path: "/n", value: 1 }]);
+    await new Promise((r) => setTimeout(r, 50));
+    s.edit([{ op: "add", path: "/k", value: 1 }], { gesture: newGesture() });
+    s.close();
+    release();
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    assert.equal(s.state, "closed");
+    assert.deepEqual(stripNonce((await client().load(ns, "d")).doc!.value), { n: 1 }); // the edit queued at close wasn't sent
+    await assert.rejects(s.flush());
+    assert.throws(() => s.edit([{ op: "replace", path: "/n", value: 5 }]));
+  });
+
+  test("session: discard() during a save keeps later edits", async () => {
+    const ns = await namespace();
+    await client().createDoc(ns, "d", { n: 0 });
+    let release: () => void = () => {};
+    let hold = true;
+    const f: typeof fetch = async (u, init) => {
+      if (init?.method === "PATCH" && hold) {
+        hold = false;
+        await new Promise<void>((r) => (release = r));
+      }
+      return fetch(u, init);
+    };
+    const s = await client("alice", { fetch: f }).session<Record<string, Json>>(ns, "d");
+    s.edit([{ op: "replace", path: "/n", value: 1 }]);
+    await new Promise((r) => setTimeout(r, 50));
+    s.discard(); // the first edit is already sent: kept
+    s.edit([{ op: "add", path: "/b", value: "B" }]);
+    release();
+    await s.flush();
+    const server = (await client().load(ns, "d")).doc!.value;
+    assert.deepEqual(stripNonce(server), { n: 1, b: "B" });
+    assert.deepEqual(s.value, server);
+    assert.equal(s.pending.length, 0);
+  });
+
+  test("raw documents, also where fetch hides redirects", async () => {
+    const ns = await namespace();
+    const pl = client();
+    const ref = await pl.uploadBlob(ns, "file", new TextEncoder().encode("raw bytes"), "text/plain");
+    await pl.createDoc(ns, "file", ref as unknown as Json);
+    assert.equal(await pl.raw(ns, "file"), ref.$blob);
+    const browserish: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      if (init?.redirect === "manual" && res.status === 302) {
+        return Object.defineProperty(new Response(null, { status: 200 }), "type", { value: "opaqueredirect" });
+      }
+      return res;
+    };
+    assert.equal(await client("alice", { fetch: browserish }).raw(ns, "file"), ref.$blob);
+  });
+
+  test("blobs get a nonce where the namespace requires one", async () => {
+    const ns = await namespace({ read: "public", nonce: "required" });
+    const pl = client();
+    await pl.createDoc(ns, "d", { a: 1 });
+    const { ref } = await pl.putBlobAt(ns, "d", "/f", new TextEncoder().encode("x"), "text/plain");
+    assert.match(ref.nonce ?? "", /^[a-z2-7]{26}$/);
+    assert.deepEqual((await pl.getBlob(ns, "d", ref)).data, new TextEncoder().encode("x"));
+  });
+
+  test("replay keeps a null document", async () => {
+    const ns = await namespace();
+    const pl = client();
+    await pl.createDoc(ns, "d", null);
+    await pl.patch(ns, "d", [{ op: "replace", path: "", value: { a: 1 } }]);
+    await pl.patch(ns, "d", [{ op: "replace", path: "", value: null }]);
+    assert.equal(await pl.replay(ns, "d"), null);
+  });
+
   test("input is checked before sending", async () => {
+    // eslint-disable-next-line no-sparse-arrays
+    assert.throws(() => canonicalize([1, , 3]), InputError);
     const pl = client();
     await assert.rejects(pl.head("Bad NS", "x"), InputError);
     await assert.rejects(pl.append("ns", "x", "not-an-id", []), InputError);
