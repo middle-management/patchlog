@@ -18,6 +18,8 @@ How to write an entry (each version's section becomes its GitHub release notes):
   refuses an import that leaves one unnamed (`Options.Names`, `Options.StrictNames`).
 - A `format` draft 2020-12 doesn't define (`color`, …) becomes an `x-format` annotation, with a
   warning, so such schemas import instead of failing.
+- `--grant-key-file FILE --grant-block JSON` mints the import's own grant from a seed file (hex
+  or base64url); `grant mint --key-file FILE` reads one too.
 
 ### Docs
 

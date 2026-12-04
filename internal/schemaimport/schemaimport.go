@@ -581,11 +581,7 @@ func mappedNames(sources []string, opt Options) (map[string]string, error) {
 		if !client.ValidResourceName(n) {
 			return nil, fmt.Errorf("names: invalid resource name %q for %s (§3.6)", n, k)
 		}
-		nk := k
-		if u, err := url.Parse(k); err == nil && u.IsAbs() {
-			u.Fragment, u.RawFragment = "", ""
-			nk = u.String()
-		}
+		nk := nameKey(k)
 		if prev, ok := out[nk]; ok && prev != n {
 			return nil, fmt.Errorf("names: %s is named both %q and %q", nk, prev, n)
 		}
@@ -596,10 +592,10 @@ func mappedNames(sources []string, opt Options) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if prev, ok := out[u.String()]; ok && prev != opt.Name {
+		if prev, ok := out[nameKey(u.String())]; ok && prev != opt.Name {
 			return nil, fmt.Errorf("-name %q and names (%q) name the root %s differently", opt.Name, prev, u)
 		}
-		out[u.String()] = opt.Name
+		out[nameKey(u.String())] = opt.Name
 	}
 	bySource := map[string]string{}
 	keys = keys[:0]
@@ -617,6 +613,21 @@ func mappedNames(sources []string, opt Options) (map[string]string, error) {
 	return out, nil
 }
 
+// nameKey is the form of a URL that Names keys and document keys are
+// compared in: no fragment, and a file URL's path escaped one way (a $ref's
+// "a(b).json" and a path's "a%28b%29.json" are one file).
+func nameKey(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || !u.IsAbs() {
+		return s
+	}
+	u.Fragment, u.RawFragment = "", ""
+	if u.Scheme == "file" {
+		u.RawPath = ""
+	}
+	return u.String()
+}
+
 // names gives each bundle a resource name: the name mapped for its primary
 // (Options.Names, or -name for the root), else one from the primary's URL.
 // Derived names that collide keep the base name for the first root (in
@@ -630,14 +641,14 @@ func (p *planner) names(bundles []*bundle) (map[*bundle]string, error) {
 	var unnamed []string
 	for _, b := range bundles {
 		for _, m := range b.members[1:] {
-			if n, ok := p.mapped[m.key]; ok {
-				matched[m.key] = true
+			if n, ok := p.mapped[nameKey(m.key)]; ok {
+				matched[nameKey(m.key)] = true
 				p.notes = append(p.notes, fmt.Sprintf("name %q for %s is unused: that document is bundled into the resource of %s, the primary of its cycle", n, m.key, b.members[0].key))
 			}
 		}
 		pr := b.members[0]
-		if n, ok := p.mapped[pr.key]; ok {
-			matched[pr.key] = true
+		if n, ok := p.mapped[nameKey(pr.key)]; ok {
+			matched[nameKey(pr.key)] = true
 			out[b] = n
 			fixed[n] = true
 			continue

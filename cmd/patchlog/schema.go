@@ -95,6 +95,7 @@ type schemaImportCmd struct {
 	Timeout       time.Duration `arg:"--timeout" default:"30s" placeholder:"DURATION" help:"timeout of each fetch"`
 	DeclareSchema bool          `arg:"--declare-schema" help:"add a $schema property to schemas that are closed at the document root, for servers before spec v0.36 (patchlog before v0.7.0), which validated it"`
 	Sources       []string      `arg:"positional,required" placeholder:"URL|FILE" help:"the schemas to import"`
+	mintArgs
 }
 
 func (a *schemaImportCmd) run(string) {
@@ -103,10 +104,21 @@ func (a *schemaImportCmd) run(string) {
 	}
 }
 
+// importTimeout bounds a whole import; a grant minted for it expires then.
+const importTimeout = 10 * time.Minute
+
 func (a *schemaImportCmd) importSchemas(ctx context.Context, stdout, stderr io.Writer) int {
 	if a.API == "" && !a.DryRun {
 		fmt.Fprintln(stderr, "schema import: --api is required without --dry-run")
 		return 2
+	}
+	minted, err := a.mintArgs.bearer(a.Bearer, time.Now().Add(importTimeout), stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, "schema import:", err)
+		return 2
+	}
+	if minted != "" {
+		a.Bearer = minted
 	}
 	var c *client.Client
 	if a.API != "" {
@@ -128,7 +140,7 @@ func (a *schemaImportCmd) importSchemas(ctx context.Context, stdout, stderr io.W
 		fmt.Fprintln(stderr, "schema import: --names:", err)
 		return 2
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
 	res, err := schemaimport.Plan(ctx, c, a.Sources, schemaimport.Options{
 		NS: a.NS, Name: a.Name, Names: names, StrictNames: a.StrictNames,

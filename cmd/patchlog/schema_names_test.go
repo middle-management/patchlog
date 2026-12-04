@@ -17,10 +17,11 @@ func TestSchemaImportNamesFile(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "schemas", "defs"), 0o755)
 	os.MkdirAll(filepath.Join(dir, "maps"), 0o755)
-	os.WriteFile(filepath.Join(dir, "schemas", "root.json"), []byte(`{"properties":{"n":{"$ref":"defs/num.json#/$defs/n"}}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "schemas", "root.json"), []byte(`{"properties":{"n":{"$ref":"defs/num.json#/$defs/n"},"p":{"$ref":"defs/a(b).json"}}}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "schemas", "defs", "num.json"), []byte(`{"$defs":{"n":{"type":"number"}}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "schemas", "defs", "a(b).json"), []byte(`{"type":"string"}`), 0o644)
 	names := filepath.Join(dir, "maps", "names.json")
-	os.WriteFile(names, []byte(`{"../schemas/defs/num.json": "numbers", "`+filepath.ToSlash(filepath.Join(dir, "schemas", "root.json"))+`": "top"}`), 0o644)
+	os.WriteFile(names, []byte(`{"../schemas/defs/num.json": "numbers", "../schemas/defs/a(b).json": "paren", "`+filepath.ToSlash(filepath.Join(dir, "schemas", "root.json"))+`": "top"}`), 0o644)
 
 	run := func(args ...string) (int, string, string) {
 		var out, errb bytes.Buffer
@@ -38,7 +39,11 @@ func TestSchemaImportNamesFile(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if len(res.Entries) != 2 || res.Entries[0].Resource != "numbers" || res.Entries[1].Resource != "top" || len(res.Warnings) != 0 {
+	got := map[string]string{}
+	for _, e := range res.Entries {
+		got[filepath.Base(e.Source)] = e.Resource
+	}
+	if len(got) != 3 || got["num.json"] != "numbers" || got["a(b).json"] != "paren" || got["root.json"] != "top" || len(res.Warnings) != 0 {
 		t.Errorf("%s", out)
 	}
 

@@ -188,9 +188,15 @@ func TestCustomFormat(t *testing.T) {
 	    "c": { "type": "string", "format": "color" },
 	    "c2": { "type": "string", "format": "color" },
 	    "d": { "type": "string", "format": "date-time" },
-	    "e": { "type": "string", "format": "hex", "x-format": "keep" }
-	  }
+	    "e": { "type": "string", "format": "hex", "x-format": "keep" },
+	    "format": { "type": "string" }
+	  },
+	  "required": ["format"]
 	}`}, "x.json", schemaimport.Options{})
+	// A property named format is a name, not the keyword.
+	if !has(res.Resources[0].Content, "/properties/format/type") || has(res.Resources[0].Content, "/properties/x-format") {
+		t.Errorf("property named format: %s", jsonv.Canonical(res.Resources[0].Content))
+	}
 	sch := res.Resources[0].Content
 	if get(t, sch, "/properties/c/x-format") != "color" || has(sch, "/properties/c/format") {
 		t.Errorf("custom format: %s", jsonv.Canonical(sch))
