@@ -78,6 +78,10 @@ func init() {
 	}
 }
 
+// IsFormat reports whether s is a format draft 2020-12 defines, one a
+// schema may name (§6.2 step 5).
+func IsFormat(s string) bool { return formats2020[s] }
+
 // idnFormats are the two formats of draft 2020-12 the validator
 // (internal/jsv) leaves to its caller.
 var idnFormats = map[string]func(string) bool{

@@ -52,6 +52,15 @@ import (
 type Options struct {
 	NS   string // target namespace (required)
 	Name string // resource name of the root; only with a single source
+	// Names maps source URLs to resource names (§3.6), for any document the
+	// import fetches, those reached only through $ref included. Keys are
+	// absolute URLs as the import fetches them: SourceURL of a path or URL,
+	// FileURL(name) of an in-memory file. A bundled cycle takes the name of
+	// its primary. Name, if set, maps the root the same way.
+	Names map[string]string
+	// StrictNames refuses an import in which a resource has no name in Names
+	// (or Name).
+	StrictNames bool
 	// Limits: total documents, total bytes and the timeout of each fetch.
 	// Zero means DefaultMaxDocs, DefaultMaxBytes and DefaultTimeout.
 	MaxDocs  int
@@ -172,8 +181,9 @@ type planner struct {
 	fetchErr  map[string]error
 	warnings  map[string]*warning
 	warnOrder []string
-	notes     []string // conversion lines that aren't per-location warnings
-	nonce     bool     // the namespace requires nonces, or c can't read its document (§C.7)
+	notes     []string          // conversion lines that aren't per-location warnings
+	mapped    map[string]string // Options.Names and Name: source URL → resource name
+	nonce     bool              // the namespace requires nonces, or c can't read its document (§C.7)
 }
 
 type warning struct {
@@ -209,8 +219,12 @@ func Plan(ctx context.Context, c *client.Client, sources []string, opt Options) 
 			return nil, fmt.Errorf("invalid resource name %q (§3.6)", opt.Name)
 		}
 	}
+	mapped, err := mappedNames(sources, opt)
+	if err != nil {
+		return nil, err
+	}
 	p := &planner{opt: opt, f: newFetcher(opt), docs: map[string]*doc{}, resources: map[string]loc{},
-		anchors: map[string]loc{}, fetchErr: map[string]error{}, warnings: map[string]*warning{}}
+		anchors: map[string]loc{}, fetchErr: map[string]error{}, warnings: map[string]*warning{}, mapped: mapped}
 	if err := p.fetchAll(ctx, sources); err != nil {
 		return nil, err
 	}
@@ -552,22 +566,99 @@ func shortHash(s string) string {
 	return hex.EncodeToString(h[:4])
 }
 
-// names gives each bundle a resource name: -name for the root, else the
-// primary's URL. Colliding names keep the base name for the first root (in
-// argument order), else the smallest URL; the others get a hash of their URL.
-func (p *planner) names(bundles []*bundle) map[*bundle]string {
+// mappedNames merges Options.Names and Options.Name into one map from source
+// URL to resource name, and checks it: every name valid (§3.6), no name given
+// to two sources, and Name not contradicting Names for the root.
+func mappedNames(sources []string, opt Options) (map[string]string, error) {
+	out := map[string]string{}
+	keys := make([]string, 0, len(opt.Names))
+	for k := range opt.Names {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		n := opt.Names[k]
+		if !client.ValidResourceName(n) {
+			return nil, fmt.Errorf("names: invalid resource name %q for %s (§3.6)", n, k)
+		}
+		nk := k
+		if u, err := url.Parse(k); err == nil && u.IsAbs() {
+			u.Fragment, u.RawFragment = "", ""
+			nk = u.String()
+		}
+		if prev, ok := out[nk]; ok && prev != n {
+			return nil, fmt.Errorf("names: %s is named both %q and %q", nk, prev, n)
+		}
+		out[nk] = n
+	}
+	if opt.Name != "" {
+		u, err := sourceURL(sources[0])
+		if err != nil {
+			return nil, err
+		}
+		if prev, ok := out[u.String()]; ok && prev != opt.Name {
+			return nil, fmt.Errorf("-name %q and names (%q) name the root %s differently", opt.Name, prev, u)
+		}
+		out[u.String()] = opt.Name
+	}
+	bySource := map[string]string{}
+	keys = keys[:0]
+	for k := range out {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		n := out[k]
+		if prev, ok := bySource[n]; ok {
+			return nil, fmt.Errorf("names: %s and %s are both named %q", prev, k, n)
+		}
+		bySource[n] = k
+	}
+	return out, nil
+}
+
+// names gives each bundle a resource name: the name mapped for its primary
+// (Options.Names, or -name for the root), else one from the primary's URL.
+// Derived names that collide keep the base name for the first root (in
+// argument order), else the smallest URL; the others, and any colliding with
+// a mapped name, get a hash of their URL.
+func (p *planner) names(bundles []*bundle) (map[*bundle]string, error) {
 	out := map[*bundle]string{}
 	groups := map[string][]*bundle{}
 	fixed := map[string]bool{}
+	matched := map[string]bool{}
+	var unnamed []string
 	for _, b := range bundles {
+		for _, m := range b.members[1:] {
+			if n, ok := p.mapped[m.key]; ok {
+				matched[m.key] = true
+				p.notes = append(p.notes, fmt.Sprintf("name %q for %s is unused: that document is bundled into the resource of %s, the primary of its cycle", n, m.key, b.members[0].key))
+			}
+		}
 		pr := b.members[0]
-		if p.opt.Name != "" && pr.root {
-			out[b] = p.opt.Name
-			fixed[p.opt.Name] = true
+		if n, ok := p.mapped[pr.key]; ok {
+			matched[pr.key] = true
+			out[b] = n
+			fixed[n] = true
 			continue
 		}
+		unnamed = append(unnamed, pr.key)
 		n := baseName(pr.url)
 		groups[n] = append(groups[n], b)
+	}
+	if p.opt.StrictNames && len(unnamed) > 0 {
+		sort.Strings(unnamed)
+		return nil, fmt.Errorf("strict names: no name given for %s", strings.Join(unnamed, ", "))
+	}
+	var unmatched []string
+	for k := range p.mapped {
+		if !matched[k] {
+			unmatched = append(unmatched, k)
+		}
+	}
+	sort.Strings(unmatched)
+	for _, k := range unmatched {
+		p.notes = append(p.notes, fmt.Sprintf("name %q for %s is unused: the import fetched no such document (a typo?)", p.mapped[k], k))
 	}
 	used := map[string]bool{}
 	for n := range fixed {
@@ -602,13 +693,16 @@ func (p *planner) names(bundles []*bundle) map[*bundle]string {
 			out[b] = name
 		}
 	}
-	return out
+	return out, nil
 }
 
 // --- conversion and planning ---------------------------------------------
 
 func (p *planner) build(ctx context.Context, c *client.Client, bundles []*bundle, res *Result) error {
-	names := p.names(bundles)
+	names, err := p.names(bundles)
+	if err != nil {
+		return err
+	}
 	for _, b := range bundles {
 		b.res = &Resource{Name: names[b]}
 		for _, m := range b.members {

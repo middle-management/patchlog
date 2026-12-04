@@ -82,6 +82,11 @@ func (f *fetcher) memFile(u *url.URL) ([]byte, bool) {
 	return nil, false
 }
 
+// SourceURL turns a source as Plan takes it into the absolute URL the import
+// keys its document by (Options.Names): an http(s) or file URL without its
+// fragment, anything else a local file path made absolute.
+func SourceURL(arg string) (*url.URL, error) { return sourceURL(arg) }
+
 // sourceURL turns a command-line argument into an absolute URL: an http(s)
 // URL as is, anything else a local file path.
 func sourceURL(arg string) (*url.URL, error) {
