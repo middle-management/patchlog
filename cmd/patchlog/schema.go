@@ -86,6 +86,8 @@ type schemaImportCmd struct {
 	BearerFile    string        `arg:"--bearer-file,env:PATCHLOG_BEARER_FILE" placeholder:"FILE" help:"file holding --bearer (exclusive with it)"`
 	Author        string        `arg:"--author,env:PATCHLOG_AUTHOR" placeholder:"NAME" help:"X-Author (development mode)"`
 	Name          string        `arg:"--name" help:"resource name of the root schema (default: from its URL)"`
+	Names         string        `arg:"--names" placeholder:"FILE" help:"JSON object mapping sources to resource names, {\"path or URL\": \"name\"}, for any document fetched, those reached through $ref too; relative paths are against FILE's directory; a cycle takes its primary's name"`
+	StrictNames   bool          `arg:"--strict-names" help:"refuse the import if a resource would get a name not given by --names or --name"`
 	DryRun        bool          `arg:"--dry-run" help:"fetch, convert, compile and print the plan; write nothing"`
 	JSON          bool          `arg:"--json" help:"print the result as JSON"`
 	MaxDocs       int           `arg:"--max-docs" default:"100" placeholder:"N" help:"most documents to fetch"`
@@ -93,6 +95,7 @@ type schemaImportCmd struct {
 	Timeout       time.Duration `arg:"--timeout" default:"30s" placeholder:"DURATION" help:"timeout of each fetch"`
 	DeclareSchema bool          `arg:"--declare-schema" help:"add a $schema property to schemas that are closed at the document root, for servers before spec v0.36 (patchlog before v0.7.0), which validated it"`
 	Sources       []string      `arg:"positional,required" placeholder:"URL|FILE" help:"the schemas to import"`
+	mintArgs
 }
 
 func (a *schemaImportCmd) run(string) {
@@ -101,10 +104,21 @@ func (a *schemaImportCmd) run(string) {
 	}
 }
 
+// importTimeout bounds a whole import; a grant minted for it expires then.
+const importTimeout = 10 * time.Minute
+
 func (a *schemaImportCmd) importSchemas(ctx context.Context, stdout, stderr io.Writer) int {
 	if a.API == "" && !a.DryRun {
 		fmt.Fprintln(stderr, "schema import: --api is required without --dry-run")
 		return 2
+	}
+	minted, err := a.mintArgs.bearer(a.Bearer, time.Now().Add(importTimeout), stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, "schema import:", err)
+		return 2
+	}
+	if minted != "" {
+		a.Bearer = minted
 	}
 	var c *client.Client
 	if a.API != "" {
@@ -121,10 +135,16 @@ func (a *schemaImportCmd) importSchemas(ctx context.Context, stdout, stderr io.W
 			return 2
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	names, err := readNamesFile(a.Names)
+	if err != nil {
+		fmt.Fprintln(stderr, "schema import: --names:", err)
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
 	res, err := schemaimport.Plan(ctx, c, a.Sources, schemaimport.Options{
-		NS: a.NS, Name: a.Name, MaxDocs: a.MaxDocs, MaxBytes: a.MaxBytes, Timeout: a.Timeout, DeclareSchema: a.DeclareSchema,
+		NS: a.NS, Name: a.Name, Names: names, StrictNames: a.StrictNames,
+		MaxDocs: a.MaxDocs, MaxBytes: a.MaxBytes, Timeout: a.Timeout, DeclareSchema: a.DeclareSchema,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, "schema import:", err)

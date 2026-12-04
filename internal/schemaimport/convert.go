@@ -120,6 +120,16 @@ func classify(obj map[string]any, k string, draft int) (nk string, c class, rena
 		if draft == draft4 || draft == draft3 {
 			return "", cDrop, false
 		}
+	case "format":
+		// A format draft 2020-12 doesn't define makes a schema invalid
+		// (§6.2 step 5); as x-format it stays an annotation. A non-string
+		// value is left for compile to report.
+		if s, ok := obj[k].(string); ok && !schema.IsFormat(s) {
+			if _, taken := obj["x-format"]; taken {
+				return "", cDrop, true
+			}
+			return "x-format", cLeaf, true
+		}
 	}
 	if schema.IsKeyword(k) || strings.HasPrefix(k, "x-") {
 		return k, cLeaf, false
@@ -322,7 +332,14 @@ func (cv *converter) schema(node any, at pointer.Pointer, draft int) (any, error
 	for _, k := range sortedKeys(obj) {
 		v := obj[k]
 		nk, c, renamed := classify(obj, k, draft)
-		if renamed {
+		if renamed && k == "format" {
+			f := strconv.Quote(v.(string))
+			if c == cDrop {
+				cv.warn("dropped custom format "+f+" (x-format already present)", cv.where+"#"+at.String())
+			} else {
+				cv.warn("renamed custom format "+f+" to \"x-format\" (draft 2020-12 doesn't define it)", cv.where+"#"+at.String())
+			}
+		} else if renamed {
 			if c == cDrop {
 				cv.warn("dropped unknown keyword "+strconv.Quote(k)+" (x-"+k+" already present)", cv.where+"#"+at.String())
 			} else {

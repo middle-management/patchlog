@@ -20,6 +20,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -256,6 +257,21 @@ func ParsePrivateKey(s string) (ed25519.PrivateKey, error) {
 		return nil, errors.New("grant: private key must be a b64url 32-byte ed25519 seed")
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// ParseSeed parses a 32-byte Ed25519 seed written as hex (64 digits) or
+// base64url, as key files hold them, after trimming surrounding white space.
+func ParseSeed(s string) (ed25519.PrivateKey, error) {
+	s = strings.TrimSpace(s)
+	if len(s) == 2*ed25519.SeedSize {
+		if seed, err := hex.DecodeString(s); err == nil {
+			return ed25519.NewKeyFromSeed(seed), nil
+		}
+	}
+	if seed, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "=")); err == nil && len(seed) == ed25519.SeedSize {
+		return ed25519.NewKeyFromSeed(seed), nil
+	}
+	return nil, errors.New("grant: a key must be a 32-byte ed25519 seed, in hex or base64url")
 }
 
 // EncodePrivateKey is the inverse of ParsePrivateKey.

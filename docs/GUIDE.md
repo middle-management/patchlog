@@ -3188,9 +3188,9 @@ The last row is the root: paste its path into a document's `$schema` (or another
   `exclusiveMaximum`/`exclusiveMinimum` → numbers; `$id` and `$anchor` are dropped, since every
   reference is resolved; unknown keywords (schemastore's `markdownDescription`, `tsType`, …)
   become `x-*` annotations, which don't change validation. Each kind of change is reported. A
-  `format` draft 2020-12 doesn't define (draft-07's `color`, …) isn't renamed: the server refuses
-  it in schemas written since v0.73 (§6.2 step 5), so such an import fails with "not a schema the
-  server accepts".
+  `format` draft 2020-12 doesn't define (draft-07's `color`, …) becomes an `x-format`
+  annotation, which the server doesn't assert, since it refuses such a `format` in schemas (§6.2
+  step 5). If the schema already has an `x-format`, `format` is dropped. Both are reported.
 - **Closed schemas type documents as they are.** Validation leaves out a document's top-level
   `$schema`, and a top-level `$nonce` of the fresh-nonce form (§6.2 step 5, since spec v0.36),
   so a schema closed at the root (`additionalProperties: false`) needn't declare them, and the
@@ -3215,6 +3215,17 @@ The last row is the root: paste its path into a document's `$schema` (or another
 - **Names** come from the URL's last segment (`petstore-v1.0.json` → `petstore-v1.0`), sanitised
   to resource names (§3.6); `--name` names the root. Colliding names keep the base name for the
   root (else the smallest URL); the others get `-` and 8 hex digits of their URL's SHA-256.
+  `--names FILE` chooses names: a JSON object `{"path or URL": "name"}`, relative paths against
+  the file's directory. It applies to every fetched document, those reached only through `$ref`
+  too. A cycle takes its primary's name, and other members' names are reported as unused, as are
+  keys that match no document. Two sources with one name is an error, and a derived name that
+  would take a chosen one gets the hash suffix. `--strict-names` refuses an import that leaves a
+  resource without a chosen name.
+- **A grant from a key file.** `--grant-key-file FILE --grant-block JSON` mints the run's grant
+  in the process, signed by the 32-byte Ed25519 seed in the file (hex or base64url), so a
+  deploy job holding only a key needs no shell and the grant never touches disk. The block is
+  what `grant mint --block` takes; without `exp` the grant expires with the import's 10-minute
+  timeout. It is exclusive with `--bearer` and `--bearer-file`.
 - **Order and cycles.** A revision can only reference revisions that exist, so the schemas are
   written leaves first, each revision id predicted client-side (§3.3) and pinned by its
   dependents. Documents that reference each other in a cycle can't pin each other: each cycle
@@ -3617,6 +3628,7 @@ v0.92 has those no other namespace refers to go too (docs/SPEC-FEEDBACK.md, Refe
 # A root grant signed by a key listed in the namespace document (kid "ops-2026")…
 ./patchlog grant mint --key <SEED> --block \
   '{"kid":"ops-2026","sub":"user:bob","ns":["matches"],"can":["read","append"],"exp":"2026-12-31T00:00:00Z"}'
+# --key-file FILE reads the seed (hex or base64url) from a file instead.
 # …narrowed for a translation service.
 ./patchlog grant narrow --grant <TOKEN> --block \
   '{"via":"svc:translator","can":["append"],"rules":[{"op":"writes","within":["/i18n"]}]}'
