@@ -786,9 +786,10 @@ type grantCmd struct {
 }
 
 type grantMintCmd struct {
-	Key   string `arg:"--key,required" placeholder:"SEED" help:"signing key seed (base64url)"`
-	Block string `arg:"--block,required" placeholder:"JSON" help:"block JSON, e.g. {\"kid\":…,\"sub\":…,\"ns\":[…],\"can\":[…],\"exp\":…}"`
-	Seal  bool   `arg:"--seal" help:"seal the result, so nobody can narrow it further (§C.8)"`
+	Key     string `arg:"--key" placeholder:"SEED" help:"signing key seed (base64url or hex); give it as --key=SEED when it starts with -"`
+	KeyFile string `arg:"--key-file" placeholder:"FILE" help:"file holding the signing key seed, in hex or base64url (exclusive with --key)"`
+	Block   string `arg:"--block,required" placeholder:"JSON" help:"block JSON, e.g. {\"kid\":…,\"sub\":…,\"ns\":[…],\"can\":[…],\"exp\":…}"`
+	Seal    bool   `arg:"--seal" help:"seal the result, so nobody can narrow it further (§C.8)"`
 }
 
 type grantNarrowCmd struct {
@@ -802,7 +803,17 @@ type grantSealCmd struct {
 }
 
 func (a *grantMintCmd) run(string) {
-	priv, err := grant.ParsePrivateKey(a.Key)
+	seed := a.Key
+	switch {
+	case (a.Key == "") == (a.KeyFile == ""):
+		log.Fatal("grant mint: give one of --key and --key-file")
+	case a.KeyFile != "":
+		var err error
+		if seed, err = readSecretFile("--key-file", a.KeyFile, os.Stderr); err != nil {
+			log.Fatal(err)
+		}
+	}
+	priv, err := grant.ParseSeed(seed)
 	if err != nil {
 		log.Fatal(err)
 	}

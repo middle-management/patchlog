@@ -1,0 +1,65 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/middle-management/patchlog/internal/grant"
+	"github.com/middle-management/patchlog/internal/jsonv"
+)
+
+// mintArgs is --grant-key-file and --grant-block: a tool that holds a
+// signing key mints its own grant for the run, so the grant never touches
+// disk and the key isn't in the process arguments.
+type mintArgs struct {
+	GrantKeyFile string `arg:"--grant-key-file,env:PATCHLOG_GRANT_KEY_FILE" placeholder:"FILE" help:"file holding a 32-byte ed25519 seed (hex or base64url): mint a grant for this run with --grant-block, signed by it (exclusive with --bearer and --bearer-file)"`
+	GrantBlock   string `arg:"--grant-block,env:PATCHLOG_GRANT_BLOCK" placeholder:"JSON" help:"root block of the grant to mint, as grant mint --block takes it; without exp it expires when the run's timeout does"`
+}
+
+// bearer mints the grant mintArgs describe, expiring at the block's exp or
+// else at deadline. It is "" when no key file is given. bearer is the
+// grant the command has otherwise (--bearer, --bearer-file or their
+// environment variables), which a key file excludes.
+func (m mintArgs) bearer(bearer string, deadline time.Time, warn io.Writer) (string, error) {
+	if m.GrantKeyFile == "" {
+		if m.GrantBlock != "" {
+			return "", errors.New("--grant-block needs --grant-key-file")
+		}
+		return "", nil
+	}
+	if bearer != "" {
+		return "", errors.New("--grant-key-file is exclusive with --bearer and --bearer-file (and $PATCHLOG_BEARER, $PATCHLOG_BEARER_FILE)")
+	}
+	if m.GrantBlock == "" {
+		return "", errors.New("--grant-key-file needs --grant-block")
+	}
+	seed, err := readSecretFile("--grant-key-file", m.GrantKeyFile, warn)
+	if err != nil {
+		return "", err
+	}
+	key, err := grant.ParseSeed(seed)
+	if err != nil {
+		return "", fmt.Errorf("--grant-key-file: %w", err)
+	}
+	return mintGrant(key, m.GrantBlock, deadline)
+}
+
+// mintGrant mints a grant with block, signed by key, adding an exp of
+// deadline (whole seconds, UTC) where block has none.
+func mintGrant(key []byte, block string, deadline time.Time) (string, error) {
+	v, err := jsonv.Parse([]byte(block))
+	root, ok := v.(map[string]any)
+	if err != nil || !ok {
+		return "", fmt.Errorf("--grant-block must be a JSON object: %v", err)
+	}
+	if _, ok := root["exp"]; !ok {
+		root["exp"] = deadline.UTC().Truncate(time.Second).Format(time.RFC3339)
+	}
+	g, err := grant.Mint(root, key)
+	if err != nil {
+		return "", fmt.Errorf("--grant-block: %w", err)
+	}
+	return g.Encode(), nil
+}
