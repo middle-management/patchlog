@@ -3,10 +3,10 @@ package sig
 import (
 	"crypto"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
-	"crypto/mldsa"
 	"fmt"
 
 	"github.com/middle-management/patchlog/internal/jsonv"
