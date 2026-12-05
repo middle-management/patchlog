@@ -3,7 +3,6 @@ package client_test
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/hpke"
 	"encoding/base64"
 	"encoding/json"
@@ -14,14 +13,15 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // legacyWrap wraps key, the K_e of kid, for pub under the HPKE info
 // keyrings were stored with before v0.63 ("patchlog-keys-v1" LF kid), as
 // a keyring written by v0.22.0 holds it.
-func legacyWrap(t *testing.T, pub *ecdh.PublicKey, kid string, key []byte) []byte {
+func legacyWrap(t *testing.T, pub *seal.PublicKey, kid string, key []byte) []byte {
 	t.Helper()
-	pk, err := hpke.NewDHKEMPublicKey(pub)
+	pk, err := hpke.MLKEM768X25519().NewPublicKey(pub.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestW1XRelayedLegacyKeyringEntries(t *testing.T) {
 	aJWK, aPriv, _ := seal.GenerateRecipient()
 	rJWK, rPriv, _ := seal.GenerateRecipient()
 	admin := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:a", []string{"secret"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": aJWK})))
-	ax := admin.E2E(aPriv)
+	ax := admin.E2E(aPriv).WithAdmin(xwingtest.Admin(aPriv))
 	must(ax.InitKeyring(ctx, "secret", rPriv.PublicKey()))
 	must(ax.CreateDocSealed(ctx, "secret", "p", map[string]any{"n": 1.0}))
 	kr, _, err := ax.Keyring(ctx, "secret")
@@ -94,7 +94,7 @@ func TestW1XRelayedLegacyKeyringEntries(t *testing.T) {
 		m["wrapped"] = base64.RawURLEncoding.EncodeToString(legacyWrap(t, rPriv.PublicKey(), kid, ke))
 	})
 	rd := s.Client(t, client.WithBearer(readerGrant), client.WithHTTPClient(&http.Client{Transport: legacy}))
-	if k, err := rd.E2E(rPriv).Key(ctx, kid); err == nil {
+	if k, err := rd.E2E(rPriv).WithAdmin(xwingtest.Admin(rPriv)).Key(ctx, kid); err == nil {
 		t.Fatalf("relayed entry of a keyring stored before v0.63 opened: %x", k)
 	}
 
@@ -106,7 +106,7 @@ func TestW1XRelayedLegacyKeyringEntries(t *testing.T) {
 		m["wrapped"] = base64.RawURLEncoding.EncodeToString(w)
 	})
 	bad := s.Client(t, client.WithBearer(readerGrant), client.WithHTTPClient(&http.Client{Transport: broken}))
-	if k, err := bad.E2E(rPriv).WithSenders(aPriv.PublicKey()).Key(ctx, kid); err != nil || !bytes.Equal(k, ke) {
+	if k, err := bad.E2E(rPriv).WithAdmin(xwingtest.Admin(rPriv)).WithTrusted("", xwingtest.AdminPub(aPriv)).Key(ctx, kid); err != nil || !bytes.Equal(k, ke) {
 		t.Fatalf("relayed entry that doesn't open, keyring readable: %v", err)
 	}
 }

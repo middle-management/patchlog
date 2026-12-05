@@ -15,6 +15,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §7.1 Paging: NSLog and Log read every page of a range; NSLogPage and
@@ -257,7 +258,7 @@ func TestLogPageFromSnapshot(t *testing.T) {
 	must(opc.CreateNamespace(ctx, "e", map[string]any{"keys": []any{writer.Entry("*")}, "encryption": map[string]any{"level": "e2e"}}))
 	jwk, priv, _ := seal.GenerateRecipient()
 	wc := s.Client(t, client.WithBearer(writer.Grant(t, s.Now(), "user:writer", []string{"e"}, []string{"read", "create", "append", "prune", "config"}, map[string]any{"enc": jwk})))
-	w = wc.E2E(priv)
+	w = wc.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(w.InitKeyring(ctx, "e"))
 	revs := map[string][]string{}
 	for _, name := range []string{"a", "b"} {
@@ -349,7 +350,7 @@ func testE2EFoldFromHorizon(t *testing.T, size int) {
 	must(opc.CreateNamespace(ctx, "e", map[string]any{"keys": []any{writer.Entry("*")}, "encryption": map[string]any{"level": "e2e"}}))
 	jwk, priv, _ := seal.GenerateRecipient()
 	wc := s.Client(t, client.WithBearer(writer.Grant(t, s.Now(), "user:writer", []string{"e"}, []string{"read", "create", "append", "delete", "restore", "prune", "config"}, map[string]any{"enc": jwk})))
-	w := wc.E2E(priv)
+	w := wc.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(w.InitKeyring(ctx, "e"))
 	r := must(w.CreateDocSealed(ctx, "e", "p", map[string]any{"n": 0}))
 	revs := []string{r.ID}
@@ -363,7 +364,7 @@ func testE2EFoldFromHorizon(t *testing.T, size int) {
 		t.Fatalf("horizon %s, want %s", pr.Horizon, h)
 	}
 	// A fresh view (no cached keys or documents) reads it.
-	x := wc.E2E(priv)
+	x := wc.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	read := func(id string) (any, []string) {
 		t.Helper()
 		mu.Lock()

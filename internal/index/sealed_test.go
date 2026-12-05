@@ -18,6 +18,7 @@ import (
 	"github.com/middle-management/patchlog/internal/derived"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 func keyStore(t *testing.T) *keystore.Local {
@@ -336,7 +337,7 @@ func TestE2ENamespace(t *testing.T) {
 	adminJWK, adminPriv, _ := seal.GenerateRecipient()
 	idxJWK, idxPriv, _ := seal.GenerateRecipient()
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", []string{"e", "schemas"}, all, map[string]any{"enc": adminJWK})))
-	ad := ac.E2E(adminPriv)
+	ad := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	sch := must(ac.CreateDoc(ctx, "schemas", "item", map[string]any{"$schema": d2020, "type": "object",
 		"properties": map[string]any{"title": map[string]any{"type": "string", "x-index": "text"}}}))
 	must(ad.InitKeyring(ctx, "e", idxPriv.PublicKey()))
@@ -368,7 +369,7 @@ func TestE2ENamespace(t *testing.T) {
 	// With the keyring recipient key: indexed, and results sealed, per
 	// entry since e is public (§E.2.6, v0.73).
 	ic := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "svc:indexer", []string{"e"}, []string{"read"}, map[string]any{"enc": idxJWK})),
-		client.WithKeyringSenders(adminPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(adminPriv)))
 	x := startSvcWith(t, ic, svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: []string{"e"}, untyped: true, now: s.Now}, func(o *indexOpts) { o.Recipient = idxPriv })
 	x.caughtUp("e")
 	f := x.fetch("/e?q="+marker, "")

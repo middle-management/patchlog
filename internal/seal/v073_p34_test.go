@@ -3,7 +3,6 @@ package seal
 import (
 	"bufio"
 	"bytes"
-	"crypto/ecdh"
 	"errors"
 	"io"
 	"strings"
@@ -23,7 +22,7 @@ func TestV073SealedBundleInSeal(t *testing.T) {
 	plain := []byte(`{"authors":false,"bundle":1}` + "\n" + `{"a":1}` + "\n" + `{"b":[true,null]}` + "\n")
 	for _, pad := range []bool{false, true} {
 		var buf bytes.Buffer
-		w, err := NewBundleWriter(&buf, []*ecdh.PublicKey{alice.PublicKey(), bob.PublicKey()})
+		w, err := NewBundleWriter(&buf, []*PublicKey{alice.PublicKey(), bob.PublicKey()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +45,7 @@ func TestV073SealedBundleInSeal(t *testing.T) {
 		if !ok || err != nil || len(env.Recipients) != 2 || env.Recipients[Thumbprint(alice.PublicKey())] == nil {
 			t.Fatalf("pad %v: envelope %+v %v %v", pad, env, ok, err)
 		}
-		for _, id := range []*ecdh.PrivateKey{alice, bob} {
+		for _, id := range []*PrivateKey{alice, bob} {
 			r, err := OpenBundle(bytes.NewReader(b), id)
 			if err != nil {
 				t.Fatal(err)
@@ -85,7 +84,7 @@ func TestV073SealedBundleInSeal(t *testing.T) {
 		"not I-JSON":    `{"a":1,"a":2}` + "\n",
 		"unterminated":  `{"a":1}`,
 	} {
-		w, _ := NewBundleWriter(io.Discard, []*ecdh.PublicKey{alice.PublicKey()})
+		w, _ := NewBundleWriter(io.Discard, []*PublicKey{alice.PublicKey()})
 		_, err := w.Write([]byte(in))
 		if err == nil {
 			err = w.Close()
@@ -113,7 +112,7 @@ func TestV073SealedBundleLineBound(t *testing.T) {
 	plain := []byte(`{"authors":false,"bundle":1}` + "\n" + `{"data":"` + strings.Repeat("x", 4000) + `"}` + "\n" + `{"a":1}` + "\n")
 	write := func(max int, pad bool) ([]byte, error) {
 		var buf bytes.Buffer
-		w, err := NewBundleWriter(&buf, []*ecdh.PublicKey{id.PublicKey()})
+		w, err := NewBundleWriter(&buf, []*PublicKey{id.PublicKey()})
 		if err != nil {
 			t.Fatal(err)
 		}

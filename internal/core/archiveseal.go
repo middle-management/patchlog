@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/ecdh"
 	"crypto/hkdf"
 	"crypto/sha256"
 	"database/sql"
@@ -14,11 +13,11 @@ import (
 
 // Encrypted archives (§8.6 in encrypted namespaces, §G.5.1.1). Each
 // resource's archive is a sealed bundle whose only recipient is the
-// resource's archive key, an X25519 key pair the server holds for that
-// resource only:
+// resource's archive key, an X-Wing key pair the server holds for that
+// resource only (§12.10):
 //
-//	d   = HKDF-SHA256(secret = the resource's DEK, salt = none, info = "patchlog-archive-key-v1"), 32 bytes
-//	key = the X25519 private key d; kid = its thumbprint (§E.2.3)
+//	d   = HKDF-SHA256(secret = the resource's DEK, salt = none, info = "patchlog-archive-key-v2"), 32 bytes
+//	key = the X-Wing private key of seed d; kid = its thumbprint (§E.2.3)
 //
 // So the key is held as the data key is, wrapped by the key store, and a
 // purge, which destroys the data key (deleteDEKs), destroys it too (§E.1):
@@ -30,17 +29,20 @@ import (
 // leave the archive, the only copy of the pruned bytes, unreadable.
 // Archives written before v0.73 are in a chunked AES-256-GCM format of
 // their own ("PLAR", crypt.go), which Engine.ReadArchive still reads.
+// Sealed bundles written before v0.93 wrap K_b with DHKEM(X25519) under
+// the archive key of info "patchlog-archive-key-v1": a reader opens no
+// recipient of another suite (§G.5.1.1), so they no longer open.
 
 // archiveKeyInfo is the HKDF info of a resource's archive key.
-const archiveKeyInfo = "patchlog-archive-key-v1"
+const archiveKeyInfo = "patchlog-archive-key-v2"
 
 // archiveIdentity derives a resource's archive key from its data key.
-func archiveIdentity(dek []byte) *ecdh.PrivateKey {
-	d, err := hkdf.Key(sha256.New, dek, nil, archiveKeyInfo, 32)
+func archiveIdentity(dek []byte) *seal.PrivateKey {
+	d, err := hkdf.Key(sha256.New, dek, nil, archiveKeyInfo, seal.PrivateKeySize)
 	if err != nil {
 		panic(err)
 	}
-	k, err := ecdh.X25519().NewPrivateKey(d)
+	k, err := seal.NewPrivateKey(d)
 	if err != nil {
 		panic(err)
 	}
@@ -57,7 +59,7 @@ func (t *tx) archiveBundleSealer(n *nsRow, res int64) func(io.Writer) (io.WriteC
 	pub := archiveIdentity(t.dek(res, true)).PublicKey()
 	pad := t.config(n.configSeq).Pad
 	return func(w io.Writer) (io.WriteCloser, error) {
-		sw, err := seal.NewBundleWriter(w, []*ecdh.PublicKey{pub})
+		sw, err := seal.NewBundleWriter(w, []*seal.PublicKey{pub})
 		if err != nil {
 			return nil, err
 		}
@@ -80,7 +82,7 @@ var ErrNotEncrypted = errors.New("the resource's namespace isn't encrypted; its 
 // it). It needs the key store. An unpurged resource whose data key is
 // gone, or a purged one, is ErrArchiveKeyDestroyed (§8.3, §E.1);
 // one outside encrypted namespaces is ErrNotEncrypted.
-func (e *Engine) ArchiveIdentity(ctx context.Context, ns, name string) (*ecdh.PrivateKey, error) {
+func (e *Engine) ArchiveIdentity(ctx context.Context, ns, name string) (*seal.PrivateKey, error) {
 	dek, err := e.archiveDEK(ctx, ns, name)
 	if err != nil {
 		return nil, err

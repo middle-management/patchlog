@@ -1,7 +1,6 @@
 package merge_test
 
 import (
-	"crypto/ecdh"
 	"errors"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // e3env is an e2e base "m" with its own keyring and a key holder x. With
@@ -21,7 +21,7 @@ type e3env struct {
 	t    *testing.T
 	c    *client.Client
 	x    *client.E2E
-	priv *ecdh.PrivateKey
+	priv *seal.PrivateKey
 }
 
 func newE3(t *testing.T, doc map[string]any) *e3env {
@@ -31,7 +31,7 @@ func newE3(t *testing.T, doc map[string]any) *e3env {
 	c := s.Client(t, client.WithAuthor("alice"))
 	_, priv, err := seal.GenerateRecipient()
 	noErr(t, err)
-	e := &e3env{t: t, c: c, x: c.E2E(priv), priv: priv}
+	e := &e3env{t: t, c: c, x: c.E2E(priv).WithAdmin(xwingtest.Admin(priv)), priv: priv}
 	if doc == nil {
 		doc = map[string]any{"encryption": map[string]any{"level": "e2e"}, "merge": devAuthors}
 	}

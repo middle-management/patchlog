@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"io"
 	"testing"
@@ -23,7 +22,7 @@ func TestV073ArchiveIdentityDerivation(t *testing.T) {
 		dek[i] = byte(i)
 	}
 	id := archiveIdentity(dek)
-	if got := seal.Thumbprint(id.PublicKey()); got != "im_d7GrwWBLzFVLpj7w4J6XIO_NA9mekuA717dd-XZA" {
+	if got := seal.Thumbprint(id.PublicKey()); got != "UPI-Z1I4wJf0ksy1fuJPu3k2gDsCmxIkdVmBr9M_Mr8" {
 		t.Fatalf("thumbprint of the archive key of 00…1f: %s", got)
 	}
 	if !id.Equal(archiveIdentity(dek)) {
@@ -94,7 +93,7 @@ func TestV073ReadArchiveForms(t *testing.T) {
 	lw.Close()
 	_, eve, _ := seal.GenerateRecipient()
 	var other bytes.Buffer
-	ow, _ := seal.NewBundleWriter(&other, []*ecdh.PublicKey{eve.PublicKey()})
+	ow, _ := seal.NewBundleWriter(&other, []*seal.PublicKey{eve.PublicKey()})
 	ow.Write(bundleBytes)
 	ow.Close()
 

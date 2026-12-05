@@ -31,7 +31,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,10 +55,9 @@ type Client struct {
 	bearer string
 	author string
 	keys   *Keys // sealed namespaces (sealed.go)
-	// senders are the keyring senders E2E views open entries from
-	// (WithKeyringSenders, e2e.go), and trusted those among them it
-	// trusts to distribute keys it seals under (WithTrustedKeyringSenders).
-	senders, trusted []*ecdh.PublicKey
+	// keyringSigners are the signing keys E2E views trust to distribute
+	// keys, per namespace (WithTrustedKeyringSigners, e2e.go).
+	keyringSigners trustTable
 	// sourceAuth are grants sent as Source-Authorization on every write
 	// (WithSourceAuthorization).
 	sourceAuth []string
@@ -176,7 +174,7 @@ func (c *Client) With(opts ...Option) *Client {
 	n := &Client{base: c.base, hc: c.hc, bearer: c.bearer, author: c.author, keys: c.keys, sourceAuth: c.sourceAuth, signer: c.signer, levels: c.levels,
 		unfilteredOnly: c.unfilteredOnly, views: c.views,
 		// Copied, so options appending to them don't write into c's.
-		senders: append([]*ecdh.PublicKey(nil), c.senders...), trusted: append([]*ecdh.PublicKey(nil), c.trusted...)}
+		keyringSigners: c.keyringSigners.with("", nil)}
 	c.rootMu.Lock()
 	n.root = c.root
 	c.rootMu.Unlock()

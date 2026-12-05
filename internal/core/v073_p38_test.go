@@ -9,7 +9,8 @@ package core
 
 import (
 	"bytes"
-	"crypto/ecdh"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ func TestVectorArchiveKey(t *testing.T) {
 		// The key opens an archive sealed to it, as Engine.ReadArchive
 		// does, and no other key does.
 		var buf bytes.Buffer
-		w, err := seal.NewBundleWriter(&buf, []*ecdh.PublicKey{k.PublicKey()})
+		w, err := seal.NewBundleWriter(&buf, []*seal.PublicKey{k.PublicKey()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,13 +67,13 @@ func TestVectorArchiveKey(t *testing.T) {
 			{Key: "fn", Value: "core archiveIdentity"},
 			{Key: "dek", Value: golden.Hex(dek)},
 			{Key: "info", Value: archiveKeyInfo},
-			{Key: "private", Value: golden.Hex(k.Bytes())},
-			{Key: "jwk", Value: string(jsonv.Canonical(seal.RecipientJWK(k.PublicKey())))},
+			{Key: "seed", Value: golden.Hex(k.Bytes())},
+			{Key: "pub sha-256", Value: fmt.Sprintf("%x", sha256.Sum256(k.PublicKey().Bytes()))},
 			{Key: "kid", Value: seal.Thumbprint(k.PublicKey())}})
 	}
 	golden.Check(t, "archivekey", golden.Obj{
 		{Key: "section", Value: "§8.6, §G.5.1.1, §E.1"},
-		{Key: "about", Value: "a resource's archive key in an encrypted namespace: the X25519 private key d = HKDF-SHA256(secret = the resource's data key, salt = none, info = \"patchlog-archive-key-v1\"), 32 bytes; its archives are sealed bundles whose one recipient's kid is its thumbprint. The derivation is the reference's choice (§8.6 leaves the key to the deployment), shown for implementations that read the reference's archives"},
+		{Key: "about", Value: "a resource's archive key in an encrypted namespace: the X-Wing key (§12.10) of seed d = HKDF-SHA256(secret = the resource's data key, salt = none, info = \"patchlog-archive-key-v2\"), 32 bytes; its archives are sealed bundles whose one recipient's kid is its thumbprint, suite " + seal.Suite + ". The derivation is the reference's choice (§8.6 leaves the key to the deployment), shown for implementations that read the reference's archives"},
 		{Key: "vectors", Value: vs},
 	})
 }

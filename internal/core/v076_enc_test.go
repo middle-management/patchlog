@@ -1,10 +1,10 @@
 package core
 
 import (
-	"crypto/ecdh"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §E.3.2, §C.7 (v0.76): a keyring's $nonce is of the fresh form. v0.78
@@ -15,7 +15,7 @@ import (
 func TestV076EncStoredKeyringNonceRelayed(t *testing.T) {
 	_, admin, _ := seal.GenerateRecipient()
 	_, reader, _ := seal.GenerateRecipient()
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, seal.NewKey(), []*ecdh.PublicKey{reader.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, seal.NewKey(), []*seal.PublicKey{reader.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/ecdh"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +10,8 @@ import (
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/patch"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // End-to-end namespaces (Addendum E, level E3).
@@ -28,7 +29,7 @@ type e2eFixture struct {
 	admin, writer keyPair
 	adminG        string // * grant
 	writerG       string // read, create, append, restore, delete, prune
-	readerPriv    *ecdh.PrivateKey
+	readerPriv    *seal.PrivateKey
 	readerJWK     map[string]any
 	readerG       string // read, with enc
 	k1            []byte
@@ -194,13 +195,13 @@ func TestE2EGateAndReads(t *testing.T) {
 
 	// The keyring: plaintext, checked as a keyring of this namespace
 	// (§E.3.2), its entries wrapped by the admin.
-	kr, err := seal.BuildKeyringV2(adminPriv, "e", 1, f.k1, []*ecdh.PublicKey{adminPub, readerPub})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(adminPriv), "e", 1, f.k1, []*seal.PublicKey{adminPub, readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _ := seal.BuildKeyringV2(adminPriv, "x", 1, f.k1, []*ecdh.PublicKey{adminPub})
+	other, _ := seal.BuildKeyringV2(xwingtest.Admin(adminPriv), "x", 1, f.k1, []*seal.PublicKey{adminPub})
 	expectCode(t, e.write("PATCH", "e", "keyring", "", addRoot(other.Value()), f.adminG), 422, "invalid")
-	ahead, _ := seal.BuildKeyringV2(adminPriv, "e", 2, f.k1, []*ecdh.PublicKey{adminPub})
+	ahead, _ := seal.BuildKeyringV2(xwingtest.Admin(adminPriv), "e", 2, f.k1, []*seal.PublicKey{adminPub})
 	expectCode(t, e.write("PATCH", "e", "keyring", "", addRoot(ahead.Value()), f.adminG), 422, "invalid")
 	expectCode(t, e.write("PATCH", "e", "keyring", "", addRoot(map[string]any{"v": 1.0}), f.adminG), 422, "invalid")
 	expectCode(t, e.writeRaw("e", "keyring", "", sealed(t, f.k1, "e#1", "e", "keyring", "", addRoot(kr.Value())), f.adminG), 422, "invalid")
@@ -215,10 +216,10 @@ func TestE2EGateAndReads(t *testing.T) {
 		t.Fatalf("keys %v %v", keys, r)
 	}
 	w, err := seal.ParseWrappedKey(r.Obj()["keys"].([]any)[0])
-	if err != nil || w.Kid != "e#1" || w.From != seal.Thumbprint(adminPub) {
+	if err != nil || w.Kid != "e#1" || w.From != xwingtest.AdminPub(adminPriv).Thumbprint() {
 		t.Fatalf("wrapped %v %v", w, err)
 	}
-	if k, err := seal.UnwrapKeyAuth(f.readerPriv, adminPub, w); err != nil || string(k) != string(f.k1) {
+	if k, err := seal.UnwrapRelayed(f.readerPriv, w, []sig.PublicKey{xwingtest.AdminPub(adminPriv)}); err != nil || string(k) != string(f.k1) {
 		t.Fatalf("unwrap %v", err)
 	}
 	_, r = e.keysOf("e", nil, e.grant(f.writer, "user:noenc", []string{"e"}, []string{"read"}))
@@ -339,7 +340,7 @@ func TestE2EGateAndReads(t *testing.T) {
 	}
 }
 
-func newRecipient(t *testing.T) *ecdh.PublicKey {
+func newRecipient(t *testing.T) *seal.PublicKey {
 	t.Helper()
 	_, priv, err := seal.GenerateRecipient()
 	if err != nil {
@@ -418,10 +419,10 @@ func TestE2EEpochsBranchesLevels(t *testing.T) {
 	t.Parallel()
 	f := newE2E(t)
 	e := f.tenv
-	adminPriv := func() *ecdh.PrivateKey { _, p, _ := seal.GenerateRecipient(); return p }()
+	adminPriv := func() *seal.PrivateKey { _, p, _ := seal.GenerateRecipient(); return p }()
 	readerPub, _ := seal.ParseRecipientJWK(f.readerJWK)
 	k1 := seal.NewKey()
-	kr, _ := seal.BuildKeyringV2(adminPriv, "e", 1, k1, []*ecdh.PublicKey{adminPriv.PublicKey(), readerPub})
+	kr, _ := seal.BuildKeyringV2(xwingtest.Admin(adminPriv), "e", 1, k1, []*seal.PublicKey{adminPriv.PublicKey(), readerPub})
 	krHead := e.create("e", "keyring", kr.Value(), f.adminG)
 	d0 := etagOf(e.writeRaw("e", "d", "", sealed(t, k1, "e#1", "e", "d", "", addRoot(map[string]any{"n": 0.0})), f.writerG))
 
@@ -429,7 +430,7 @@ func TestE2EEpochsBranchesLevels(t *testing.T) {
 	// with the epoch bump in one batch; the removed reader gets nothing of
 	// the new epoch.
 	k2 := seal.NewKey()
-	if err := kr.Add(adminPriv, adminPriv.PublicKey(), "e#2", k2); err != nil {
+	if err := kr.Add(xwingtest.Admin(adminPriv), adminPriv.PublicKey(), "e#2", k2); err != nil {
 		t.Fatal(err)
 	}
 	replace := ops(op("replace", "", kr.Value()))

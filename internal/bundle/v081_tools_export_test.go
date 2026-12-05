@@ -2,7 +2,6 @@ package bundle_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/middle-management/patchlog/internal/bundle"
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // claimE2E is a transport that serves the namespace documents of ns as
@@ -66,7 +66,7 @@ func TestV081ExportRefusesPlaintextE2ELine(t *testing.T) {
 	src.ns("e", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 	reader := identity(t)
 	k1 := seal.NewKey()
-	kr, err := seal.BuildKeyringV2(reader, "e", 1, k1, []*ecdh.PublicKey{reader.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k1, []*seal.PublicKey{reader.PublicKey()})
 	noErr(t, err)
 	src.create("e", "keyring", kr.Value())
 	e2eWrite(t, src, k1, "e#1", "e", "d", "", client.GenesisPatches(map[string]any{"v": marker}))

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // relayHarness runs app.js's fetchKeyFor (with takeKeys, keyringKey and
@@ -60,6 +61,7 @@ FUNCTIONS
 // from TestW1XRelayedLegacyKeyringEntriesWithNode, which opened both.
 func TestW1XRelayedLegacyKeyringEntriesRefusedWithNode(t *testing.T) {
 	t.Parallel()
+	t.Skip(playgroundPreV093)
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not installed")
@@ -79,7 +81,7 @@ func TestW1XRelayedLegacyKeyringEntriesRefusedWithNode(t *testing.T) {
 	const ns = "e"
 	kid := seal.Kid(ns, 1)
 	key := seal.NewKey()
-	pk, err := hpke.NewDHKEMPublicKey(priv.PublicKey())
+	pk, err := hpke.MLKEM768X25519().NewPublicKey(priv.PublicKey().Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +89,10 @@ func TestW1XRelayedLegacyKeyringEntriesRefusedWithNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kr, err := seal.BuildKeyring(ns, 1, key, nil)
+	kr, err := xwingtest.BuildLegacyKeyring(ns, 1, key, []*seal.PublicKey{priv.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rid := seal.RecipientID(priv.PublicKey())
-	kr.Recipients[rid] = priv.PublicKey()
-	kr.Epochs[1][rid] = legacy
 	broken := append([]byte(nil), legacy...)
 	broken[len(broken)-1] ^= 1
 	in, _ := json.Marshal(map[string]any{

@@ -4,6 +4,7 @@ go 1.26.1
 
 require (
 	github.com/alexflint/go-arg v1.6.1
+	github.com/cloudflare/circl v1.6.5
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/klauspost/compress v1.20.2
 	github.com/middle-management/mmmigrate v0.7.0

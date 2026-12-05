@@ -8,6 +8,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // KEYS-11 (§E.2.1 Message bound: at E3 only clients seal under K_r, and the
@@ -26,8 +27,8 @@ func TestV081SealBoundRotationDue(t *testing.T) {
 	c := s.Client(t, client.WithAuthor("alice"))
 	_, priv, _ := seal.GenerateRecipient()
 	must(c.CreateNamespace(ctx, "e", map[string]any{"encryption": map[string]any{"level": "e2e"}}))
-	must(c.E2E(priv).InitKeyring(ctx, "e"))
-	x := c.E2E(priv).WithoutValidation().WithSealBound(4, 1)
+	must(c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).InitKeyring(ctx, "e"))
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithoutValidation().WithSealBound(4, 1)
 
 	status := func(x *client.E2E, name string) *client.SealStatus {
 		t.Helper()
@@ -63,7 +64,7 @@ func TestV081SealBoundRotationDue(t *testing.T) {
 	// A fresh view knows only what the log shows: the three writes that
 	// were stored, not the refused one; once it has counted them, it
 	// refuses past the bound too.
-	y := c.E2E(priv).WithoutValidation().WithSealBound(4, 1)
+	y := c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithoutValidation().WithSealBound(4, 1)
 	if st := status(y, "d"); st.Sealed != 3 || !st.RotationDue || st.Partial {
 		t.Fatalf("a fresh view: %+v", st)
 	}
@@ -73,7 +74,7 @@ func TestV081SealBoundRotationDue(t *testing.T) {
 	}
 
 	// Rotating starts a new K_r: the count is the new epoch's.
-	if e := must(c.E2E(priv).RotateEpoch(ctx, "e")); e != 2 {
+	if e := must(c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).RotateEpoch(ctx, "e")); e != 2 {
 		t.Fatalf("rotated to %d", e)
 	}
 	if st := status(y, "d"); st.Kid != "e#2" || st.Sealed != 0 || st.RotationDue {

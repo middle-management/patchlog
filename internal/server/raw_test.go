@@ -1,13 +1,13 @@
 package server
 
 import (
-	"crypto/ecdh"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §7.8: at a raw document's root, the members validation leaves out
@@ -223,7 +223,7 @@ func TestRawNotOffered(t *testing.T) {
 	// e2e: content and keyring alike.
 	f := newE2E(t)
 	readerPub, _ := seal.ParseRecipientJWK(f.readerJWK)
-	kr, err := seal.BuildKeyringV2(f.readerPriv, "e", 1, seal.NewKey(), []*ecdh.PublicKey{readerPub})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(f.readerPriv), "e", 1, seal.NewKey(), []*seal.PublicKey{readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}

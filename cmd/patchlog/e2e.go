@@ -3,23 +3,26 @@ package main
 // patchlog e2e: keyring administration of e2e namespaces (§E.3.2), and
 // what the encrypted namespaces' keys look like from the command line.
 //
-//	patchlog e2e init NS [READER.jwk…] --identity ADMIN.jwk
-//	patchlog e2e add-reader NS READER.jwk… [--history] --identity ADMIN.jwk
-//	patchlog e2e rotate NS [READER.jwk…] [--yes] --identity ADMIN.jwk
+//	patchlog e2e init NS [READER.jwk…] --admin-key SIGNER.jwk [--identity KEY.jwk]
+//	patchlog e2e add-reader NS READER.jwk… [--history] --admin-key SIGNER.jwk [--identity KEY.jwk]
+//	patchlog e2e rotate NS [READER.jwk…] [--yes] --admin-key SIGNER.jwk [--identity KEY.jwk]
 //	patchlog e2e readers NS [KEY.jwk…] [--identity KEY.jwk]
 //	patchlog e2e keys NS [--epoch E]… [--resource NAME]… [--identity KEY.jwk] [--show-keys]
 //	patchlog e2e seal-status --api URL --ns NS --name NAME [--bearer T] [--json]
 //
 // init, add-reader and rotate write the namespace's plaintext keyring
 // resource through client.E2E (InitKeyring, AddReader, RotateEpoch): each
-// entry an epoch key wrapped in HPKE auth mode under the admin's key,
-// --identity, to a reader's public key. Readers then read and write the
+// entry an epoch key wrapped with X-Wing to a reader's public key and
+// signed with the admin's signing key, --admin-key (§E.3.2, §12.10); the
+// admin's own --identity gets the key too. Readers then read and write the
 // namespace's documents with get, put, patch, log and blob, given
-// --identity (their private key) and --keyring-sender (the admin's public
-// key), encrypted.go. Keys are made with patchlog bundle keygen -o KEY.jwk,
-// which prints the public JWK to hand out. readers lists the keyring's
-// entries by thumbprint; keys shows what POST /ns/{ns}/keys gives the
-// grant, for debugging, printing key material only with --show-keys.
+// --identity (their X-Wing private key) and --trusted-signer (the admin's
+// public signing key), encrypted.go. Identities are made with patchlog
+// bundle keygen -o KEY.jwk, signing keys with patchlog bundle keygen --alg
+// Ed25519 (or ML-DSA-65) -o SIGNER.jwk; each prints the public JWK to hand
+// out. readers lists the keyring's entries by thumbprint; keys shows what
+// POST /ns/{ns}/keys gives the grant, for debugging, printing key material
+// only with --show-keys.
 //
 // seal-status:
 // Reports how near the resource's K_r of the current epoch is to the
@@ -35,7 +38,7 @@ package main
 
 import (
 	"context"
-	"crypto/ecdh"
+	"crypto"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -47,6 +50,7 @@ import (
 
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // migrateKeyringRemoved is what patchlog e2e migrate-keyring answers.
@@ -112,23 +116,17 @@ func sealStatusLine(st *client.SealStatus) string {
 	return s
 }
 
-// options returns the client options of kf (client.WithKeyringSenders,
-// client.WithTrustedKeyringSenders, client.WithExpectedLevel).
+// options returns the client options of kf
+// (client.WithTrustedKeyringSigners, client.WithExpectedLevel).
 func (kf *keyringArgs) options() ([]client.Option, error) {
-	senders, err := readPublicKeys(kf.KeyringSender)
-	if err != nil {
-		return nil, fmt.Errorf("--keyring-sender: %w", err)
-	}
-	trusted, err := readPublicKeys(kf.TrustedSender)
-	if err != nil {
-		return nil, fmt.Errorf("--trusted-sender: %w", err)
-	}
 	var out []client.Option
-	if len(senders) > 0 {
-		out = append(out, client.WithKeyringSenders(senders...))
-	}
-	if len(trusted) > 0 {
-		out = append(out, client.WithTrustedKeyringSenders(trusted...))
+	for _, v := range kf.TrustedSigner {
+		ns, file := trustedSignerArg(v)
+		pub, err := readSignerPublic(file)
+		if err != nil {
+			return nil, fmt.Errorf("--trusted-signer: %w", err)
+		}
+		out = append(out, client.WithTrustedKeyringSigners(ns, pub))
 	}
 	levels, err := expectLevels(kf.ExpectLevel)
 	if err != nil {
@@ -152,10 +150,19 @@ func expectLevels(vals []string) ([]client.Option, error) {
 	return out, nil
 }
 
-// readPublicKeys reads X25519 public keys from files: a JWK {kty, crv, x},
-// or the bare base64url x.
-func readPublicKeys(files []string) ([]*ecdh.PublicKey, error) {
-	var out []*ecdh.PublicKey
+// trustedSignerArg splits a --trusted-signer value "[NS=]FILE": the
+// namespace it is trusted for, "" for every namespace of the deployment.
+func trustedSignerArg(v string) (ns, file string) {
+	if n, f, ok := strings.Cut(v, "="); ok && client.ValidNSName(n) {
+		return n, f
+	}
+	return "", v
+}
+
+// readPublicKeys reads X-Wing public keys from files: a JWK {kty, alg,
+// pub}, as patchlog bundle keygen prints it, or the bare base64url pub.
+func readPublicKeys(files []string) ([]*seal.PublicKey, error) {
+	var out []*seal.PublicKey
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -164,7 +171,7 @@ func readPublicKeys(files []string) ([]*ecdh.PublicKey, error) {
 		s := strings.TrimSpace(string(b))
 		var v any = []byte(s)
 		if !strings.HasPrefix(s, "{") {
-			v = map[string]any{"kty": "OKP", "crv": "X25519", "x": s}
+			v = map[string]any{"kty": "AKP", "alg": seal.XWingJWKAlg, "pub": s}
 		}
 		pub, err := seal.ParseRecipientJWK(v)
 		if err != nil {
@@ -175,34 +182,79 @@ func readPublicKeys(files []string) ([]*ecdh.PublicKey, error) {
 	return out, nil
 }
 
-// keyringAdminArgs is --identity, of init, add-reader and rotate.
-type keyringAdminArgs struct {
-	Identity string `arg:"--identity,env:PATCHLOG_IDENTITY" placeholder:"ADMIN.JWK" help:"file with the keyring admin's X25519 private key (a private JWK, as patchlog bundle keygen -o ADMIN.JWK writes it, or base64url d), required: it wraps the keyring's entries in HPKE auth mode, as their from, and always gets the key itself; readers name its public key with --keyring-sender"`
+// readSignerPublic reads a public signing key from file: an Ed25519 or
+// ML-DSA-65 JWK, as patchlog bundle keygen --alg prints it (§12.10).
+func readSignerPublic(file string) (sig.PublicKey, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return sig.PublicKey{}, err
+	}
+	pub, err := sig.ParsePublicJWK(b)
+	if err != nil {
+		return sig.PublicKey{}, fmt.Errorf("%s: %w", file, err)
+	}
+	return pub, nil
 }
 
-// admin returns the e2e view of c whose own key, --identity, wraps the
-// keyring's entries.
-func (k *keyringAdminArgs) admin(c *client.Client) (*client.E2E, error) {
-	if k.Identity == "" {
-		return nil, errors.New("--identity ADMIN.jwk (or $PATCHLOG_IDENTITY) is required: the keyring admin's X25519 private key, which wraps the entries (make one with patchlog bundle keygen -o ADMIN.jwk)")
-	}
-	priv, err := readIdentity(k.Identity)
+// readSigningKey reads a private signing key from file: an Ed25519 or
+// ML-DSA-65 private JWK, as patchlog bundle keygen --alg writes it.
+func readSigningKey(file string) (crypto.Signer, error) {
+	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-	return c.E2E(priv), nil
+	k, err := sig.ParsePrivateJWK(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return k, nil
 }
 
-// keyLabels names thumbprints for display: the public keys in files by
-// their base names, and you's (--identity) as "you".
-func keyLabels(you *ecdh.PrivateKey, files ...string) (map[string]string, error) {
+// keyringAdminArgs is --admin-key and --identity, of init, add-reader and
+// rotate.
+type keyringAdminArgs struct {
+	AdminKey string `arg:"--admin-key,env:PATCHLOG_ADMIN_KEY" placeholder:"SIGNER.JWK" help:"file with the keyring admin's private signing key (an Ed25519 or ML-DSA-65 private JWK, as patchlog bundle keygen --alg Ed25519 -o SIGNER.JWK writes it), required: it signs the keyring's entries, which name it as their from; readers trust its public key with --trusted-signer (§E.3.2)"`
+	Identity string `arg:"--identity,env:PATCHLOG_IDENTITY" placeholder:"KEY.JWK" help:"file with your X-Wing private key (a private JWK, as patchlog bundle keygen -o KEY.JWK writes it), which gets the key itself, so you can read and write the namespace"`
+}
+
+// admin returns the e2e view of c that signs the keyring's entries with
+// --admin-key, its own recipient --identity.
+func (k *keyringAdminArgs) admin(c *client.Client) (*client.E2E, error) {
+	if k.AdminKey == "" {
+		return nil, errors.New("--admin-key SIGNER.jwk (or $PATCHLOG_ADMIN_KEY) is required: the keyring admin's signing key, which signs the entries (make one with patchlog bundle keygen --alg Ed25519 -o SIGNER.jwk)")
+	}
+	signer, err := readSigningKey(k.AdminKey)
+	if err != nil {
+		return nil, fmt.Errorf("--admin-key: %w", err)
+	}
+	var priv *seal.PrivateKey
+	if k.Identity != "" {
+		if priv, err = readIdentity(k.Identity); err != nil {
+			return nil, err
+		}
+	}
+	return c.E2E(priv).WithAdmin(signer), nil
+}
+
+// keyLabels names thumbprints for display: the X-Wing public keys in
+// readers and the signing keys in signers (each "[NS=]FILE") by their base
+// names, and you's (--identity) as "you".
+func keyLabels(you *seal.PrivateKey, readers, signers []string) (map[string]string, error) {
 	m := map[string]string{}
-	for _, f := range files {
+	for _, f := range readers {
 		pubs, err := readPublicKeys([]string{f})
 		if err != nil {
 			return nil, err
 		}
 		m[seal.Thumbprint(pubs[0])] = filepath.Base(f)
+	}
+	for _, v := range signers {
+		_, f := trustedSignerArg(v)
+		pub, err := readSignerPublic(f)
+		if err != nil {
+			return nil, err
+		}
+		m[pub.Thumbprint()] = filepath.Base(f)
 	}
 	if you != nil {
 		m[seal.Thumbprint(you.PublicKey())] = "you"
@@ -219,8 +271,11 @@ func labelled(labels map[string]string, tp string) string {
 }
 
 // others counts the distinct keys among readers other than self.
-func others(self *ecdh.PublicKey, readers []*ecdh.PublicKey) int {
-	seen := map[string]bool{seal.Thumbprint(self): true}
+func others(self *seal.PublicKey, readers []*seal.PublicKey) int {
+	seen := map[string]bool{}
+	if self != nil {
+		seen[seal.Thumbprint(self)] = true
+	}
 	n := 0
 	for _, r := range readers {
 		if tp := seal.Thumbprint(r); !seen[tp] {
@@ -232,7 +287,7 @@ func others(self *ecdh.PublicKey, readers []*ecdh.PublicKey) int {
 }
 
 // readerKeys reads the readers' public keys of files.
-func readerKeys(files []string) ([]*ecdh.PublicKey, error) {
+func readerKeys(files []string) ([]*seal.PublicKey, error) {
 	pubs, err := readPublicKeys(files)
 	if err != nil {
 		return nil, fmt.Errorf("reader key: %w", err)
@@ -245,7 +300,7 @@ type e2eInitCmd struct {
 	toolArgs
 	keyringAdminArgs
 	NS      string   `arg:"positional,required"`
-	Readers []string `arg:"positional" placeholder:"READER.JWK" help:"files with readers' X25519 public keys (a JWK {kty, crv, x}, as patchlog bundle keygen prints it, or base64url x), to wrap the key for besides yours"`
+	Readers []string `arg:"positional" placeholder:"READER.JWK" help:"files with readers' X-Wing public keys (a JWK {kty, alg, pub}, as patchlog bundle keygen prints it, or base64url pub), to wrap the key for besides your --identity's"`
 }
 
 func (a *e2eInitCmd) run(string) { runClient(a) }
@@ -276,7 +331,7 @@ type e2eAddReaderCmd struct {
 	keyringAdminArgs
 	History bool     `arg:"--history" help:"also wrap every older epoch's key you hold, so the readers read what was written before (default: the current epoch's only)"`
 	NS      string   `arg:"positional,required"`
-	Readers []string `arg:"positional,required" placeholder:"READER.JWK" help:"files with readers' X25519 public keys (a JWK {kty, crv, x}, as patchlog bundle keygen prints it, or base64url x); each is a keyring write of its own"`
+	Readers []string `arg:"positional,required" placeholder:"READER.JWK" help:"files with readers' X-Wing public keys (a JWK {kty, alg, pub}, as patchlog bundle keygen prints it, or base64url pub); each is a keyring write of its own"`
 }
 
 func (a *e2eAddReaderCmd) run(string) { runClient(a) }
@@ -313,7 +368,7 @@ type e2eRotateCmd struct {
 	keyringAdminArgs
 	Yes     bool     `arg:"--yes" help:"rotate even though readers of the current epoch aren't given: they can't read what is written from then on (without it, they are listed and nothing is written)"`
 	NS      string   `arg:"positional,required"`
-	Readers []string `arg:"positional" placeholder:"READER.JWK" help:"files with the X25519 public keys of the readers to keep (a JWK, or base64url x); you, and the --keyring-sender keys that hold the current key, are kept too"`
+	Readers []string `arg:"positional" placeholder:"READER.JWK" help:"files with the X-Wing public keys of the readers to keep (a JWK, or base64url pub); your --identity is kept too"`
 }
 
 func (a *e2eRotateCmd) run(string) { runClient(a) }
@@ -328,11 +383,25 @@ func (a *e2eRotateCmd) exec(ctx context.Context, out, errw io.Writer) error {
 		return err
 	}
 	kr, _, err := x.Keyring(ctx, a.NS)
+	if errors.Is(err, seal.ErrFormat) {
+		// A keyring written before v0.93: the rotation replaces it with
+		// one holding only the new epoch's entries (client.E2E.RotateEpoch),
+		// which drops every reader not given and every older epoch, so it
+		// needs --yes, as dropping readers does.
+		fmt.Fprintf(errw, "the keyring of %s isn't of v0.93's form (%v): rotating replaces it, its key wrapped for you and the readers given only, and no older epoch's key kept\n", a.NS, err)
+		if !a.Yes {
+			return fmt.Errorf("not rotating %s: give --yes to replace its keyring", a.NS)
+		}
+		kr, err = &seal.KeyringV2{}, nil
+	}
 	if err != nil {
 		return err
 	}
 	readers := append(given, x.KeyringReaders(kr)...)
-	keep := map[string]bool{seal.Thumbprint(x.PublicKey()): true}
+	keep := map[string]bool{}
+	if pub := x.PublicKey(); pub != nil {
+		keep[seal.Thumbprint(pub)] = true
+	}
 	for _, r := range readers {
 		keep[seal.Thumbprint(r)] = true
 	}
@@ -375,21 +444,20 @@ type e2eReadersCmd struct {
 	toolArgs
 	encArgs
 	NS   string   `arg:"positional,required"`
-	Keys []string `arg:"positional" placeholder:"KEY.JWK" help:"files with public keys to name in the listing by their file names, as --keyring-sender's and --trusted-sender's are (--identity's is named you)"`
+	Keys []string `arg:"positional" placeholder:"KEY.JWK" help:"files with readers' X-Wing public keys to name in the listing by their file names, as --trusted-signer's are (--identity's is named you)"`
 }
 
 func (a *e2eReadersCmd) run(string) { runClient(a) }
 
 func (a *e2eReadersCmd) exec(ctx context.Context, out, errw io.Writer) error {
-	var you *ecdh.PrivateKey
+	var you *seal.PrivateKey
 	if a.Identity != "" {
 		var err error
 		if you, err = readIdentity(a.Identity); err != nil {
 			return err
 		}
 	}
-	files := append(append(append([]string{}, a.KeyringSender...), a.TrustedSender...), a.Keys...)
-	labels, err := keyLabels(you, files...)
+	labels, err := keyLabels(you, a.Keys, a.TrustedSigner)
 	if err != nil {
 		return err
 	}
@@ -403,7 +471,7 @@ func (a *e2eReadersCmd) exec(ctx context.Context, out, errw io.Writer) error {
 	if a.JSON {
 		keys := []any{}
 		for _, e := range kr.Entries {
-			m := map[string]any{"kid": e.Kid, "to": e.To, "from": e.From}
+			m := map[string]any{"kid": e.Kid, "to": e.To, "from": e.From, "alg": e.Alg}
 			if l := labels[e.To]; l != "" {
 				m["toName"] = l
 			}
@@ -416,7 +484,7 @@ func (a *e2eReadersCmd) exec(ctx context.Context, out, errw io.Writer) error {
 	}
 	fmt.Fprintf(errw, "keyring of %s at %s: %d entries, current epoch %d\n", a.NS, head, len(kr.Entries), kr.Current(a.NS))
 	for _, e := range kr.Entries {
-		fmt.Fprintf(out, "%s  to %s  from %s\n", e.Kid, labelled(labels, e.To), labelled(labels, e.From))
+		fmt.Fprintf(out, "%s  to %s  from %s (%s)\n", e.Kid, labelled(labels, e.To), labelled(labels, e.From), e.Alg)
 	}
 	return nil
 }
@@ -434,22 +502,26 @@ type e2eKeysCmd struct {
 func (a *e2eKeysCmd) run(string) { runClient(a) }
 
 func (a *e2eKeysCmd) exec(ctx context.Context, out, errw io.Writer) error {
-	var you *ecdh.PrivateKey
+	var you *seal.PrivateKey
 	if a.Identity != "" {
 		var err error
 		if you, err = readIdentity(a.Identity); err != nil {
 			return err
 		}
 	}
-	senderFiles := append(append([]string{}, a.KeyringSender...), a.TrustedSender...)
-	senders, err := readPublicKeys(senderFiles)
-	if err != nil {
-		return err
+	var trusted []sig.PublicKey
+	for _, v := range a.TrustedSigner {
+		ns, f := trustedSignerArg(v)
+		if ns != "" && ns != a.NS {
+			continue
+		}
+		pub, err := readSignerPublic(f)
+		if err != nil {
+			return fmt.Errorf("--trusted-signer: %w", err)
+		}
+		trusted = append(trusted, pub)
 	}
-	if you != nil {
-		senders = append(senders, you.PublicKey())
-	}
-	labels, err := keyLabels(you, senderFiles...)
+	labels, err := keyLabels(you, nil, a.TrustedSigner)
 	if err != nil {
 		return err
 	}
@@ -475,7 +547,7 @@ func (a *e2eKeysCmd) exec(ctx context.Context, out, errw io.Writer) error {
 			form = "wrapped"
 			if you == nil {
 				status = "give --identity to unwrap it"
-			} else if key, uerr = seal.UnwrapRelayed(you, k.Wrapped, senders); uerr != nil {
+			} else if key, uerr = seal.UnwrapRelayed(you, k.Wrapped, trusted); uerr != nil {
 				status = "doesn't open with --identity: " + uerr.Error()
 			} else {
 				status = "opens with --identity"

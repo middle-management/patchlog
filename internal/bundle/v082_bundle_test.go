@@ -2,7 +2,6 @@ package bundle_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,6 +18,7 @@ import (
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/sig"
 )
 
@@ -150,7 +150,7 @@ func TestV082GrantLineDisagreesWithRoot(t *testing.T) {
 		}
 		// Sealed (§G.5.1.1): the decrypted bundle is checked as §G.4.1.
 		var sealed bytes.Buffer
-		sw := must(bundle.NewSealedWriter(&sealed, []*ecdh.PublicKey{id.PublicKey()}))
+		sw := must(bundle.NewSealedWriter(&sealed, []*seal.PublicKey{id.PublicKey()}))
 		must(sw.Write(c.b))
 		noErr(t, sw.Close())
 		r, _, err := bundle.Unseal(bytes.NewReader(sealed.Bytes()), id)
@@ -325,7 +325,8 @@ func TestV082ExportLeavesDisagreeingGrantOff(t *testing.T) {
 func v82E2EBranch(t *testing.T) (src *deployment, x *client.E2E, first, parent string) {
 	t.Helper()
 	src = newEncDeployment(t, stagingOrigin)
-	x = src.c.E2E(identity(t))
+	idk := identity(t)
+	x = src.c.E2E(idk).WithAdmin(xwingtest.Admin(idk))
 	src.ns("m", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 	must(x.InitKeyring(ctx, "m"))
 	first = must(x.CreateDocSealed(ctx, "m", "derby", map[string]any{"title": "Derby", "score": "0-0"})).ID
@@ -488,7 +489,8 @@ func TestV082ImportRefusesReadThroughE2ELines(t *testing.T) {
 func TestV082ImportE2EBranchPinnedTombstone(t *testing.T) {
 	t.Parallel()
 	src := newEncDeployment(t, stagingOrigin)
-	x := src.c.E2E(identity(t))
+	idk := identity(t)
+	x := src.c.E2E(idk).WithAdmin(xwingtest.Admin(idk))
 	src.ns("m", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 	must(x.InitKeyring(ctx, "m"))
 	derby := must(x.CreateDocSealed(ctx, "m", "derby", map[string]any{"title": "Derby"})).ID

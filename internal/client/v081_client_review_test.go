@@ -17,6 +17,7 @@ import (
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // E2E-5 (§E.3.1, §7.1): a prune at the resource's current horizon, a
@@ -99,16 +100,16 @@ func TestV081FreshViewCountsTheLog(t *testing.T) {
 	c := s.Client(t, client.WithAuthor("alice"))
 	_, priv, _ := seal.GenerateRecipient()
 	must(c.CreateNamespace(ctx, "e", map[string]any{"encryption": map[string]any{"level": "e2e"}}))
-	must(c.E2E(priv).InitKeyring(ctx, "e"))
-	x := c.E2E(priv).WithoutValidation().WithSealBound(2, 1)
+	must(c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).InitKeyring(ctx, "e"))
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithoutValidation().WithSealBound(2, 1)
 	head := must(x.CreateSealed(ctx, "e", "d", client.GenesisPatches(map[string]any{"n": 0}))).ID
 	head = must(x.AppendSealed(ctx, "e", "d", head, ops(op("replace", "/n", 1)))).ID
-	y := c.E2E(priv).WithoutValidation().WithSealBound(2, 1)
+	y := c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithoutValidation().WithSealBound(2, 1)
 	if _, err := y.SealPatches(ctx, "e", "d", head, ops(op("replace", "/n", 2))); !errors.Is(err, client.ErrSealBound) {
 		t.Fatalf("a fresh view sealed a third value under a K_r whose log shows the bound of 2 reached: %v", err)
 	}
 	// Below the bound, a fresh view seals.
-	z := c.E2E(priv).WithoutValidation().WithSealBound(3, 1)
+	z := c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithoutValidation().WithSealBound(3, 1)
 	must(z.SealPatches(ctx, "e", "d", head, ops(op("replace", "/n", 2))))
 }
 
@@ -225,12 +226,12 @@ func TestV081FreshViewSealsAfterPurge(t *testing.T) {
 	c := s.Client(t, client.WithAuthor("alice"))
 	_, priv, _ := seal.GenerateRecipient()
 	must(c.CreateNamespace(ctx, "e", map[string]any{"encryption": map[string]any{"level": "e2e"}}))
-	must(c.E2E(priv).InitKeyring(ctx, "e"))
-	x := c.E2E(priv).WithoutValidation()
+	must(c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).InitKeyring(ctx, "e"))
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithoutValidation()
 	w := must(x.CreateSealed(ctx, "e", "d", client.GenesisPatches(map[string]any{"n": 0})))
 	must(c.Purge(ctx, "e", "d", w.ID, false))
 	if h := must(c.Head(ctx, "e", "d")); h.State != client.Purged {
 		t.Fatalf("head after purge: %+v", h)
 	}
-	must(c.E2E(priv).SealPatches(ctx, "e", "d", "", client.GenesisPatches(map[string]any{"n": 1})))
+	must(c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).SealPatches(ctx, "e", "d", "", client.GenesisPatches(map[string]any{"n": 1})))
 }

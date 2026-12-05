@@ -13,6 +13,7 @@ import (
 
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v86NoHeads is a transport that answers 403 to every GET of a /heads
@@ -67,7 +68,7 @@ func TestV086UnplaceableForeignParentFailsClosed(t *testing.T) {
 	if d := must(v.x.DocE2E(ctx, "eb", "d", own)); len(d.Flagged) != 0 || d.Value.(map[string]any)["n"] != 9.0 {
 		t.Fatalf("with every /heads readable: %+v", d)
 	}
-	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	d := must(x.DocE2E(ctx, "eb", "d", own))
 	if len(d.Flagged) != 2 || d.Value.(map[string]any)["n"] != 9.0 {
 		t.Fatalf("read through with no /heads to place the fork: %+v, want both of e's entries flagged and folded as []", d)
@@ -108,7 +109,7 @@ func TestV086ForkPlacedFromBranchOwnHeads(t *testing.T) {
 	ctx := context.Background()
 	v, fork, forgedID, forged := v85Branch(t)
 	rt, denied := v86NoHeads(v85Splice(fork, forgedID, forged, nil), v86HeadsOfE)
-	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	if d := must(x.DocE2E(ctx, "eb", "d", fork)); len(d.Flagged) != 0 || d.Value.(map[string]any)["n"] != 2.0 {
 		t.Fatalf("read-through fold, the fork placed by eb's own /heads: %+v", d)
 	}
@@ -132,7 +133,7 @@ func TestV086PartlyPlacedChain(t *testing.T) {
 	v := newP29Env(t, nil)
 	grant := v.k.Grant(t, v.s.Now(), "user:a", []string{"e", "eb", "ec"}, p29Verbs, map[string]any{"enc": seal.RecipientJWK(v.priv.PublicKey())})
 	c := v.s.Client(t, client.WithBearer(grant))
-	x := c.E2E(v.priv)
+	x := c.E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	w1 := must(x.CreateDocSealed(ctx, "e", "d", map[string]any{"n": 1.0}))
 	must(c.CreateBranch(ctx, "e", client.BranchRequest{Name: "eb"}))
 	ebFirst, _, _, err := c.NSLogPage(ctx, "eb", must(c.NSHead(ctx, "eb")).ID, "")
@@ -150,7 +151,7 @@ func TestV086PartlyPlacedChain(t *testing.T) {
 	// eb's /heads at ec's at stays open.
 	deny := regexp.MustCompile(`^/ns/e/|^/ns/eb/rev/` + ebFirst[0].ID + `/heads$`)
 	rt, denied := v86NoHeads(nil, deny)
-	x2 := v.s.Client(t, client.WithBearer(grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x2 := v.s.Client(t, client.WithBearer(grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	d := must(x2.DocE2E(ctx, "ec", "d", w2.ID))
 	if len(d.Flagged) != 1 || d.Flagged[0].ID != w1.ID || !strings.Contains(d.Flagged[0].Message, "foreign parent") {
 		t.Fatalf("e's entry behind the fork that can't be placed: %+v", d)
@@ -180,13 +181,13 @@ func TestV086SnapshotUnplaceableForeignParent(t *testing.T) {
 		t.Fatalf("the base's snapshot read through: %+v", d)
 	}
 	rt, _ := v86NoHeads(nil, v86HeadsOfBoth)
-	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	if _, err := x.DocE2E(ctx, "eb", "d", w2.ID); !errors.Is(err, seal.ErrMismatch) || !strings.Contains(err.Error(), "foreign parent") {
 		t.Fatalf("the base's snapshot with no /heads to place the fork: %v, want a mismatch", err)
 	}
 	// Placed from the branch's own /heads, it opens.
 	rt, _ = v86NoHeads(nil, v86HeadsOfE)
-	x = v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x = v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	if d := must(x.DocE2E(ctx, "eb", "d", w2.ID)); d.Value.(map[string]any)["n"] != 2.0 {
 		t.Fatalf("the base's snapshot, the fork placed by eb's own /heads: %+v", d)
 	}
@@ -212,11 +213,11 @@ func TestV086FilteredHeadsDoNotPlaceAFork(t *testing.T) {
 			return next.RoundTrip(req)
 		})
 	}
-	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: redirect(v86HeadsOfE)})).E2E(v.priv)
+	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: redirect(v86HeadsOfE)})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	if d := must(x.DocE2E(ctx, "eb", "d", fork)); len(d.Flagged) != 0 || d.Value.(map[string]any)["n"] != 2.0 {
 		t.Fatalf("the base's /heads filtered, the fork placed by eb's own: %+v", d)
 	}
-	x = v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: redirect(v86HeadsOfBoth)})).E2E(v.priv)
+	x = v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: redirect(v86HeadsOfBoth)})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	_, flags := must2(x.OpenLog(ctx, "eb", "d", must(v.c.Log(ctx, "eb", "d", fork, ""))))
 	if !strings.Contains(flags[0], "foreign parent") || !strings.Contains(flags[1], "foreign parent") {
 		t.Fatalf("both /heads filtered: flags %q", flags)
@@ -237,7 +238,7 @@ func TestV086BaseWithoutAtFailsClosed(t *testing.T) {
 			delete(b, "at")
 		}
 	})
-	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	if d, err := x.DocE2E(ctx, "eb", "d", forgedID); err == nil {
 		t.Fatalf("a base without at: %+v, want no valid revision", d)
 	}
@@ -273,7 +274,7 @@ func TestV086UnplacedForkIsNotKept(t *testing.T) {
 		}
 		return open.RoundTrip(req)
 	})
-	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	log := must(v.c.Log(ctx, "eb", "d", fork, ""))
 	if _, flags := must2(x.OpenLog(ctx, "eb", "d", log)); flags[0] == "" || flags[1] == "" {
 		t.Fatalf("the /heads refused: flags %q", flags)

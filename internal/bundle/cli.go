@@ -2,7 +2,6 @@ package bundle
 
 import (
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,7 +49,7 @@ func splitList(s string) []string {
 
 // connect makes a client; identity unwraps the keys of sealed namespaces
 // (§E.2.3) that the grant's enc names.
-func connect(api, bearer, author string, identity *ecdh.PrivateKey, more ...client.Option) (*client.Client, error) {
+func connect(api, bearer, author string, identity *seal.PrivateKey, more ...client.Option) (*client.Client, error) {
 	opts := append([]client.Option{client.WithKeys(client.NewKeys(identity))}, more...)
 	if bearer != "" {
 		opts = append(opts, client.WithBearer(bearer))
@@ -140,7 +139,7 @@ type ExportCmd struct {
 	UntypedRefs    bool     `arg:"--untyped-refs" help:"treat /r/… strings in untyped documents as references"`
 	ForeignParents bool     `arg:"--foreign-parents" help:"branch namespaces: start chains after their foreign parent (in requires) and list read-through resources as external, instead of including the base's history (always so for an e2e branch, §G.5.1)"`
 	JSON           bool     `arg:"--json" help:"print the export plan as JSON on stderr"`
-	Recipient      []string `arg:"--recipient,separate" help:"seal the bundle to this X25519 public key: a JWK file, or inline JSON (repeatable, §G.5.1.1)"`
+	Recipient      []string `arg:"--recipient,separate" help:"seal the bundle to this X-Wing public key (§12.10), as patchlog bundle keygen prints it: a JWK file, or inline JSON (repeatable, §G.5.1.1)"`
 	Plaintext      bool     `arg:"--plaintext" help:"write private or sealed content unsealed (§G.5.1: it should be sealed to its recipient)"`
 	Pad            bool     `arg:"--pad" help:"with --recipient: pad each sealed line to its size bucket (§E.2.2, §G.5.1.1)"`
 	Identity       string   `arg:"--identity" help:"private key (JWK) that unwraps the keys of sealed source namespaces, when the grant's enc names it (§E.2.3)"`
@@ -676,7 +675,7 @@ func sortedKeys(m map[string]string) []string {
 	return out
 }
 
-func loadIdentity(path string) (*ecdh.PrivateKey, error) {
+func loadIdentity(path string) (*seal.PrivateKey, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -690,40 +689,58 @@ func loadIdentity(path string) (*ecdh.PrivateKey, error) {
 // BundleCmd groups the bundle utilities: "patchlog bundle verify|keygen".
 type BundleCmd struct {
 	Verify *VerifyCmd `arg:"subcommand:verify" help:"check a bundle: every line, every id, and the signatures"`
-	Keygen *KeygenCmd `arg:"subcommand:keygen" help:"write a new X25519 identity and print its public key, for --recipient and a grant's enc"`
+	Keygen *KeygenCmd `arg:"subcommand:keygen" help:"write a new X-Wing identity and print its public key, for --recipient and a grant's enc; or, with --alg, a signing key"`
 }
 
 // KeygenCmd is "patchlog bundle keygen".
 type KeygenCmd struct {
 	Out string `arg:"-o" help:"file for the private key (JWK); must not exist"`
+	Alg string `arg:"--alg" default:"MLKEM768-X25519" help:"MLKEM768-X25519 for an X-Wing identity (a grant's enc, a keyring reader, a sealed bundle's recipient), or Ed25519 or ML-DSA-65 for a signing key (a keyring admin's, which readers trust with --trusted-signer, or an author signer's, §12.10)"`
 }
 
 // Description is the command's help text.
 func (*KeygenCmd) Description() string {
-	return "Write a new X25519 identity (private JWK, mode 0600) to the file given with -o, which must not exist, and print its public JWK: use it as --recipient on export and as a grant's enc."
+	return "Write a new X-Wing identity (private JWK, mode 0600) to the file given with -o, which must not exist, and print its public JWK: use it as --recipient on export and as a grant's enc. With --alg Ed25519 or ML-DSA-65, write a signing key instead and print its public JWK: a keyring admin signs entries with it (patchlog e2e --admin-key), and readers trust it with --trusted-signer."
 }
 
-// Run writes a new X25519 identity (private JWK, mode 0600) and prints its
-// public JWK.
+// Run writes a new X-Wing identity, or a signing key of c.Alg (private
+// JWK, mode 0600), and prints its public JWK.
 func (c *KeygenCmd) Run(ctx context.Context, stdout, stderr io.Writer) error {
 	if c.Out == "" {
 		return fmt.Errorf("bundle keygen: -o is required")
 	}
-	_, priv, err := seal.GenerateRecipient()
-	if err != nil {
-		return err
+	var private, public map[string]any
+	switch c.Alg {
+	case "", seal.XWingJWKAlg:
+		_, priv, err := seal.GenerateRecipient()
+		if err != nil {
+			return err
+		}
+		private, public = IdentityJWK(priv), seal.RecipientJWK(priv.PublicKey())
+	case sig.AlgEd25519, sig.AlgMLDSA65:
+		priv, err := sig.GenerateKey(c.Alg)
+		if err != nil {
+			return err
+		}
+		pub, _ := sig.PublicOf(priv)
+		if private, err = sig.PrivateJWK(priv); err != nil {
+			return err
+		}
+		public = pub.JWK()
+	default:
+		return fmt.Errorf("bundle keygen: --alg is %s, %s or %s", seal.XWingJWKAlg, sig.AlgEd25519, sig.AlgMLDSA65)
 	}
 	f, err := os.OpenFile(c.Out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(append(jsonv.Canonical(IdentityJWK(priv)), '\n')); err != nil {
+	if _, err := f.Write(append(jsonv.Canonical(private), '\n')); err != nil {
 		f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, string(jsonv.Canonical(seal.RecipientJWK(priv.PublicKey()))))
+	fmt.Fprintln(stdout, string(jsonv.Canonical(public)))
 	return nil
 }

@@ -27,7 +27,7 @@ type OperatorKey struct {
 
 // OperatorKeys reads the JWK Set at the jwks_uri that GET / gives, by
 // default /.well-known/patchlog-keys (§C.4). Entries that aren't OKP
-// Ed25519 keys with a kid are left out. A body that isn't a JWK Set, an
+// Ed25519 keys with a kid and alg "Ed25519" are left out (§C.4, §12.10). A body that isn't a JWK Set, an
 // object whose "keys" is an array (`{}`, a proxy's JSON error page), is
 // an error, never an empty set: callers that check grants against the
 // operator keys would take every grant for a namespace's. Keys a verifier
@@ -109,7 +109,7 @@ func (c *Client) OperatorKeys(ctx context.Context) ([]OperatorKey, error) {
 	var out []OperatorKey
 	for _, x := range arr {
 		k, _ := x.(map[string]any)
-		if str(k, "kty") != "OKP" || str(k, "crv") != "Ed25519" || str(k, "kid") == "" {
+		if str(k, "kty") != "OKP" || str(k, "crv") != "Ed25519" || str(k, "alg") != "Ed25519" || str(k, "kid") == "" {
 			continue
 		}
 		pub, err := base64.RawURLEncoding.DecodeString(str(k, "x"))

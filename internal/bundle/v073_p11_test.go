@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdh"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -27,6 +26,7 @@ import (
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/sig"
 )
 
@@ -138,7 +138,7 @@ func TestV073SealedBundleLastInPL(t *testing.T) {
 	plain := writtenBundle(t)
 	id := identity(t)
 	var buf bytes.Buffer
-	sw := must(bundle.NewSealedWriter(&buf, []*ecdh.PublicKey{id.PublicKey()}))
+	sw := must(bundle.NewSealedWriter(&buf, []*seal.PublicKey{id.PublicKey()}))
 	must(sw.Write(plain))
 	noErr(t, sw.Close())
 	b := buf.Bytes()
@@ -215,7 +215,7 @@ func TestV073SealedBundlePadding(t *testing.T) {
 	digest := must(bundle.Verify(bytes.NewReader(plain))).Digest
 	id := identity(t)
 	var buf bytes.Buffer
-	sw := must(bundle.NewSealedWriter(&buf, []*ecdh.PublicKey{id.PublicKey()}))
+	sw := must(bundle.NewSealedWriter(&buf, []*seal.PublicKey{id.PublicKey()}))
 	sw.Pad = true
 	must(sw.Write(plain))
 	noErr(t, sw.Close())
@@ -281,7 +281,7 @@ func TestV073SealedBundlePadding(t *testing.T) {
 		"not canonical": bytes.Replace(plain, []byte(`":`), []byte(`": `), 1),
 		"no final 0x0A": plain[:len(plain)-1],
 	} {
-		sw := must(bundle.NewSealedWriter(io.Discard, []*ecdh.PublicKey{id.PublicKey()}))
+		sw := must(bundle.NewSealedWriter(io.Discard, []*seal.PublicKey{id.PublicKey()}))
 		_, err := sw.Write(in)
 		if err == nil {
 			err = sw.Close()
@@ -788,7 +788,7 @@ func TestV073E2ELinesAtStep1(t *testing.T) {
 	t.Parallel()
 	k := seal.NewKey()
 	reader := identity(t)
-	kr := must(seal.BuildKeyringV2(reader, "e", 1, k, []*ecdh.PublicKey{reader.PublicKey()}))
+	kr := must(seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k, []*seal.PublicKey{reader.PublicKey()}))
 	g := client.GenesisPatches(map[string]any{"v": 1.0})
 	for name, c := range map[string]struct {
 		sets [][]any
@@ -908,7 +908,7 @@ func newE2ESource(t *testing.T) *e2eSource {
 	s := &e2eSource{src: newEncDeployment(t, stagingOrigin), k1: seal.NewKey(), k2: seal.NewKey()}
 	s.src.ns("e", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 	reader := identity(t)
-	kr := must(seal.BuildKeyringV2(reader, "e", 1, s.k1, []*ecdh.PublicKey{reader.PublicKey()}))
+	kr := must(seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, s.k1, []*seal.PublicKey{reader.PublicKey()}))
 	s.krGenesis = s.src.create("e", "keyring", kr.Value())
 	s.d0 = e2eWrite(t, s.src, s.k1, "e#1", "e", "d", "", client.GenesisPatches(map[string]any{"v": 1.0}))
 	export := func() []byte {
@@ -918,7 +918,7 @@ func newE2ESource(t *testing.T) *e2eSource {
 		return buf.Bytes()
 	}
 	s.before = export()
-	noErr(t, kr.Add(reader, reader.PublicKey(), "e#2", s.k2))
+	noErr(t, kr.Add(xwingtest.Admin(reader), reader.PublicKey(), "e#2", s.k2))
 	h := must(s.src.c.NSHead(ctx, "e"))
 	res := must(s.src.c.Batch(ctx, "e", client.BatchRequest{Config: &client.BatchConfig{IfMatch: h.Config, Patches: ops(op("add", "/encryption/epoch", 2.0))},
 		Items: []client.BatchItem{{Resource: "keyring", IfMatch: s.krGenesis, Steps: []client.Step{client.PatchStep(ops(op("replace", "", kr.Value())))}}}}, false))
@@ -1206,12 +1206,12 @@ func TestV073E2ERaiseOverSkippedEpoch(t *testing.T) {
 	src.ns("e", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 	reader := identity(t)
 	k1, k3 := seal.NewKey(), seal.NewKey()
-	kr := must(seal.BuildKeyringV2(reader, "e", 1, k1, []*ecdh.PublicKey{reader.PublicKey()}))
+	kr := must(seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k1, []*seal.PublicKey{reader.PublicKey()}))
 	krGenesis := src.create("e", "keyring", kr.Value())
 	d0 := e2eWrite(t, src, k1, "e#1", "e", "d", "", client.GenesisPatches(map[string]any{"v": 1.0}))
 	h := must(src.c.NSHead(ctx, "e"))
 	must(src.c.PatchConfig(ctx, "e", h.Config, ops(op("add", "/encryption/epoch", 2.0))))
-	noErr(t, kr.Add(reader, reader.PublicKey(), "e#3", k3))
+	noErr(t, kr.Add(xwingtest.Admin(reader), reader.PublicKey(), "e#3", k3))
 	h = must(src.c.NSHead(ctx, "e"))
 	res := must(src.c.Batch(ctx, "e", client.BatchRequest{Config: &client.BatchConfig{IfMatch: h.Config, Patches: ops(op("replace", "/encryption/epoch", 3.0))},
 		Items: []client.BatchItem{{Resource: "keyring", IfMatch: krGenesis, Steps: []client.Step{client.PatchStep(ops(op("replace", "", kr.Value())))}}}}, false))

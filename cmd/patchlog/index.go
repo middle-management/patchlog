@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,12 +35,12 @@ import (
 // (repeatable), and are logged if it is unset.
 //
 // Encrypted namespaces (Addendum E): sealed ones are read with keys from
-// POST /ns/{ns}/keys with --bearer's grant; --enc-key is the service's X25519
-// private key (base64url scalar), which unwraps keys wrapped to the grant's
-// enc and reads e2e namespaces whose keyring names its public key (logged
-// at start). A keyring entry opens only with the public key of the admin
-// that wrapped it: --keyring-sender names them, and --trusted-sender those
-// the service trusts to distribute the keys it seals views under (§E.3.2).
+// POST /ns/{ns}/keys with --bearer's grant; --enc-key is the service's
+// X-Wing private key (base64url seed, or private JWK), which unwraps keys
+// wrapped to the grant's enc and reads e2e namespaces whose keyring names
+// its public key (logged at start). A keyring entry opens only once its
+// sig verifies under the signing key of an admin --trusted-signer names
+// for its namespace (§E.3.2).
 // Results over them are served sealed; see /_status for skipped
 // namespaces.
 //
@@ -226,12 +225,12 @@ func indexEdgeGrantCookies(kid string, originKids, keyFlags []string, ev *edge.V
 	return cookiesOf(keys, c)
 }
 
-// recipientKey parses the service's X25519 private key from --enc-key or
+// recipientKey parses the service's X-Wing private key from --enc-key or
 // --enc-key-file (nil if neither is set) and logs its public JWK, which
 // goes into the service grant's enc and e2e keyrings.
-func recipientKey(svc, value, file string) *ecdh.PrivateKey {
+func recipientKey(svc, value, file string) *seal.PrivateKey {
 	var (
-		k   *ecdh.PrivateKey
+		k   *seal.PrivateKey
 		err error
 	)
 	switch {

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/ecdh"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,6 +19,8 @@ import (
 	"github.com/middle-management/patchlog/internal/grant"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // keyEntries returns the entries of a 200 POST /ns/{ns}/keys answer.
@@ -88,7 +89,7 @@ func TestV073KeyringDocument(t *testing.T) {
 	_, admin, _ := seal.GenerateRecipient()
 	readerPub, _ := seal.ParseRecipientJWK(f.readerJWK)
 	k1 := seal.NewKey()
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, k1, []*ecdh.PublicKey{admin.PublicKey(), readerPub})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, k1, []*seal.PublicKey{admin.PublicKey(), readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,17 +101,17 @@ func TestV073KeyringDocument(t *testing.T) {
 		}
 		return m
 	}
-	legacy, _ := seal.BuildKeyring("e", 1, k1, []*ecdh.PublicKey{readerPub})
-	other, _ := seal.BuildKeyringV2(admin, "x", 1, k1, []*ecdh.PublicKey{readerPub})
-	ahead, _ := seal.BuildKeyringV2(admin, "e", 2, k1, []*ecdh.PublicKey{readerPub})
+	legacy, _ := xwingtest.BuildLegacyKeyring("e", 1, k1, []*seal.PublicKey{readerPub})
+	other, _ := seal.BuildKeyringV2(xwingtest.Admin(admin), "x", 1, k1, []*seal.PublicKey{readerPub})
+	ahead, _ := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 2, k1, []*seal.PublicKey{readerPub})
 	withSuite := entry(0)
 	withSuite["suite"] = seal.Suite
 	noFrom := entry(0)
 	delete(noFrom, "from")
 	badTo := entry(0)
-	badTo["to"] = seal.RecipientID(readerPub)
+	badTo["to"] = "1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	for name, doc := range map[string]any{
-		"format before v0.63": legacy.Value(),
+		"format before v0.93": legacy.Value(),
 		"another member":      map[string]any{"keys": good["keys"], "ns": "e"},
 		"entry with a suite":  map[string]any{"keys": []any{withSuite}},
 		"entry without from":  map[string]any{"keys": []any{noFrom}},
@@ -127,7 +128,7 @@ func TestV073KeyringDocument(t *testing.T) {
 		if r.Code != 422 || r.Str("code") != "invalid" {
 			t.Errorf("%s: %d %s", name, r.Code, r.Body)
 		}
-		if name == "format before v0.63" && !strings.Contains(r.Str("message"), "before v0.63") {
+		if name == "format before v0.93" && !strings.Contains(r.Str("message"), "signed by an admin key") {
 			t.Errorf("legacy: %s", r.Body)
 		}
 	}
@@ -153,14 +154,14 @@ func TestV073KeysRelayByThumbprint(t *testing.T) {
 	otherJWK, other, _ := seal.GenerateRecipient()
 	strangerJWK, _, _ := seal.GenerateRecipient()
 	k1 := seal.NewKey()
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, k1, []*ecdh.PublicKey{f.readerPriv.PublicKey(), other.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, k1, []*seal.PublicKey{f.readerPriv.PublicKey(), other.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.create("e", "keyring", kr.Value(), f.adminG)
 	for _, c := range []struct {
 		jwk  map[string]any
-		priv *ecdh.PrivateKey
+		priv *seal.PrivateKey
 	}{{f.readerJWK, f.readerPriv}, {otherJWK, other}} {
 		g := e.grant(f.writer, "user:r", []string{"e"}, []string{"read"}, map[string]any{"enc": c.jwk})
 		_, r := e.keysOf("e", nil, g)
@@ -173,10 +174,10 @@ func TestV073KeysRelayByThumbprint(t *testing.T) {
 			t.Fatal(err)
 		}
 		want, _ := kr.Entry("e#1", seal.Thumbprint(c.priv.PublicKey()))
-		if w.From != seal.Thumbprint(admin.PublicKey()) || string(w.Wrapped) != string(want.Wrapped) || len(entries[0]) != 3 {
+		if w.From != xwingtest.AdminPub(admin).Thumbprint() || w.Alg != "Ed25519" || string(w.Sig) != string(want.Sig) || string(w.Wrapped) != string(want.Wrapped) || len(entries[0]) != 5 {
 			t.Fatalf("relayed entry %v", entries[0])
 		}
-		if k, err := seal.UnwrapKeyAuth(c.priv, admin.PublicKey(), w); err != nil || string(k) != string(k1) {
+		if k, err := seal.UnwrapRelayed(c.priv, w, []sig.PublicKey{xwingtest.AdminPub(admin)}); err != nil || string(k) != string(k1) {
 			t.Fatalf("unwrap: %v", err)
 		}
 	}
@@ -388,7 +389,7 @@ func TestV073KeysBranchBases(t *testing.T) {
 	admin := f.readerPriv // wraps the keyrings; the reader is a recipient too
 	readerPub := f.readerPriv.PublicKey()
 	k1, k2, k3, kb := seal.NewKey(), seal.NewKey(), seal.NewKey(), seal.NewKey()
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, k1, []*ecdh.PublicKey{readerPub})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, k1, []*seal.PublicKey{readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +397,7 @@ func TestV073KeysBranchBases(t *testing.T) {
 	head := e.create("e", "keyring", kr.Value(), adm())
 	rotate := func(epoch float64, key []byte) {
 		t.Helper()
-		if err := kr.Add(admin, readerPub, seal.Kid("e", int(epoch)), key); err != nil {
+		if err := kr.Add(xwingtest.Admin(admin), readerPub, seal.Kid("e", int(epoch)), key); err != nil {
 			t.Fatal(err)
 		}
 		g := adm()
@@ -440,7 +441,7 @@ func TestV073KeysBranchBases(t *testing.T) {
 
 	// The branch writes its own keyring, of the epoch its document copied:
 	// both are relayed.
-	bk, err := seal.BuildKeyringV2(admin, "eb", 2, kb, []*ecdh.PublicKey{readerPub})
+	bk, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "eb", 2, kb, []*seal.PublicKey{readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}

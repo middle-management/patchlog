@@ -20,6 +20,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/grant"
 	"github.com/middle-management/patchlog/internal/grantcheck"
+	"github.com/middle-management/patchlog/internal/seal"
 )
 
 var b64url = base64.RawURLEncoding
@@ -117,12 +118,12 @@ func blockView(b grant.Block, now time.Time) map[string]any {
 	if len(b.Signers) > 0 {
 		var ss []any
 		for _, s := range b.Signers {
-			ss = append(ss, map[string]any{"kid": s.Kid, "alg": s.Alg, "pub": b64url.EncodeToString(s.Pub)})
+			ss = append(ss, map[string]any{"kid": s.Kid, "alg": s.Alg, "pub": s.Pub.Pub()})
 		}
 		m["signers"] = ss
 	}
 	if b.Enc != nil {
-		m["enc"] = b64url.EncodeToString(b.Enc.Bytes())
+		m["enc"] = seal.Thumbprint(b.Enc)
 	}
 	return m
 }
@@ -198,7 +199,7 @@ func writeBlock(out io.Writer, m map[string]any) {
 		case "rules":
 			fmt.Fprintf(out, "  %-8s %d rule(s)\n", k, len(v.([]any)))
 		case "enc":
-			fmt.Fprintf(out, "  %-8s X25519 %v\n", k, v)
+			fmt.Fprintf(out, "  %-8s X-Wing key, thumbprint %v\n", k, v)
 		default:
 			fmt.Fprintf(out, "  %-8s %v\n", k, v)
 		}

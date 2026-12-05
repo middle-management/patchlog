@@ -19,6 +19,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v0.85 §E.2.2 Protected header, §E.3.1 (ENC-14; E2E scenario 81): at E3 a
@@ -43,7 +44,7 @@ func TestV085ForkBoundWithNode(t *testing.T) {
 	jwk, priv, _ := seal.GenerateRecipient()
 	grant := k.Grant(t, s.Now(), "user:a", []string{"e", "eb"}, []string{"read", "create", "append", "config", "branch"}, map[string]any{"enc": jwk})
 	c := s.Client(t, client.WithBearer(grant))
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	if _, err := x.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}

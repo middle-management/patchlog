@@ -1,12 +1,13 @@
 package playground
 
 import (
-	"crypto/ecdh"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/middle-management/patchlog/internal/seal"
 )
 
 const wrappedKeysHarness = `
@@ -36,6 +37,7 @@ const vec = JSON.parse(fs.readFileSync(vecJSON, 'utf8'));
 // thumbprint included, and opens every accepted one to the vector's key.
 func TestV073W4xPlaygroundWrappedKeysVectors(t *testing.T) {
 	t.Parallel()
+	t.Skip(playgroundPreV093)
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not installed")
@@ -47,11 +49,11 @@ func TestV073W4xPlaygroundWrappedKeysVectors(t *testing.T) {
 		}
 		return b
 	}
-	recipient, err := ecdh.X25519().NewPrivateKey(seq(0x20))
+	recipient, err := seal.NewPrivateKey(seq(0x20))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sender, err := ecdh.X25519().NewPrivateKey(seq(0x40))
+	sender, err := seal.NewPrivateKey(seq(0x40))
 	if err != nil {
 		t.Fatal(err)
 	}

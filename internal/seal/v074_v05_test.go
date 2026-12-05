@@ -2,7 +2,6 @@ package seal
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"errors"
 	"io"
 	"strings"
@@ -20,7 +19,7 @@ func TestV074SealedBundleStrictFraming(t *testing.T) {
 	_, id, _ := GenerateRecipient()
 	plain := []byte(`{"authors":false,"bundle":1}` + "\n" + `{"a":1}` + "\n")
 	var buf bytes.Buffer
-	w, err := NewBundleWriter(&buf, []*ecdh.PublicKey{id.PublicKey()})
+	w, err := NewBundleWriter(&buf, []*PublicKey{id.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}

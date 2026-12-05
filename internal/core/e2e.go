@@ -29,8 +29,10 @@ package core
 //     snapshots, no document cache; the $schema index (§6.1) sees nothing.
 //   - The keyring. The reserved resource "keyring" holds the keyring
 //     document (seal.KeyringV2, §E.3.2) in plaintext: epoch keys wrapped
-//     in HPKE auth mode, each entry naming its recipient (to) and the
-//     admin key that wrapped it (from) by thumbprint. Key-holding admin
+//     with X-Wing in HPKE base mode, each entry naming its recipient (to)
+//     and the admin key that signed it (from) by thumbprint, with that
+//     key's alg and the sig, which the server checks only for form; clients
+//     verify it. Key-holding admin
 //     clients write it with ordinary plaintext writes, which the gate
 //     checks as outside E3 plus seal.CheckKeyringV2, kids naming the
 //     namespace and epochs not after encryption.epoch (checkKeyring). It is
@@ -70,7 +72,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"database/sql"
 	"fmt"
 	"strconv"
@@ -429,11 +430,7 @@ func (t *tx) checkKeyring(n *nsRow, cfg *Config, s *itemState) *Error {
 		}
 		kr, err := check(st.doc)
 		if err != nil {
-			msg := "the keyring resource of an e2e namespace must be a keyring document, { \"keys\": [{ \"kid\", \"to\", \"from\", \"wrapped\" }] } (§E.3.2): " + err.Error()
-			if _, lerr := seal.ParseKeyring(st.doc); lerr == nil {
-				msg = "the keyring is in the format before v0.63, which no v0.81 client reads or writes; a key holder writes its keys wrapped again in the §E.3.2 keyring document (the v0.26.1 client's patchlog e2e migrate-keyring did; v0.81 removed it)"
-			}
-			return invalid(msg)
+			return invalid("the keyring resource of an e2e namespace must be a keyring document, { \"keys\": [{ \"kid\", \"to\", \"from\", \"alg\", \"wrapped\", \"sig\" }] }, each entry an X-Wing wrap signed by an admin key (§E.3.2): " + err.Error())
 		}
 		for _, e := range kr.Entries {
 			kns, ep, _ := seal.ParseKid(e.Kid)
@@ -482,7 +479,7 @@ func (t *tx) e2eSnapshot(row *revRow) string {
 func (t *tx) keysE2E(n *nsRow, cfg *Config, a *actor, kr KeysRequest) ([]map[string]any, error) {
 	enc := recipientOf(a)
 	if enc == nil {
-		return nil, invalid("e2e namespaces relay only wrapped keys: the grant's root block needs enc, an X25519 public key (§E.2.3, §E.3.2)")
+		return nil, invalid("e2e namespaces relay only wrapped keys: the grant's root block needs enc, an X-Wing public key (§E.2.3, §E.3.2)")
 	}
 	// Once nothing is refused, the request draws its exchangeRate token,
 	// as /edge-grants does (§E.2.3, §C.5.2).
@@ -610,14 +607,15 @@ func (t *tx) kidName(b *nsRow) string {
 
 // keyringEntries returns the entries of keyring document d for the
 // recipient enc, of the given epochs, as /keys relays them (§E.2.3): the
-// entries whose to is enc's thumbprint, with from. Each entry's kid names
-// the keyring's owner, checked when it was written. Only a keyring of the §E.3.2 form, its
-// $nonce of §C.7's form as a write checks it (seal.CheckKeyringV2), is relayed: one
-// stored in the format before v0.63 relays nothing, failing closed until a
-// key holder wraps it again, and one with a $nonce written before v0.76
-// until a key holder's next keyring write, which carries a fresh one
-// (v0.78; legacyE2EWarnings).
-func keyringEntries(d any, enc *ecdh.PublicKey, epochs []int) []map[string]any {
+// entries whose to is enc's thumbprint, with from, alg and sig as stored.
+// Each entry's kid names the keyring's owner, checked when it was
+// written. Only a keyring of the §E.3.2 form, its $nonce of §C.7's form
+// as a write checks it (seal.CheckKeyringV2), is relayed: one stored in a
+// form before v0.93 (unsigned entries wrapped with X25519) relays
+// nothing, failing closed until a key holder writes a new keyring, and
+// one with a $nonce written before v0.76 until a key holder's next
+// keyring write, which carries a fresh one (legacyE2EWarnings).
+func keyringEntries(d any, enc *seal.PublicKey, epochs []int) []map[string]any {
 	want := make(map[int]bool, len(epochs))
 	for _, e := range epochs {
 		want[e] = true

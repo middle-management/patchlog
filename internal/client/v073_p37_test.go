@@ -7,6 +7,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // ENC-32 (§E.2.2, §E.2.6): a document read sealed carries the kid it is
@@ -28,7 +29,7 @@ func TestV073P37DocKids(t *testing.T) {
 	}
 	wJWK, wPriv, _ := seal.GenerateRecipient()
 	c := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:w", []string{"s", "e", "p"}, []string{"read", "create", "append", "delete", "restore", "config"},
-		map[string]any{"enc": wJWK})), client.WithKeys(client.NewKeys(wPriv)), client.WithKeyringSenders(wPriv.PublicKey()))
+		map[string]any{"enc": wJWK})), client.WithKeys(client.NewKeys(wPriv)), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(wPriv)))
 
 	a := must(c.Create(ctx, "s", "a", nonced(client.GenesisPatches(map[string]any{"n": 0}))))
 	must(c.Doc(ctx, "s", "a", a.ID)) // epoch 1's key, while it is current
@@ -45,7 +46,7 @@ func TestV073P37DocKids(t *testing.T) {
 		t.Errorf("a document in the clear: kid %q", d.Kid)
 	}
 
-	x := c.E2E(wPriv)
+	x := c.E2E(wPriv).WithAdmin(xwingtest.Admin(wPriv))
 	must(x.InitKeyring(ctx, "e"))
 	e1 := must(x.CreateDocSealed(ctx, "e", "a", map[string]any{"n": 0}))
 	if e := must(x.RotateEpoch(ctx, "e")); e != 2 {

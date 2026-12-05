@@ -10,6 +10,7 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // TOOLS-1 (§F.6, MRG-4, Open 112): a branch whose only entries of its own
@@ -105,7 +106,7 @@ func newE3Branch(t *testing.T) (*env, *client.E2E) {
 	c := s.Client(t, client.WithAuthor("alice"))
 	e := &env{t: t, s: s, c: c}
 	_, priv, _ := seal.GenerateRecipient()
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(c.CreateNamespace(ctx, "matches", map[string]any{"encryption": map[string]any{"level": "e2e"}, "merge": devAuthors}))
 	must(x.InitKeyring(ctx, "matches"))
 	must(x.CreateDocSealed(ctx, "matches", "derby", map[string]any{"score": "0-0"}))

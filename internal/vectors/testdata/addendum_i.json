@@ -1,5 +1,5 @@
 {
- "source": "docs/SPEC.md Addendum I, §I.7, §I.12, §I.13, §I.15–§I.27 (v0.89; §I.7, §I.12's K_view row, §I.13's document of g and its blob, §I.19's resource entries, §I.23 and §I.27 as v0.89 gives them under the derived keys of §E.2.1; §I.17 as v0.85 recomputed it, its last row as v0.86 changed it, §I.22–§I.24 the candidates C.1–C.3 of v0.82, §I.25 the long-poll phases of v0.86; every value over I.4's root block, which carries aud since v0.93, as v0.93 gives it: §I.19's entries, rows and range, §I.20, §I.21, §I.22, §I.24 and §I.27's range); the expected values are copied from it, never computed",
+ "source": "docs/SPEC.md Addendum I, §I.7, §I.12, §I.13, §I.15–§I.27 (v0.89; §I.7, §I.12's K_view row, §I.13's document of g and its blob, §I.19's resource entries, §I.23 and §I.27 as v0.89 gives them under the derived keys of §E.2.1; §I.12 and §I.17 as v0.93 recomputed them for X-Wing, its last row as v0.86 changed it, §I.22–§I.24 the candidates C.1–C.3 of v0.82, §I.25 the long-poll phases of v0.86; every value over I.4's root block, which carries aud since v0.93, as v0.93 gives it: §I.19's entries, rows and range, §I.20, §I.21, §I.22, §I.24 and §I.27's range); the expected values are copied from it, never computed",
  "I.7": {
   "K_e": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "ns": "demo",
@@ -19,9 +19,39 @@
   }
  },
  "I.12": {
-  "enc": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f",
-  "viewInfo": "patchlog-key-v1\ndemo#3\nview:17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm",
-  "viewCiphertext": "84e146c9c1e73365e83dec3586b5779b7e3b68b034ba9fc0ff1cf49119d67e2a8df3fc06872979f87646026dd7560841"
+  "recipientPubSHA256": "a1f324bc0701f1234fbba7b11901023b3644f3bb8c6eb4ee4368d7e859eb6228",
+  "recipientThumbprint": "Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0",
+  "adminX": "JUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0",
+  "adminThumbprint": "WeVHjIQTOLKu-P74oC-WL-MNn_sLM5CvrzuMjDFC3-s",
+  "encSHA256": "5dbfdca15841e360beb93e4cfc5fa9ea55cfced56ccbe0bdd7784dee6f7aaa2e",
+  "ctX": "493e82fc74464a59268817623d2053c5eb8e2cc4a988b4fee179ec6b010d531d",
+  "sharedSecret": "6a1ad02b1952c1851b95ff6ae0644ac70737bf0f5527b43bf5f5638866284a24",
+  "wraps": [
+   {
+    "key": "K_e",
+    "info": "patchlog-key-v1\ndemo#3\n",
+    "ciphertext": "b99fdcfe80e680f650392ea36e348ca94c2249155c53d38d2e9a66e267fe9bab6d2e087b663db1d4b05be324eeb5e9c4"
+   },
+   {
+    "key": "K_r",
+    "info": "patchlog-key-v1\ndemo#3\nderby",
+    "ciphertext": "fd35188b1a7ffe1932bbef8df12a2b04769aa1e89e929893875c708e71c86c1037a0258af0c3e3dcc559ac695a8604c2"
+   },
+   {
+    "key": "K_view",
+    "info": "patchlog-key-v1\ndemo#3\nview:17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm",
+    "ciphertext": "d40cc98c6e00edd0a89f81544c5387b222c5b5aa040614a4b1e4ca199b057c02a3b0ec86226b369a486841dec923f0eb"
+   }
+  ],
+  "cSHA256": "b61ca03128c052e42785175c936deddd2190484aa7fd929b82d5ca47ab59636a",
+  "c": "{\"alg\":\"Ed25519\",\"from\":\"WeVHjIQTOLKu-P74oC-WL-MNn_sLM5CvrzuMjDFC3-s\",\"kid\":\"demo#3\",\"to\":\"Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0\",\"wrapped\":\"…\"}",
+  "signedSHA256": "ea49f3db26f975d15f1b04f8b9034b9ee3a236594063adea5bde47c60121f21e",
+  "sig": "UIXcI-_yprY1xEo2ujFlwZLCWNJa1gKfg_DMMpczpje0yH2jU-dh0jj_0USxjsNlfELmuxMBD7rlctOyH51BDQ",
+  "envelopeKB": "dbe5882e2579683432c1bfc525454add0cd87274d67084caaf0e0d36c8496db7",
+  "envelopeInfo": "patchlog-bundle-v1\nauZ4P0-96RtuuItzpI7SRw",
+  "envelopeWrappedChars": 1558,
+  "envelopeSHA256": "76c8e2477c80e708ddfb7ddc263514022dc245183caa9769650c6b91d1041e73",
+  "envelope": "{\"id\":\"auZ4P0-96RtuuItzpI7SRw\",\"recipients\":[{\"kid\":\"Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0\",\"suite\":\"hpke-base-0x647a-0x0001-0x0002\",\"wrapped\":\"…\"}],\"sealedBundle\":1}"
  },
  "I.13": {
   "docHeader": "{\"alg\":\"dir\",\"enc\":\"A256GCM\",\"kid\":\"demo#3\",\"pl\":{\"id\":\"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll\",\"kind\":\"doc\",\"name\":\"derby\",\"ns\":\"demo\"}}",
@@ -118,7 +148,6 @@
   "lastRendering": "{\n  \"a\": 1e+21,\n  \"b\": 1e-7,\n  \"c\": -0.0000015,\n  \"d\": 1.23e-18,\n  \"e\": 1e+300,\n  \"f\": 5e-324\n}\n"
  },
  "I.17": {
-  "envelope": "{\"id\":\"auZ4P0-96RtuuItzpI7SRw\",\"recipients\":[{\"kid\":\"5_RYhfysTyU1BDBnv9LSpAGNHJ_A1_UesBCKoRG370E\",\"suite\":\"hpke-base-0x0020-0x0001-0x0002\",\"wrapped\":\"qOEsrFfQ5Y0IhiuiliORWAQzhGlJcMKuQw90ZdV851fEb8UlPgrdP1U8de6PBjNaodTtMiXXXGFcMBEQ3tDUBPy8Q4SkD88eVuu5cHhiB_U\"}],\"sealedBundle\":1}",
   "kb": "dbe5882e2579683432c1bfc525454add0cd87274d67084caaf0e0d36c8496db7",
   "headers": [
    "{\"alg\":\"dir\",\"enc\":\"A256GCM\",\"pl\":{\"bundle\":\"auZ4P0-96RtuuItzpI7SRw\",\"line\":0}}",
@@ -130,10 +159,10 @@
    "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIiwicGwiOnsiYnVuZGxlIjoiYXVaNFAwLTk2UnR1dUl0enBJN1NSdyIsImxpbmUiOjF9fQ..wMHCw8TFxsfIycrL.1je0dLgmc-lNKiGhdA2SnJyoVEgnCvlDlSvbNPi3o0s1-t7Hx5POWDq988IiXiFbrBeuMJqQl4huwTMjUnMy2CYHLfAELI95X8VtxLxfpJMMpES9jJl0DIbYOCd6ih8heQ10_mx9EOtrimNVaUv9I9Yavipi5HZsrDC5MsmPzGC7fDw4O8hjjG-2I2QNSCEixHnaCo2EsE1pE6dmBuN1Dt9CnMc9R4gx_WX-7g.zJJLhqznyED1wpuSl5sA3Q",
    "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIiwicGwiOnsiYnVuZGxlIjoiYXVaNFAwLTk2UnR1dUl0enBJN1NSdyIsImxhc3QiOnRydWUsImxpbmUiOjJ9fQ..wMHCw8TFxsfIycrL.1je0dLgmc-lSYTGgc1GRgcDtQ0twHORDgDDWMf6w4Vow9Y2Gy5KXUDq988IiXiFbrBeuMJqQl4huwTMjUnMy2CYHLfAELI95X8VtxLxfpJMf5FSqhN9_DI6YbGkWw1E9O0A7unxpH7g323sCaFWydZgavipk5G56oXfwa9Gg3ja4aTw4O_JjkG-4Yi0NEmo30n6QEofb4mYsVKJwV6AiCt1Ly5g9Gdw-wjD-4XWX2qLkP8k_OfoZAkxof0s3.9nAggSbYpBD7B_F6uSf_wQ"
   ],
-  "bytes": 1580,
-  "sha256": "64540cd81c52da8d150e9db78e5255f8aee5b9e4c3ef1e568fbf15204976655b",
+  "bytes": 3031,
+  "sha256": "1d346dbf6d72d38fbdd2c514bd06303af3ab1417572af4054c666e3bc19f8f91",
   "plainDigest": "1wmmkh2s4kkveocf5yh4uzoookxmrzptr",
-  "sealedDigest": "1mrkazwa4klni2fiotw3y4usv7cxolope",
+  "sealedDigest": "1du2g3p3noljy7posyukl2brqhlz2wfax",
   "padded": {
    "buckets": [
     272,
@@ -145,71 +174,72 @@
     "seB2BjFUe7yaCu_nktvOVA",
     "xrIfbpvxGdlXILIiZ8Mbtw"
    ],
-   "bytes": 1789,
-   "sha256": "33985a4988eeb73818522d110b966dd66cedaec008775344e0876d7e4d86bd30"
+   "bytes": 3240,
+   "sha256": "4cbf8b2d50c1612fa332c3a04bdf6e83999859e0a49ad9022b0a854e876b746d"
   },
   "rejected": [
    {
     "change": "line 2's `pl` members out of order",
-    "sha256": "8bedffe110d76287ba43de22a7d71c2bf2ce7ca4fbf64284820d2e8f1aeb2f41",
+    "sha256": "28245e49f916af565c379a32d5699c6547b27eee44a5df6e0959f54d3bed1925",
     "rule": "a line's protected header isn't canonical JSON"
    },
    {
     "change": "line 2's header with a space after `\"pl\":`",
-    "sha256": "1d45a5a65c6deb2352a0f22239b9924cbcef0c585cb5f26846943b903534d3dc",
+    "sha256": "79a498fea3336b0db2221a61a4a776faa5925be23bbb802288ddd27baef8ccc5",
     "rule": "a line's protected header isn't canonical JSON"
    },
    {
     "change": "line 2's `pl` with `\"ns\":\"matches\"` added",
-    "sha256": "810c72ca2a3fdf048ae4d887f6d3b48f1880f36eab45237c46b1e5096a3492d0",
+    "sha256": "7641a5227fffb1fdbaecf4a06ecc7e9707611530b9224b5c18771361d611270c",
     "rule": "`pl` included, has other members"
    },
    {
     "change": "line 2's `pl.bundle` `AAAAAAAAAAAAAAAAAAAAAA`",
-    "sha256": "28c709a56f132218637250ac5e8da68e092d984b596957da5fb743a6b4f2a437",
+    "sha256": "36be0903b93886c2018f6082006a659d57ccfdc7ea10d5285e96d01827318c3c",
     "rule": "`pl.bundle` differs from `id`"
    },
    {
     "change": "line 2 numbered 3",
-    "sha256": "315705d09ae62e77b5acb14c34f1a6b4412e1a1573331874f532d8db67f5db70",
+    "sha256": "138c26f437bfe7024b5b457bb8c759310d6fc6236d8296b0eafa9c51e868eae7",
     "rule": "line numbers are not 0, 1, 2… in order"
    },
    {
     "change": "line 2 without `last`",
-    "sha256": "6bfaaaaff95646852e1fa4be7055cb19584800d3547b75096fab3981b7b32bc8",
+    "sha256": "271e9325bfcf2776c16d7def922c4fc8ff4454bfd42a40914348554b1fcd67e4",
     "rule": "no line says `last`, or a line follows it"
    },
    {
     "change": "line 0 with `last`",
-    "sha256": "3d2a7f635416701defee2ed48a9e9e4646b798cbd9d6fea7b9b92d237ee7bba8",
+    "sha256": "110964dfee2a8572348cdbb5d9f791aba3ccfa00c3afacb039932614f9d47820",
     "rule": "no line says `last`, or a line follows it"
    },
    {
     "change": "`0d 0a` after the envelope line",
-    "sha256": "1f345cb4553e1b91b228fb1d45a02033a1ca2c60ae688b5d46072274c08c833b",
+    "sha256": "d333e11db917d335aa7b8c283036e867711255605915fb80c11f3b282c04423b",
     "rule": "each line is followed by one `0x0A`"
    },
    {
     "change": "`0d 0a` after the last line",
-    "sha256": "8cfe78bf7d9b381dbc7dbdad4f1aa4e0d8fcd4b9660eee1da74610c06eb50641",
+    "sha256": "a831b88e0c405901e8c8c338942a78cf7e1216d7c8ac467383e0cc406ffdb752",
     "rule": "each line is followed by one `0x0A`"
    },
    {
     "change": "the last `0a` removed",
-    "sha256": "b34b1b3728b128d1299aef08321db03326ce163179353675e8a43a89b1fa05a7",
+    "sha256": "87bbd5c5412b1cb97d709e7388e978f9eb32d8f5061dcc578ad745b98c66d9b6",
     "rule": "each line is followed by one `0x0A`"
    },
    {
     "change": "a blank line added at the end",
-    "sha256": "7602a14e188a68c2e17e7e48efaf6bfdf852d199d4f15e095284c1fc8e07e30a",
+    "sha256": "a3dc5a537b2e971b9b5fa368f82a0285bfc92f022d8857eead8151c1686014f2",
     "rule": "a blank one included"
    },
    {
     "change": "line 2's last character `Q` made `A`",
-    "sha256": "f69e76d711dec63dd3d892b5dc9b6073587ce8b4f624aafb4627ac137fb54613",
+    "sha256": "7a8ef928cf0b4be2b43b2a6ff96f74979f679b161a1105202ffd719ea0f68135",
     "rule": "any line fails to decrypt"
    }
-  ]
+  ],
+  "envelopeSHA256": "76c8e2477c80e708ddfb7ddc263514022dc245183caa9769650c6b91d1041e73"
  },
  "I.18": [
   {

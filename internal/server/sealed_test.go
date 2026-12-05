@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/ecdh"
 	"encoding/base64"
 	"errors"
 	"strings"
@@ -541,7 +540,7 @@ func TestSealedKeys(t *testing.T) {
 	if got, err := seal.UnwrapKey(priv, w); err != nil || string(got) != string(ke1) {
 		t.Fatalf("unwrap: %v", err)
 	}
-	var other *ecdh.PrivateKey
+	var other *seal.PrivateKey
 	_, other, _ = seal.GenerateRecipient()
 	if _, err := seal.UnwrapKey(other, w); err == nil {
 		t.Fatal("another recipient unwrapped the key")

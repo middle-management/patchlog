@@ -66,7 +66,6 @@ package index
 
 import (
 	"context"
-	"crypto/ecdh"
 	"database/sql"
 	"embed"
 	"errors"
@@ -91,6 +90,7 @@ import (
 	"github.com/middle-management/patchlog/internal/kept"
 	"github.com/middle-management/patchlog/internal/repurge"
 	"github.com/middle-management/patchlog/internal/rules"
+	"github.com/middle-management/patchlog/internal/seal"
 	"github.com/middle-management/patchlog/internal/sqlitedsn"
 )
 
@@ -108,10 +108,10 @@ type Options struct {
 	// bases too; where it can't, readers judged by those keys are answered
 	// 502 and the log names the namespace (errGrantLacks).
 	Client *client.Client
-	// Recipient is the service's X25519 private key: it unwraps keys
+	// Recipient is the service's X-Wing private key: it unwraps keys
 	// POST /keys wraps to the grant's enc, and makes e2e namespaces
 	// readable when their keyring names its public key (§E.3.2).
-	Recipient *ecdh.PrivateKey
+	Recipient *seal.PrivateKey
 	// DB is the SQLite database path.
 	DB string
 	// Namespaces are the namespaces to follow (roots).

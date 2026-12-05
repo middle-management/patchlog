@@ -9,6 +9,7 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // newE3Merged returns an e2e base "matches" and a branch r7 (with its own
@@ -23,7 +24,7 @@ func newE3Merged(t *testing.T) (*env, *client.E2E, string) {
 	c := s.Client(t, client.WithAuthor("alice"))
 	e := &env{t: t, s: s, c: c}
 	_, priv, _ := seal.GenerateRecipient()
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(c.CreateNamespace(ctx, "matches", map[string]any{"encryption": map[string]any{"level": "e2e"}, "merge": devAuthors}))
 	must(x.InitKeyring(ctx, "matches"))
 	must(x.CreateDocSealed(ctx, "matches", "derby", map[string]any{"score": "0-0"}))
