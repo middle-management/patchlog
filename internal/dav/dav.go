@@ -557,7 +557,10 @@ func New(opt Options) (*Server, error) {
 		}
 		s.ixc = opt.IndexClient
 		if s.ixc == nil {
-			s.ixc = &http.Client{Timeout: time.Minute}
+			// To an index configured with its declared network (the
+			// client's --plain-http-origin) only at an address in its
+			// ranges (§7 Transport).
+			s.ixc = &http.Client{Timeout: time.Minute, Transport: opt.Client.PlainHTTPOrigins().RoundTripper(nil)}
 		}
 	}
 	s.fs = &davFS{s: s}

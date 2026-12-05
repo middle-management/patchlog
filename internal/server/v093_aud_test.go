@@ -16,7 +16,7 @@ import (
 // is 401 on every request that doesn't ignore the grant, before the ns
 // check (so a grant naming another namespace is 401, not 403), existing
 // resource or not, and at POST /edge-grants. A narrowing block carrying
-// aud is 401 too. GET / names the origin and spec 0.93.
+// aud is 401 too. GET / names the origin and the spec version.
 func TestV093Aud(t *testing.T) {
 	t.Parallel()
 	var priv ed25519.PrivateKey
@@ -29,7 +29,7 @@ func TestV093Aud(t *testing.T) {
 	root := e.get("/")
 	expect(t, root, 200)
 	var m map[string]any
-	if err := json.Unmarshal(root.Body, &m); err != nil || m["origin"] != "https://cms.example" || m["spec"] != "0.93" {
+	if err := json.Unmarshal(root.Body, &m); err != nil || m["origin"] != "https://cms.example" || m["spec"] != "0.94" {
 		t.Fatalf("GET / %s", root.Body)
 	}
 

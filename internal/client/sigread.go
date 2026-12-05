@@ -32,10 +32,12 @@ type OperatorKey struct {
 // an error, never an empty set: callers that check grants against the
 // operator keys would take every grant for a namespace's. Keys a verifier
 // trusts are read over https, or plain http to loopback only (§7
-// Transport): any other read is refused (ErrPlainHTTP), but that of the
-// client's own base URL under WithInsecureCredentialTransport.
+// Transport): any other read is refused (ErrPlainHTTP), but that of an
+// origin configured with its declared network (WithPlainHTTPOrigin),
+// which goes only to an address in its ranges. A jwks_uri outside it
+// never goes over plain http to another host.
 func (c *Client) OperatorKeys(ctx context.Context) ([]OperatorKey, error) {
-	if u, err := url.Parse(c.base); err != nil || !SecureURL(u) && !c.insecureCreds {
+	if u, err := url.Parse(c.base); err != nil || !SecureURL(u) && !(c.ownTransport && c.plain.Allows(u)) {
 		return nil, fmt.Errorf("%w: GET / of %s gives keys a verifier trusts", ErrPlainHTTP, c.base)
 	}
 	r, err := c.do(ctx, "GET", "/", nil, nil)

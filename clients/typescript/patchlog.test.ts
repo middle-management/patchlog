@@ -69,7 +69,7 @@ describe("transport (§7 Transport, v0.93)", () => {
     assert.equal(sent, 2);
   });
 
-  test("allowInsecureCredentialTransport sends credentials over plain http to any host", async () => {
+  test("plainHttpOrigins: credentials over plain http only to a configured origin, at an address in its ranges", async () => {
     let sent = 0;
     const fetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
       const h = new Headers(init?.headers);
@@ -77,16 +77,61 @@ describe("transport (§7 Transport, v0.93)", () => {
       return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
     }) as typeof globalThis.fetch;
     const retry = { attempts: 1, baseDelayMs: 1, maxDelayMs: 1 };
-    // Off by default, and only true turns it on.
-    for (const allow of [undefined, false]) {
-      const c = new PatchlogClient({ baseUrl: "http://patchlog:8080", token: "t", fetch, retry, allowInsecureCredentialTransport: allow });
-      await assert.rejects(c.root(), InputError);
+    const lookup = async (host: string) => (host === "cms.internal" ? ["10.0.0.5"] : host === "evil.internal" ? ["203.0.113.7"] : ["10.0.0.6", "203.0.113.8"]);
+    const plainHttpOrigins = [
+      { origin: "http://cms.internal", ranges: ["10.0.0.0/8"] },
+      { origin: "http://evil.internal", ranges: ["10.0.0.0/8"] },
+      { origin: "http://mixed.internal:8080", ranges: ["10.0.0.0/8"] },
+      { origin: "http://10.1.2.3:8080", ranges: ["10.0.0.0/8"] },
+      { origin: "http://[fd00::5]", ranges: ["fd00::/8"] },
+    ];
+    // Not configured, or configured but at an address outside the ranges: refused.
+    for (const baseUrl of ["http://patchlog:8080", "http://other.internal", "http://evil.internal", "http://mixed.internal:8080", "http://10.1.2.3"]) {
+      const c = new PatchlogClient({ baseUrl, token: "t", fetch, retry, plainHttpOrigins, lookup });
+      await assert.rejects(c.root(), InputError, baseUrl);
     }
+    // Without a lookup (a browser), a name is refused; an IP address in the ranges isn't.
+    await assert.rejects(new PatchlogClient({ baseUrl: "http://cms.internal", token: "t", fetch, retry, plainHttpOrigins, lookup: async () => undefined as unknown as string[] }).root(), InputError);
     assert.equal(sent, 0);
-    await new PatchlogClient({ baseUrl: "http://patchlog:8080", token: "t", fetch, retry, allowInsecureCredentialTransport: true }).root().catch(() => undefined);
-    await new PatchlogClient({ baseUrl: "http://10.0.0.1", sourceAuthorization: ["t"], fetch, retry, allowInsecureCredentialTransport: true })
-      .createDoc("ns", "a", { x: 1 }).catch(() => undefined);
-    assert.equal(sent, 2);
+    await new PatchlogClient({ baseUrl: "http://cms.internal", token: "t", fetch, retry, plainHttpOrigins, lookup }).root();
+    await new PatchlogClient({ baseUrl: "http://10.1.2.3:8080", sourceAuthorization: ["t"], fetch, retry, plainHttpOrigins }).createDoc("ns", "a", { x: 1 }).catch(() => undefined);
+    await new PatchlogClient({ baseUrl: "http://[fd00::5]", token: "t", fetch, retry, plainHttpOrigins }).root();
+    assert.equal(sent, 3);
+    // Forms.
+    for (const bad of [
+      [{ origin: "https://cms.internal", ranges: ["10.0.0.0/8"] }],
+      [{ origin: "http://cms.internal/", ranges: ["10.0.0.0/8"] }],
+      [{ origin: "http://cms.internal:80", ranges: ["10.0.0.0/8"] }],
+      [{ origin: "http://cms.internal", ranges: [] }],
+      [{ origin: "http://cms.internal", ranges: ["10.0.0.1/8"] }],
+      [{ origin: "http://cms.internal", ranges: ["cms"] }],
+    ]) {
+      assert.throws(() => new PatchlogClient({ baseUrl: "http://cms.internal", plainHttpOrigins: bad }), InputError);
+    }
+  });
+
+  test("signOut withdraws edge grants and clears the client's caches; a new token clears them too", async () => {
+    const seen: string[] = [];
+    const fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      seen.push(`${init?.method} ${String(u).replace("https://cms.example", "")} ${h.get("Authorization") ?? "-"} ${init?.credentials ?? "-"}`);
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      return new Response(JSON.stringify({ origin: "https://cms.example", spec: "0.94", auth: "grants" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof globalThis.fetch;
+    let token = "a";
+    const c = new PatchlogClient({ baseUrl: "https://cms.example", token: () => token, fetch });
+    await c.root();
+    await c.root();
+    assert.equal(seen.length, 1);
+    await c.signOut({ edgeGrantPrefixes: ["/r/matches", "/ns/matches"] });
+    assert.equal(seen[1], "DELETE /edge-grants?prefix=%2Fr%2Fmatches&prefix=%2Fns%2Fmatches - include");
+    await c.root();
+    assert.equal(seen.length, 3);
+    token = "b";
+    await c.root(); // cached under "a" until a request carries "b"
+    await c.head("ns", "x").catch(() => undefined);
+    await c.root();
+    assert.equal(seen.filter((l) => l.startsWith("GET / ")).length, 3);
   });
 });
 

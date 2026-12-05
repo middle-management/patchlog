@@ -240,7 +240,7 @@ type serveCmd struct {
 	Addr               string        `arg:"--addr" default:":8080" help:"listen address"`
 	DB                 string        `arg:"--db,env:PATCHLOG_DB" default:"patchlog.db" placeholder:"PATH|URL" help:"SQLite database path, or a Postgres URL (postgres://user:pass@host/db, Addendum D.8)"`
 	BlobDir            string        `arg:"--blob-dir,env:PATCHLOG_BLOB_DIR" placeholder:"DIR" help:"directory blob bytes are stored in; default <db>.blobs next to a SQLite file. On Postgres every instance must share it (a shared volume); without one, bytes are stored in the database"`
-	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1), which GET / publishes and every grant names in aud (§C.1): https, or http on loopback only, for development (§7 Transport); with --trust-plain-http-from, http on any host"`
+	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1), which GET / publishes and every grant names in aud (§C.1): https, or http on loopback only, for development, or with --declared-network an http origin every client reaches from within that network, its host a name no other deployment uses (§7 Transport, §C.3)"`
 	Dev                bool          `arg:"--dev" help:"disable authentication (development only); X-Author names the author"`
 	Playground         bool          `arg:"--playground" default:"true" help:"serve the web playground at /playground/ (--playground=false to turn it off)"`
 	InlinePDF          bool          `arg:"--inline-pdf" help:"serve application/pdf blobs for inline display, without the sandbox that blanks Chromium's viewer, instead of with Content-Disposition: attachment (§7.8)"`
@@ -289,7 +289,7 @@ type serveCmd struct {
 	corsArgs
 	shutdownArgs
 	tlsArgs
-	trustArgs
+	declaredArgs
 	audGraceArgs
 }
 
@@ -305,7 +305,7 @@ func validationSteps(n int) (int, error) {
 }
 
 func (a *serveCmd) run(string) {
-	trusted, err := a.trustArgs.prefixes()
+	trusted, err := a.declaredArgs.prefixes()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func (a *serveCmd) run(string) {
 		for i, p := range trusted {
 			names[i] = p.String()
 		}
-		log.Printf("warning: --trust-plain-http-from %s: credentials over plain http from these ranges are kept, a deviation from spec §7 Transport; only for a network that is otherwise protected", strings.Join(names, ", "))
+		log.Printf("declared network (--declared-network, §7 Transport): %s; credentials over plain http from a connection whose peer is in these ranges are kept", strings.Join(names, ", "))
 	}
 	noAudUntil, err := a.audGraceArgs.deadline(time.Now(), log.Printf)
 	if err != nil {

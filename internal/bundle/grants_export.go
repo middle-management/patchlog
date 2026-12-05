@@ -228,6 +228,14 @@ func (g *grantExporter) fetchSealed(ctx context.Context, ns, gid string) (*clien
 	hc := g.p.opt.HTTP
 	if hc == nil {
 		hc = telemetry.DefaultClient
+		// To an origin configured with its declared network
+		// (--plain-http-origin) only at an address in its ranges (§7
+		// Transport).
+		if p := g.p.c.PlainHTTPOrigins(); p.Allows(req.URL) {
+			hc = &http.Client{Transport: p.RoundTripper(nil)}
+		}
+	} else if err := client.CheckCredentials(req); err != nil {
+		return nil, err
 	}
 	if err := g.p.c.CheckCredentials(req); err != nil {
 		return nil, err

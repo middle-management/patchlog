@@ -90,7 +90,7 @@ type keyringArgs struct {
 	ExpectLevel   []string `arg:"--expect-level,separate" placeholder:"NS=LEVEL" help:"the encryption level namespace ns is known to have (at-rest, sealed or e2e). The tool holds it from its first request, so a server or cache that claims a lower one is refused, and with sealed or e2e a document served in the clear is too; a branch of ns is held at least at that level, so the tool reads a namespace's document once before trusting a first document in the clear from it (§7.1, Levels); without it a level is only held once learnt, in this process; repeatable"`
 }
 
-// credTransportArgs is --allow-insecure-credential-transport, of every
+// credTransportArgs is --plain-http-origin, of every
 // command that sends a grant: the tools (toolArgs), search, schema
 // import, export, import and bundle verify, and the index, dav and streams
 // services. It is defined with the bundle commands, which take it too.

@@ -47,18 +47,19 @@ func splitList(s string) []string {
 	return out
 }
 
-// CredTransportArgs is --allow-insecure-credential-transport, of every
-// command that sends a grant (these, and patchlog's tools and services).
+// CredTransportArgs is --plain-http-origin, of every command that sends a
+// grant (these, and patchlog's tools and services).
 type CredTransportArgs struct {
-	AllowInsecureCredentialTransport bool `arg:"--allow-insecure-credential-transport,env:PATCHLOG_ALLOW_INSECURE_CREDENTIAL_TRANSPORT" help:"send the grant (and cookies) over plain http to a host that isn't loopback, and read the deployment's operator keys so: a deviation from spec §7 Transport, for a network that is otherwise protected, such as a cluster network between pods; off by default"`
+	PlainHTTPOrigin []string `arg:"--plain-http-origin,separate,env:PATCHLOG_PLAIN_HTTP_ORIGIN" placeholder:"ORIGIN=CIDR" help:"send the grant (and cookies) over plain http to this http origin, and read its operator keys so, but only to an address in this range of its declared network, e.g. http://patchlog:8080=10.244.0.0/16, for a network the operator protects by other means (spec §7 Transport, TOOLS §11); repeatable, an origin once per range; without it credentials go over https, or plain http to loopback only"`
 }
 
-// Options are the client options of the flag.
+// Options are the client options of the flag: a spec that doesn't parse
+// makes client.New fail.
 func (a CredTransportArgs) Options() []client.Option {
-	if !a.AllowInsecureCredentialTransport {
+	if len(a.PlainHTTPOrigin) == 0 {
 		return nil
 	}
-	return []client.Option{client.WithInsecureCredentialTransport()}
+	return []client.Option{client.WithPlainHTTPOriginSpecs(a.PlainHTTPOrigin...)}
 }
 
 // connect makes a client; identity unwraps the keys of sealed namespaces

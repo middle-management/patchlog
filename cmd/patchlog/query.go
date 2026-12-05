@@ -42,9 +42,9 @@ var serviceClient = &http.Client{Transport: telemetry.Transport(nil)}
 
 // serviceGet reads path?query at the service at base, following redirects,
 // and returns the answer's body. what names the service in errors.
-// insecure sends the grant over plain http to any host
-// (--allow-insecure-credential-transport).
-func serviceGet(ctx context.Context, what, base, path string, q url.Values, bearer string, insecure bool) ([]byte, error) {
+// plain are the origins the grant may go to over plain http
+// (--plain-http-origin), nil for none.
+func serviceGet(ctx context.Context, what, base, path string, q url.Values, bearer string, plain *client.PlainHTTPOrigins) ([]byte, error) {
 	u := strings.TrimRight(base, "/") + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
@@ -57,12 +57,14 @@ func serviceGet(ctx context.Context, what, base, path string, q url.Values, bear
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	if !insecure {
-		if err := client.CheckCredentials(req); err != nil {
-			return nil, fmt.Errorf("%s: %w", what, err)
-		}
+	if err := plain.Check(req); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	r, err := serviceClient.Do(req)
+	hc := serviceClient
+	if plain != nil {
+		hc = &http.Client{Transport: plain.RoundTripper(serviceClient.Transport)}
+	}
+	r, err := hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -181,13 +183,17 @@ func (a *searchCmd) exec(ctx context.Context, out, errw io.Writer) error {
 	if err != nil {
 		return err
 	}
+	plain, err := client.ParsePlainHTTPOrigins(a.PlainHTTPOrigin...)
+	if err != nil {
+		return err
+	}
 	at := a.At
 	for first := true; ; first = false {
 		path := "/" + a.NS
 		if at != "" {
 			path += "/at/" + at
 		}
-		b, err := serviceGet(ctx, "index", serviceURL(a.Index), path, q, a.Bearer, a.AllowInsecureCredentialTransport)
+		b, err := serviceGet(ctx, "index", serviceURL(a.Index), path, q, a.Bearer, plain)
 		if err != nil {
 			return err
 		}

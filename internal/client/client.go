@@ -71,9 +71,15 @@ type Client struct {
 	// go through in public namespaces, per grant, shared with With copies.
 	unfilteredOnly bool
 	views          *viewTable
-	// insecureCreds sends credentials over plain http to any host
-	// (WithInsecureCredentialTransport, a deviation from §7 Transport).
-	insecureCreds bool
+	// plain are the origins credentials may go to over plain http, each
+	// with its declared network's ranges (WithPlainHTTPOrigin, §7
+	// Transport), shared with With copies; ownTransport, that requests go
+	// through the client's own transport, which routes them (not one of
+	// WithHTTPClient's), so that it may send to them.
+	plain        *PlainHTTPOrigins
+	ownTransport bool
+	// optErr is an option's error, which New returns.
+	optErr error
 
 	rootMu sync.Mutex
 	root   *Root // GET /, once fetched
@@ -83,11 +89,14 @@ type Client struct {
 type Option func(*Client)
 
 // WithHTTPClient uses hc for requests. The client is copied and its
-// CheckRedirect replaced, so redirects are never followed.
+// CheckRedirect replaced, so redirects are never followed. Its requests
+// don't go through the client's routing of WithPlainHTTPOrigin's
+// origins, so credentials then go over plain http to loopback only.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(c *Client) {
 		cp := *hc
 		c.hc = &cp
+		c.ownTransport = false
 	}
 }
 
@@ -106,8 +115,9 @@ func WithIdleConns(n int) Option {
 		t.MaxIdleConnsPerHost = n
 		t.MaxIdleConns = max(t.MaxIdleConns, n)
 		cp := *c.hc
-		cp.Transport = telemetry.Transport(t)
+		cp.Transport = c.plain.RoundTripper(telemetry.Transport(t))
 		c.hc = &cp
+		c.ownTransport = true
 	}
 }
 
@@ -157,9 +167,13 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("client: invalid base URL %q", baseURL)
 	}
-	c := &Client{base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Transport: telemetry.Transport(nil)}}
+	c := &Client{base: strings.TrimRight(baseURL, "/"), plain: &PlainHTTPOrigins{}, ownTransport: true}
+	c.hc = &http.Client{Transport: c.plain.RoundTripper(telemetry.Transport(nil))}
 	for _, o := range opts {
 		o(c)
+	}
+	if c.optErr != nil {
+		return nil, c.optErr
 	}
 	if c.levels == nil {
 		c.levels = &levelTable{}
@@ -172,10 +186,11 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 }
 
 // With returns a copy of the client with further options applied, e.g. a
-// different bearer grant. The copy shares the HTTP client.
+// different bearer grant. The copy shares the HTTP client, and the
+// origins of WithPlainHTTPOrigin (which belongs to New).
 func (c *Client) With(opts ...Option) *Client {
 	n := &Client{base: c.base, hc: c.hc, bearer: c.bearer, author: c.author, keys: c.keys, sourceAuth: c.sourceAuth, signer: c.signer, levels: c.levels,
-		unfilteredOnly: c.unfilteredOnly, views: c.views, insecureCreds: c.insecureCreds,
+		unfilteredOnly: c.unfilteredOnly, views: c.views, plain: c.plain, ownTransport: c.ownTransport,
 		// Copied, so options appending to them don't write into c's.
 		keyringSigners: c.keyringSigners.with("", nil)}
 	c.rootMu.Lock()

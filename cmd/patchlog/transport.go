@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"strings"
 	"sync"
 
 	"github.com/middle-management/patchlog/internal/client"
@@ -37,39 +36,22 @@ func (a tlsArgs) listener(ln net.Listener) (net.Listener, error) {
 	return tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}, MinVersion: tls.VersionTLS12}), nil
 }
 
-// trustArgs is serve's --trust-plain-http-from: peers whose credentials
-// over plain http are kept, a deviation from §7 Transport.
-type trustArgs struct {
-	TrustPlainHTTPFrom []string `arg:"--trust-plain-http-from,separate,env:PATCHLOG_TRUST_PLAIN_HTTP_FROM" placeholder:"CIDR" help:"keep credentials (grants, edge-grant cookies, the edge's headers) that reach serve over plain http from a TCP peer in this range, such as a cluster's pod network, e.g. 10.0.0.0/8 (a bare IP is one address); X-Forwarded-For is never consulted; with one given, --origin may be http. A deviation from spec §7 Transport, for a network that is otherwise protected (repeatable or comma-separated)"`
+// declaredArgs is serve's --declared-network: the address ranges of its
+// declared network (§7 Transport), whose credentials over plain http are
+// kept.
+type declaredArgs struct {
+	DeclaredNetwork []string `arg:"--declared-network,separate,env:PATCHLOG_DECLARED_NETWORK" placeholder:"CIDR" help:"a range of this deployment's declared network (spec §7 Transport): addresses whose traffic you protect by other means (an encrypting mesh, WireGuard, a private link), such as a cluster's pod network, e.g. 10.244.0.0/16 (a bare IP is one address). Credentials (grants, edge-grant cookies, the edge's headers) over plain http from a connection whose own TCP peer is in a range are kept; X-Forwarded-For and Forwarded never count. A range must hold no address that relays plain traffic from outside it (a NAT gateway, a node port, a proxy). With one given, --origin may be http, where every client reaches serve from within the network. Off by default, logged at startup (repeatable or comma-separated)"`
 }
 
-// prefixes parses --trust-plain-http-from strictly: CIDRs without host
-// bits set, or bare addresses (a /32 or /128), without zones or
-// IPv4-mapped IPv6 forms.
-func (a trustArgs) prefixes() ([]netip.Prefix, error) {
+// prefixes parses --declared-network strictly (client.ParseRange): CIDRs
+// without host bits set, or bare addresses (a /32 or /128), without zones
+// or IPv4-mapped IPv6 forms.
+func (a declaredArgs) prefixes() ([]netip.Prefix, error) {
 	var out []netip.Prefix
-	for _, v := range splitList(a.TrustPlainHTTPFrom...) {
-		var p netip.Prefix
-		if strings.Contains(v, "/") {
-			var err error
-			if p, err = netip.ParsePrefix(v); err != nil {
-				return nil, fmt.Errorf("--trust-plain-http-from %q: not a CIDR range: %v", v, err)
-			}
-			if p != p.Masked() {
-				return nil, fmt.Errorf("--trust-plain-http-from %q: host bits are set (the range is %s)", v, p.Masked())
-			}
-		} else {
-			addr, err := netip.ParseAddr(v)
-			if err != nil {
-				return nil, fmt.Errorf("--trust-plain-http-from %q: not a CIDR range or an IP address: %v", v, err)
-			}
-			if addr.Zone() != "" {
-				return nil, fmt.Errorf("--trust-plain-http-from %q: an address with a zone", v)
-			}
-			p = netip.PrefixFrom(addr, addr.BitLen())
-		}
-		if p.Addr().Is4In6() {
-			return nil, fmt.Errorf("--trust-plain-http-from %q: give the IPv4 range itself, not an IPv4-mapped IPv6 one", v)
+	for _, v := range splitList(a.DeclaredNetwork...) {
+		p, err := client.ParseRange(v)
+		if err != nil {
+			return nil, fmt.Errorf("--declared-network %q: %v", v, err)
 		}
 		out = append(out, p)
 	}
@@ -77,10 +59,10 @@ func (a trustArgs) prefixes() ([]netip.Prefix, error) {
 }
 
 // checkOrigin refuses a canonical origin that isn't https, but for http on
-// loopback, which is for development (§7 Transport, §C.3, v0.93); with
-// trusted ranges (--trust-plain-http-from), an http origin in canonical
-// form is allowed too, a deviation from §7 Transport.
-func checkOrigin(origin string, trusted bool) error {
+// loopback, for development, and, with a declared network
+// (--declared-network), an http origin in canonical form, which every
+// client reaches from within that network (§7 Transport, §C.3).
+func checkOrigin(origin string, declared bool) error {
 	u, err := url.Parse(origin)
 	if err != nil {
 		return fmt.Errorf("--origin %q: %v", origin, err)
@@ -88,13 +70,13 @@ func checkOrigin(origin string, trusted bool) error {
 	if u.Scheme == "https" || u.Scheme == "http" && client.Loopback(u.Host) {
 		return nil
 	}
-	if u.Scheme == "http" && trusted {
+	if u.Scheme == "http" && declared {
 		if !sig.CanonicalOrigin(origin) {
 			return fmt.Errorf("--origin %s: not a canonical origin: scheme://host[:port] in lowercase ASCII, without a default port, path or trailing slash (§C.3)", origin)
 		}
 		return nil
 	}
-	return fmt.Errorf("--origin %s: a canonical origin is https, or http on loopback only, for development (§7 Transport); an http origin needs --trust-plain-http-from", origin)
+	return fmt.Errorf("--origin %s: a canonical origin is https, or http on loopback only, for development, or for a declared network (--declared-network, §7 Transport)", origin)
 }
 
 // plainCredentials treats a credential that reaches the origin over plain
@@ -102,8 +84,8 @@ func checkOrigin(origin string, trusted bool) error {
 // in Authorization or Source-Authorization, an edge-grant cookie, and the
 // verifying edge's headers (names). A request over TLS (--tls-cert), or
 // from a loopback peer such as a reverse proxy on the same host, keeps
-// them; so does one whose TCP peer is in trusted (--trust-plain-http-from,
-// a deviation from §7 Transport). The peer is the connection's
+// them; so does one whose TCP peer is in the declared network
+// (--declared-network, §7 Transport). The peer is the connection's
 // (RemoteAddr), never a forwarding header such as X-Forwarded-For.
 func plainCredentials(h http.Handler, trusted []netip.Prefix, names ...string) http.Handler {
 	drop := append([]string{"Authorization", "Source-Authorization", "Cookie"}, names...)
@@ -119,7 +101,7 @@ func plainCredentials(h http.Handler, trusted []netip.Prefix, names ...string) h
 			}
 			if stripped {
 				once.Do(func() {
-					log.Printf("warning: credentials reached the origin over plain http from %s, not loopback: treated as absent (§7 Transport); end TLS here (--tls-cert) or at a proxy on this host, or, on a network that is otherwise protected, trust its range (--trust-plain-http-from)", r.RemoteAddr)
+					log.Printf("warning: credentials reached the origin over plain http from %s, not loopback: treated as absent (§7 Transport); end TLS here (--tls-cert) or at a proxy on this host, or declare the network it arrives over (--declared-network)", r.RemoteAddr)
 				})
 			}
 		}
