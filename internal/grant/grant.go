@@ -16,7 +16,6 @@ package grant
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -116,9 +115,11 @@ type Block struct {
 	Rules                   []any
 	HasRoles, HasCan, HasNS bool
 	// Enc is the root block's recipient key for wrapped key responses
-	// (§E.2.3): { "kty": "OKP", "crv": "X25519", "x" }. Nil if absent.
+	// (§E.2.3): an X-Wing key, { "kty": "AKP", "alg": "MLKEM768-X25519",
+	// "pub" }, checked for form only (FIPS 203's check is /keys'). Nil if
+	// absent.
 	// Narrowing blocks cannot carry or change it.
-	Enc *ecdh.PublicKey
+	Enc *seal.PublicKey
 	// Signers are the root block's signer keys (§C.3.1), nil if absent.
 	// Narrowing blocks cannot carry them (401).
 	Signers []sig.Signer
@@ -632,10 +633,10 @@ func parseBlock(raw map[string]any, root bool) (Block, error) {
 			b.Attrs = m
 		}
 		if v, ok := raw["enc"]; ok {
-			m, isObj := v.(map[string]any)
+			_, isObj := v.(map[string]any)
 			pub, err := seal.ParseRecipientJWK(v)
-			if !isObj || err != nil || len(m) != 3 {
-				return b, errors.New(`enc must be { "kty": "OKP", "crv": "X25519", "x" }`)
+			if !isObj || err != nil {
+				return b, errors.New(`enc must be an X-Wing key, a JWK of only { "kty": "AKP", "alg": "MLKEM768-X25519", "pub" } (§E.2.3)`)
 			}
 			b.Enc = pub
 		}

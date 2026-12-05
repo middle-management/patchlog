@@ -49,7 +49,6 @@ package derived
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -272,19 +271,23 @@ func open(jwe string, keyOf func(string) []byte, ns string, pl seal.PL, view fun
 // key for.
 var ErrNoKey = errors.New("derived: no key for the sealed view")
 
-// ParseRecipientKey parses a service's X25519 private key: the 32-byte
-// scalar in base64url (padded or not), as in a JWK's d.
-func ParseRecipientKey(s string) (*ecdh.PrivateKey, error) {
-	s = strings.TrimRight(strings.TrimSpace(s), "=")
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(b) != 32 {
-		return nil, fmt.Errorf("derived: the X25519 private key must be 32 bytes in base64url")
+// ParseRecipientKey parses a service's X-Wing private key (§12.10): its
+// 32-byte seed in base64url (padded or not), as in a private JWK's priv,
+// or that private JWK (seal.ParseRecipientPrivate).
+func ParseRecipientKey(s string) (*seal.PrivateKey, error) {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "{") {
+		s = strings.TrimRight(s, "=")
 	}
-	return ecdh.X25519().NewPrivateKey(b)
+	k, err := seal.ParseRecipientPrivate([]byte(s))
+	if err != nil {
+		return nil, fmt.Errorf("derived: the recipient key must be an X-Wing key, its 32-byte seed in base64url or its private JWK: %w", err)
+	}
+	return k, nil
 }
 
 // LoadRecipientKey reads ParseRecipientKey's format from a file.
-func LoadRecipientKey(path string) (*ecdh.PrivateKey, error) {
+func LoadRecipientKey(path string) (*seal.PrivateKey, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -293,6 +296,6 @@ func LoadRecipientKey(path string) (*ecdh.PrivateKey, error) {
 }
 
 // EncodeRecipientKey is the inverse of ParseRecipientKey.
-func EncodeRecipientKey(k *ecdh.PrivateKey) string {
+func EncodeRecipientKey(k *seal.PrivateKey) string {
 	return base64.RawURLEncoding.EncodeToString(k.Bytes())
 }

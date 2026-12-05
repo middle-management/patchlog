@@ -224,11 +224,10 @@ func (e *Engine) warnLegacyE2E(ctx context.Context, purged *legacyE2E) {
 // legacyE2EWarnings lists what this version no longer reads in end-to-end
 // namespaces (stored.md items 4–6, 17):
 //   - keyrings whose entries /keys no longer relays (keyringEntries): one
-//     in the pre-v0.63 form, which a key holder wraps again with the
-//     v0.26.1 client's migrate-keyring (v0.81 has no such tool); one of
-//     the §E.3.2 form with a $nonce written before v0.76, which the next
-//     keyring write by a v0.81 client mends, as it writes a fresh $nonce
-//     (§E.3.2, §C.7);
+//     in a form before v0.93 (X25519 wraps, unsigned entries), for which a
+//     key holder writes a new keyring; one of the §E.3.2 form with a
+//     $nonce written before v0.76, which the next keyring write mends, as
+//     it writes a fresh $nonce (§E.3.2, §C.7);
 //   - prune snapshots whose header binds another id than §E.3.1's (at a
 //     tombstone horizon, its parent), or carries a pre-v0.63 pl kind or a
 //     zip member, which /rev/{id} answers 410 pruned instead
@@ -256,11 +255,9 @@ func (e *Engine) legacyE2EWarnings(ctx context.Context, purged *legacyE2E) []str
 			case keyringParses(d):
 				lines = append(lines, fmt.Sprintf("namespace %s: its keyring's $nonce was written before v0.76 and isn't of the fresh form (§E.3.2, §C.7), so /keys relays none of its entries; "+
 					"the next keyring write by a v0.81 client (client.E2E AddReader, even of a reader it has, or RotateEpoch) writes a fresh $nonce and mends it", n.name))
-			case keyringLegacy(d):
-				lines = append(lines, fmt.Sprintf("namespace %s: its keyring is in the format before v0.63, so /keys relays none of its entries; "+
-					"a key holder wraps it again with the v0.26.1 client's patchlog e2e migrate-keyring (v0.81 has no such tool)", n.name))
 			default:
-				lines = append(lines, fmt.Sprintf("namespace %s: its keyring isn't a keyring document of §E.3.2, so /keys relays none of its entries; a key holder writes one", n.name))
+				lines = append(lines, fmt.Sprintf("namespace %s: its keyring isn't a keyring document of §E.3.2 as v0.93 gives it (entries wrapped with X-Wing and signed by an admin key; one written before v0.93 isn't), so /keys relays none of its entries and no client opens them; "+
+					"a key holder writes a new one, e.g. patchlog e2e rotate, which needs a * key, after making X-Wing identities for the readers", n.name))
 			}
 		}
 		srows, err := t.Query(`SELECT n.name, r.name, s.jwe, v.id, v.kind, v.parent_seq FROM e2e_snapshots s JOIN resources r ON r.res = s.res JOIN namespaces n ON n.ns = r.ns JOIN revisions v ON v.res = s.res AND v.seq = s.seq WHERE n.purged = 0 AND r.state <> ?`, statePurged)
@@ -315,12 +312,6 @@ func keyringV2(doc any) bool {
 	return err == nil
 }
 
-// keyringLegacy reports whether a keyring document is in the format
-// before v0.63 (seal.ParseKeyring).
-func keyringLegacy(doc any) bool {
-	_, err := seal.ParseKeyring(doc)
-	return err == nil
-}
 
 // keyringParses reports whether a keyring document is of the §E.3.2 form
 // with a $nonce of any form, as stored before v0.76 (seal.ParseKeyringV2).

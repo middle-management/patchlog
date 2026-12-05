@@ -1,279 +1,180 @@
 package seal
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/ecdh"
-	"crypto/hkdf"
+	"bytes"
+	"crypto/hpke"
+	"crypto/mlkem"
 	"crypto/rand"
-	"crypto/sha256"
+	"errors"
 	"fmt"
 )
 
-// HPKE (RFC 9180) for the one suite of §E.2.3, DHKEM(X25519, HKDF-SHA256)
-// 0x0020, HKDF-SHA256 0x0001 and AES-256-GCM 0x0002, single-shot (sequence
-// number 0) with an empty aad, in the wire form enc ‖ ct.
-//
-// Base mode is crypto/hpke's (WrapKey). Auth mode (mode_auth, 0x02), in
-// which keyring entries are wrapped (§E.3.2), isn't in the standard
-// library, so the KEM's AuthEncap/AuthDecap (RFC 9180 §4.1), the key
-// schedule (§5.1) and the single-shot AEAD (§5.2, §6.1) are written here.
-// They do base mode too, so that a fixed ephemeral key can give test
-// vectors (WrapKeyWithEphemeral). The tests check them against RFC 9180's
-// test vectors (A.1.1 base, A.1.3 auth) and the CFRG's for this suite,
-// and base mode against crypto/hpke in both directions.
+// Key encapsulation (§12.10): every HPKE wrap (§E.2.3, §E.3.2, §G.5.1.1)
+// is RFC 9180's single-shot Seal and Open in base mode, with an empty
+// aad, under the suite hpke-base-0x647a-0x0001-0x0002: X-Wing (ML-KEM-768
+// + X25519, draft-connolly-cfrg-xwing-kem-11, WebCrypto's
+// MLKEM768-X25519), HKDF-SHA256 and AES-256-GCM. It is crypto/hpke's, and
+// nothing else wraps in production: the one other path, which takes the
+// encapsulation's randomness from a test vector (package xwingtest), is
+// for vectors only, and its wraps are checked to open here.
+
+// Suite names the HPKE ciphersuite of every wrap (§12.10): base mode,
+// KEM X-Wing 0x647a, KDF HKDF-SHA256 0x0001, AEAD AES-256-GCM 0x0002.
+// Sealed bundles name it per recipient (§G.5.1.1); /keys entries don't.
+const Suite = "hpke-base-0x647a-0x0001-0x0002"
+
+// XWingJWKAlg is the alg of an X-Wing public key's JWK (§E.2.3).
+const XWingJWKAlg = "MLKEM768-X25519"
 
 const (
-	hpkeModeBase = 0x00
-	hpkeModeAuth = 0x02
-
-	hpkeAEADAES128GCM = 0x0001 // RFC 9180 A.1's AEAD, for its test vectors only
-	hpkeAEADAES256GCM = 0x0002
-
-	hpkeNenc = 32 // X25519 enc, pkXm and DH output sizes
-	hpkeNn   = 12 // AES-GCM nonce size
+	// PublicKeySize is an X-Wing public key's size: ML-KEM-768's
+	// encapsulation key (1184 bytes), then X25519's (32).
+	PublicKeySize = mlkem.EncapsulationKeySize768 + 32
+	// EncSize is HPKE's encapsulated key under X-Wing: ML-KEM-768's
+	// ciphertext (1088 bytes), then the ephemeral X25519 key (32).
+	EncSize = mlkem.CiphertextSize768 + 32
+	// PrivateKeySize is an X-Wing private key's size: the 32-byte seed
+	// SHAKE256 expands (§12.10).
+	PrivateKeySize = 32
+	// WrappedKeySize is a wrapped 32-byte key: the encapsulated key, the
+	// key's ciphertext and the AES-GCM tag, 1168 bytes (§E.2.3).
+	WrappedKeySize = EncSize + KeySize + 16
 )
 
-// kemSuiteID is "KEM" ‖ I2OSP(kem_id, 2) (RFC 9180 §4.1).
-var kemSuiteID = []byte{'K', 'E', 'M', 0x00, 0x20}
+var (
+	hpkeKEM  = hpke.MLKEM768X25519()
+	hpkeKDF  = hpke.HKDFSHA256()
+	hpkeAEAD = hpke.AES256GCM()
+)
 
-// hpkeSuiteID is "HPKE" ‖ I2OSP(kem_id, 2) ‖ I2OSP(kdf_id, 2) ‖
-// I2OSP(aead_id, 2) (RFC 9180 §5.1).
-func hpkeSuiteID(aead uint16) []byte {
-	return []byte{'H', 'P', 'K', 'E', 0x00, 0x20, 0x00, 0x01, byte(aead >> 8), byte(aead)}
+// PublicKey is an X-Wing public key (§12.10): a grant's enc (§E.2.3), a
+// keyring entry's recipient (§E.3.2), a sealed bundle's (§G.5.1.1).
+//
+// NewPublicKey checks only its size, as a grant's enc is checked for
+// form (§E.2.3); FIPS 203's encapsulation key check (section 7.2) runs
+// when a key is wrapped to it (Check), so neither /keys nor any client
+// wraps to a key that fails it.
+type PublicKey struct {
+	raw []byte
 }
 
-// hpkeNk is the AEAD key size of aead.
-func hpkeNk(aead uint16) int {
-	if aead == hpkeAEADAES128GCM {
-		return 16
+// NewPublicKey takes an X-Wing public key's 1216 bytes.
+func NewPublicKey(b []byte) (*PublicKey, error) {
+	if len(b) != PublicKeySize {
+		return nil, fmt.Errorf("%w: an X-Wing public key has %d bytes", ErrFormat, PublicKeySize)
 	}
-	return 32
+	return &PublicKey{raw: bytes.Clone(b)}, nil
 }
 
-func concat(parts ...[]byte) []byte {
-	var out []byte
-	for _, p := range parts {
-		out = append(out, p...)
+// Bytes returns the key's 1216 bytes.
+func (p *PublicKey) Bytes() []byte { return bytes.Clone(p.raw) }
+
+// Equal reports whether p and q are the same key.
+func (p *PublicKey) Equal(q *PublicKey) bool { return p != nil && q != nil && bytes.Equal(p.raw, q.raw) }
+
+// ErrBadEncapsulationKey is a public key whose ML-KEM-768 key fails FIPS
+// 203's encapsulation key check (section 7.2): nothing is wrapped to it,
+// and /keys answers a grant whose enc it is 401 (§E.2.3).
+var ErrBadEncapsulationKey = errors.New("seal: the X-Wing key's ML-KEM-768 encapsulation key fails FIPS 203's check (section 7.2)")
+
+// hpkeKey is p as crypto/hpke's key, which parses the ML-KEM-768 key
+// with FIPS 203's check.
+func (p *PublicKey) hpkeKey() (hpke.PublicKey, error) {
+	if p == nil {
+		return nil, errors.New("seal: no recipient key")
 	}
-	return out
-}
-
-// labeledExtract is LabeledExtract(salt, label, ikm) = Extract(salt,
-// "HPKE-v1" ‖ suite_id ‖ label ‖ ikm) (RFC 9180 §4).
-func labeledExtract(suiteID, salt []byte, label string, ikm []byte) []byte {
-	prk, err := hkdf.Extract(sha256.New, concat([]byte("HPKE-v1"), suiteID, []byte(label), ikm), salt)
+	k, err := hpkeKEM.NewPublicKey(p.raw)
 	if err != nil {
-		panic(err) // HMAC-SHA256 takes any input
+		return nil, ErrBadEncapsulationKey
 	}
-	return prk
+	return k, nil
 }
 
-// labeledExpand is LabeledExpand(prk, label, info, L) = Expand(prk,
-// I2OSP(L, 2) ‖ "HPKE-v1" ‖ suite_id ‖ label ‖ info, L) (RFC 9180 §4).
-func labeledExpand(suiteID, prk []byte, label string, info []byte, l int) []byte {
-	out, err := hkdf.Expand(sha256.New, prk, string(concat([]byte{byte(l >> 8), byte(l)}, []byte("HPKE-v1"), suiteID, []byte(label), info)), l)
+// Check reports FIPS 203's encapsulation key check of p's ML-KEM-768 key
+// (ErrBadEncapsulationKey), which every wrap to it runs first.
+func (p *PublicKey) Check() error {
+	_, err := p.hpkeKey()
+	return err
+}
+
+// EncapsulationKey is p's ML-KEM-768 encapsulation key, parsed with FIPS
+// 203's check, and its X25519 key: the halves an X-Wing encapsulation
+// takes (for xwingtest).
+func (p *PublicKey) EncapsulationKey() (*mlkem.EncapsulationKey768, []byte, error) {
+	ek, err := mlkem.NewEncapsulationKey768(p.raw[:mlkem.EncapsulationKeySize768])
 	if err != nil {
-		panic(err) // l is at most 32 here
+		return nil, nil, ErrBadEncapsulationKey
 	}
-	return out
+	return ek, bytes.Clone(p.raw[mlkem.EncapsulationKeySize768:]), nil
 }
 
-// extractAndExpand derives DHKEM's shared secret (RFC 9180 §4.1).
-func extractAndExpand(dh, kemContext []byte) []byte {
-	prk := labeledExtract(kemSuiteID, nil, "eae_prk", dh)
-	return labeledExpand(kemSuiteID, prk, "shared_secret", kemContext, 32)
+// PrivateKey is an X-Wing private key: a 32-byte seed that SHAKE256
+// expands to ML-KEM-768's d and z, then the X25519 key (§12.10).
+type PrivateKey struct {
+	seed []byte
+	sk   hpke.PrivateKey
+	pub  *PublicKey
 }
 
-// hpkeEncap is DHKEM's Encap(pkR) with ephemeral key skE, or, with a
-// sender key skS, AuthEncap(pkR, skS): dh = DH(skE, pkR) ‖ DH(skS, pkR) and
-// kem_context = enc ‖ pkRm ‖ pkSm (RFC 9180 §4.1). It returns the shared
-// secret and enc. ECDH fails on an all-zero output, as §7.1.4 requires.
-func hpkeEncap(pkR *ecdh.PublicKey, skS, skE *ecdh.PrivateKey) (shared, enc []byte, err error) {
-	dh, err := skE.ECDH(pkR)
+// NewPrivateKey makes the X-Wing key of seed, as draft-connolly-cfrg-
+// xwing-kem-11's GenerateKeyPairDerand does.
+func NewPrivateKey(seed []byte) (*PrivateKey, error) {
+	if len(seed) != PrivateKeySize {
+		return nil, fmt.Errorf("%w: an X-Wing private key is a %d-byte seed", ErrFormat, PrivateKeySize)
+	}
+	sk, err := hpkeKEM.NewPrivateKey(seed)
 	if err != nil {
-		return nil, nil, err
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	enc = skE.PublicKey().Bytes()
-	kemContext := concat(enc, pkR.Bytes())
-	if skS != nil {
-		dhS, err := skS.ECDH(pkR)
-		if err != nil {
-			return nil, nil, err
-		}
-		dh = concat(dh, dhS)
-		kemContext = concat(kemContext, skS.PublicKey().Bytes())
-	}
-	return extractAndExpand(dh, kemContext), enc, nil
+	return &PrivateKey{seed: bytes.Clone(seed), sk: sk, pub: &PublicKey{raw: sk.PublicKey().Bytes()}}, nil
 }
 
-// hpkeDecap is DHKEM's Decap(enc, skR), or, with the sender's public key
-// pkS, AuthDecap(enc, skR, pkS) (RFC 9180 §4.1).
-func hpkeDecap(enc []byte, skR *ecdh.PrivateKey, pkS *ecdh.PublicKey) ([]byte, error) {
-	pkE, err := ecdh.X25519().NewPublicKey(enc)
-	if err != nil {
-		return nil, err
-	}
-	dh, err := skR.ECDH(pkE)
-	if err != nil {
-		return nil, err
-	}
-	kemContext := concat(enc, skR.PublicKey().Bytes())
-	if pkS != nil {
-		dhS, err := skR.ECDH(pkS)
-		if err != nil {
-			return nil, err
-		}
-		dh = concat(dh, dhS)
-		kemContext = concat(kemContext, pkS.Bytes())
-	}
-	return extractAndExpand(dh, kemContext), nil
+// GenerateKey makes a new X-Wing key from a random seed.
+func GenerateKey() (*PrivateKey, error) {
+	seed := make([]byte, PrivateKeySize)
+	rand.Read(seed)
+	return NewPrivateKey(seed)
 }
 
-// hpkeSchedule is the outcome of KeySchedule (RFC 9180 §5.1), with its
-// intermediate values for the test vectors.
-type hpkeSchedule struct {
-	context, secret, key, baseNonce []byte
-}
+// PublicKey returns k's public key.
+func (k *PrivateKey) PublicKey() *PublicKey { return k.pub }
 
-// hpkeKeySchedule is KeySchedule(mode, shared_secret, info, psk = "",
-// psk_id = "") for aead (RFC 9180 §5.1): modes base and auth have no PSK.
-func hpkeKeySchedule(aead uint16, mode byte, shared, info []byte) hpkeSchedule {
-	sid := hpkeSuiteID(aead)
-	pskIDHash := labeledExtract(sid, nil, "psk_id_hash", nil)
-	infoHash := labeledExtract(sid, nil, "info_hash", info)
-	ks := hpkeSchedule{context: concat([]byte{mode}, pskIDHash, infoHash)}
-	ks.secret = labeledExtract(sid, shared, "secret", nil)
-	ks.key = labeledExpand(sid, ks.secret, "key", ks.context, hpkeNk(aead))
-	ks.baseNonce = labeledExpand(sid, ks.secret, "base_nonce", ks.context, hpkeNn)
-	return ks
-}
+// Bytes returns k's 32-byte seed (keep it secret).
+func (k *PrivateKey) Bytes() []byte { return bytes.Clone(k.seed) }
 
-func hpkeGCM(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
+// Wrapper wraps pt to pk with HPKE base mode under info, returning enc ‖
+// ct. Production wraps are hpkeWrap's; xwingtest.Wrapper fixes the
+// encapsulation's randomness for test vectors.
+type Wrapper func(pk *PublicKey, info, pt []byte) ([]byte, error)
+
+// hpkeWrap is the single-shot SealBase(pkR, info, "", pt) of crypto/hpke,
+// after FIPS 203's check of pkR.
+func hpkeWrap(pk *PublicKey, info, pt []byte) ([]byte, error) {
+	k, err := pk.hpkeKey()
 	if err != nil {
 		return nil, err
 	}
-	return cipher.NewGCM(block)
+	return hpke.Seal(k, hpkeKDF, hpkeAEAD, info, pt)
 }
 
-// hpkeSeal is the single-shot SealBase(pkR, info, aad, pt), or, with
-// sender skS, SealAuth(pkR, info, aad, pt, skS) (RFC 9180 §6.1), under
-// ephemeral key skE: enc ‖ ct, the first message's nonce being base_nonce.
-func hpkeSeal(aead uint16, pkR *ecdh.PublicKey, skS, skE *ecdh.PrivateKey, info, aad, pt []byte) ([]byte, error) {
-	mode := byte(hpkeModeBase)
-	if skS != nil {
-		mode = hpkeModeAuth
+// hpkeUnwrap is the single-shot OpenBase(enc, skR, info, "", ct) of
+// encct = enc ‖ ct.
+func hpkeUnwrap(priv *PrivateKey, info, encct []byte) ([]byte, error) {
+	if priv == nil {
+		return nil, errors.New("seal: no private key")
 	}
-	shared, enc, err := hpkeEncap(pkR, skS, skE)
-	if err != nil {
-		return nil, err
-	}
-	ks := hpkeKeySchedule(aead, mode, shared, info)
-	gcm, err := hpkeGCM(ks.key)
-	if err != nil {
-		return nil, err
-	}
-	return gcm.Seal(enc, ks.baseNonce, pt, aad), nil
-}
-
-// hpkeOpen is the single-shot OpenBase(enc, skR, info, aad, ct), or, with
-// the sender's public key pkS, OpenAuth(enc, skR, info, aad, ct, pkS)
-// (RFC 9180 §6.1), of encct = enc ‖ ct.
-func hpkeOpen(aead uint16, skR *ecdh.PrivateKey, pkS *ecdh.PublicKey, info, aad, encct []byte) ([]byte, error) {
-	if len(encct) < hpkeNenc+16 {
+	if len(encct) < EncSize+16 {
 		return nil, ErrDecrypt
 	}
-	mode := byte(hpkeModeBase)
-	if pkS != nil {
-		mode = hpkeModeAuth
-	}
-	shared, err := hpkeDecap(encct[:hpkeNenc], skR, pkS)
-	if err != nil {
-		return nil, ErrDecrypt
-	}
-	ks := hpkeKeySchedule(aead, mode, shared, info)
-	gcm, err := hpkeGCM(ks.key)
-	if err != nil {
-		return nil, err
-	}
-	pt, err := gcm.Open(nil, ks.baseNonce, encct[hpkeNenc:], aad)
+	pt, err := hpke.Open(priv.sk, hpkeKDF, hpkeAEAD, info, encct)
 	if err != nil {
 		return nil, ErrDecrypt
 	}
 	return pt, nil
 }
 
-func newEphemeral() (*ecdh.PrivateKey, error) { return ecdh.X25519().GenerateKey(rand.Reader) }
-
-// wrapWith wraps key for recipient under ephemeral key eph (fresh when
-// nil), in auth mode when sender isn't nil.
-func wrapWith(eph, sender *ecdh.PrivateKey, recipient *ecdh.PublicKey, kid, resource string, key []byte) (WrappedKey, error) {
-	if len(key) != KeySize {
-		return WrappedKey{}, ErrKeySize
-	}
-	for _, k := range []*ecdh.PrivateKey{eph, sender} {
-		if k != nil && k.Curve() != ecdh.X25519() {
-			return WrappedKey{}, fmt.Errorf("seal: an X25519 key is needed")
-		}
-	}
-	if recipient == nil || recipient.Curve() != ecdh.X25519() {
-		return WrappedKey{}, fmt.Errorf("seal: an X25519 key is needed")
-	}
-	if eph == nil {
-		var err error
-		if eph, err = newEphemeral(); err != nil {
-			return WrappedKey{}, err
-		}
-	}
-	w, err := hpkeSeal(hpkeAEADAES256GCM, recipient, sender, eph, wrapInfo(kid, resource), nil, key)
-	if err != nil {
-		return WrappedKey{}, err
-	}
-	return WrappedKey{Kid: kid, Resource: resource, Wrapped: w}, nil
-}
-
-// WrapKeyAuth wraps key (K_e, or K_r when resource is non-empty) for
-// recipient as WrapKey does, but in HPKE auth mode under sender's key
-// (§E.2.3): it opens only with sender's public key, which so proves who
-// wrapped it. Keyring entries are wrapped so (§E.3.2, KeyringV2).
-func WrapKeyAuth(sender *ecdh.PrivateKey, recipient *ecdh.PublicKey, kid, resource string, key []byte) (WrappedKey, error) {
-	if sender == nil {
-		return WrappedKey{}, fmt.Errorf("seal: auth mode needs a sender key")
-	}
-	return wrapWith(nil, sender, recipient, kid, resource, key)
-}
-
-// UnwrapKeyAuth recovers the key in w, wrapped by WrapKeyAuth, with the
-// recipient's private key and the public key of the sender it claims. It
-// fails with ErrDecrypt for any other sender: anyone can wrap to a key, so
-// a reader trusts a key only from a sender it trusts (§E.3.2).
-func UnwrapKeyAuth(priv *ecdh.PrivateKey, sender *ecdh.PublicKey, w WrappedKey) ([]byte, error) {
-	if sender == nil || sender.Curve() != ecdh.X25519() || priv.Curve() != ecdh.X25519() {
-		return nil, fmt.Errorf("seal: an X25519 key is needed")
-	}
-	k, err := hpkeOpen(hpkeAEADAES256GCM, priv, sender, wrapInfo(w.Kid, w.infoName()), nil, w.Wrapped)
-	if err != nil || len(k) != KeySize {
-		return nil, ErrDecrypt
-	}
-	return k, nil
-}
-
-// WrapKeyWithEphemeral is WrapKey with ephemeral as HPKE's ephemeral key
-// in place of a fresh one, for test vectors (Addendum I). Never use it
-// for keys: an ephemeral key used twice links the wraps.
-func WrapKeyWithEphemeral(ephemeral *ecdh.PrivateKey, recipient *ecdh.PublicKey, kid, resource string, key []byte) (WrappedKey, error) {
-	if ephemeral == nil {
-		return WrappedKey{}, fmt.Errorf("seal: no ephemeral key")
-	}
-	return wrapWith(ephemeral, nil, recipient, kid, resource, key)
-}
-
-// WrapKeyAuthWithEphemeral is WrapKeyAuth with a fixed ephemeral key, for
-// test vectors only, like WrapKeyWithEphemeral.
-func WrapKeyAuthWithEphemeral(ephemeral, sender *ecdh.PrivateKey, recipient *ecdh.PublicKey, kid, resource string, key []byte) (WrappedKey, error) {
-	if ephemeral == nil || sender == nil {
-		return WrappedKey{}, fmt.Errorf("seal: no ephemeral or sender key")
-	}
-	return wrapWith(ephemeral, sender, recipient, kid, resource, key)
+// Unwrap opens encct = enc ‖ ct with priv under info, HPKE base mode (for
+// xwingtest's cross-check, and callers that wrap with their own info).
+func Unwrap(priv *PrivateKey, info, encct []byte) ([]byte, error) {
+	return hpkeUnwrap(priv, info, encct)
 }

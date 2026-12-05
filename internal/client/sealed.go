@@ -18,7 +18,6 @@ package client
 
 import (
 	"context"
-	"crypto/ecdh"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -46,7 +45,7 @@ var ErrKeyFetch = errors.New("client: fetching keys failed")
 // clients with the same grant.
 type Keys struct {
 	mu        sync.Mutex
-	recipient *ecdh.PrivateKey
+	recipient *seal.PrivateKey
 	epoch     map[string][]byte // kid -> K_e
 	nsKeys    map[string][]byte // kid -> K_n, derived from K_e
 	res       map[string][]byte // kid "\n" resource -> K_r
@@ -76,7 +75,7 @@ const anyGrant = "\x00"
 
 // NewKeys returns an empty key cache. recipient, if not nil, unwraps keys
 // the server wraps to the grant's enc (§E.2.3).
-func NewKeys(recipient *ecdh.PrivateKey) *Keys {
+func NewKeys(recipient *seal.PrivateKey) *Keys {
 	return &Keys{recipient: recipient, epoch: map[string][]byte{}, nsKeys: map[string][]byte{}, res: map[string][]byte{},
 		sub: map[string][]byte{}, view: map[string][]byte{}, noView: map[string]bool{},
 		bound: map[string]bool{}, gave: map[string]bool{}, asked: map[string]bool{}}
@@ -382,7 +381,7 @@ func (k *Keys) fetch(ctx context.Context, c *Client, ns string, epoch int, resou
 	for _, e := range got {
 		if e.From != "" {
 			// A keyring entry an e2e namespace relays (§E.3.2): E2E opens
-			// those, with the senders it knows.
+			// those, under the signing keys it trusts.
 			continue
 		}
 		key := e.Key

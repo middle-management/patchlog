@@ -54,13 +54,21 @@ func (tf *toolArgs) client() *client.Client {
 	return c
 }
 
-// e2eView returns a key-holding view of c with the --identity keys, or nil
-// without any.
-func e2eView(c *client.Client, identities []string) *client.E2E {
+// e2eView returns a key-holding view of c with the --identity keys and
+// the --admin-key signing key, or nil without any identity.
+func e2eView(c *client.Client, ia identityArgs) *client.E2E {
+	identities := ia.Identity
 	if len(identities) == 0 {
 		return nil
 	}
 	x := c.E2E(nil)
+	if ia.AdminKey != "" {
+		k, err := readSigningKey(ia.AdminKey)
+		if err != nil {
+			toolFatal(fmt.Errorf("--admin-key: %w", err))
+		}
+		x = x.WithAdmin(k)
+	}
 	for _, f := range identities {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -132,7 +140,7 @@ func (a *mergeBranchCmd) run(sub string) {
 	if target == "" {
 		target = branchBase(ctx, c, a.Branch)
 	}
-	opt := merge.Options{Squash: a.Squash, E2E: e2eView(c, a.Identity), Signer: tf.signer(), SourceAuthorizations: a.SourceGrant}
+	opt := merge.Options{Squash: a.Squash, E2E: e2eView(c, a.identityArgs), Signer: tf.signer(), SourceAuthorizations: a.SourceGrant}
 	if a.Config != "" {
 		v, err := readJSONFile(a.Config)
 		if err != nil {
@@ -460,7 +468,7 @@ type rebaseCmd struct {
 	Switch   bool   `arg:"--switch" help:"freeze the old branch with successor: NEW, then replay what it got meanwhile"`
 	LeaveOut bool   `arg:"--leave-out" help:"with --switch: switch although the replay leaves resources the old branch changed unrecorded in the successor (left out of an item, purged in the successor only), giving them up (§F.5): their changes stay only in the frozen old branch"`
 	identityArgs
-	Reader []string `arg:"--reader,separate" placeholder:"PUB.JWK" help:"e2e: file with the X25519 public key (a JWK {kty, crv, x}, or base64url x) of a reader the successor's keyring wraps its key for, besides those of the old branch's readers the identities know (repeatable, §F.8.1)"`
+	Reader []string `arg:"--reader,separate" placeholder:"PUB.JWK" help:"e2e: file with the X-Wing public key (a JWK {kty, alg, pub}, as patchlog bundle keygen prints it) of a reader the successor's keyring wraps its key for, besides the identities (repeatable, §F.8.1)"`
 }
 
 func (a *rebaseCmd) run(string) {
@@ -472,7 +480,7 @@ func (a *rebaseCmd) run(string) {
 	ctx := context.Background()
 	c := tf.client()
 	res, err := merge.Rebase(ctx, c, merge.RebaseOptions{Branch: a.Branch, New: a.New, Onto: a.Onto, Switch: a.Switch, LeaveOut: a.LeaveOut, SuccessorReaders: succReaders,
-		Plan: merge.Options{E2E: e2eView(c, a.Identity), Signer: tf.signer()}})
+		Plan: merge.Options{E2E: e2eView(c, a.identityArgs), Signer: tf.signer()}})
 	if tf.JSON {
 		out := map[string]any{"result": res}
 		if err != nil {

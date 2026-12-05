@@ -2,7 +2,6 @@ package derived
 
 import (
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"sort"
@@ -71,7 +70,7 @@ type Status struct {
 // for concurrent use.
 type Keys struct {
 	c         *client.Client
-	recipient *ecdh.PrivateKey
+	recipient *seal.PrivateKey
 	e2e       *client.E2E // nil without a recipient key
 
 	mu      sync.Mutex
@@ -120,10 +119,11 @@ func failureHold(err error) time.Duration {
 }
 
 // NewKeys returns a tracker reading with c. recipient is the service's
-// X25519 private key: it unwraps keys that POST /keys wraps to the grant's
+// X-Wing private key: it unwraps keys that POST /keys wraps to the grant's
 // enc, and makes e2e namespaces readable (the keyring must name its public
-// key). It may be nil.
-func NewKeys(c *client.Client, recipient *ecdh.PrivateKey) *Keys {
+// key, in entries signed by a key c trusts for the namespace,
+// client.WithTrustedKeyringSigners). It may be nil.
+func NewKeys(c *client.Client, recipient *seal.PrivateKey) *Keys {
 	k := &Keys{c: c, info: map[string]Info{}, epoch: map[string][]byte{}, reasons: map[string]string{}, skipped: map[string]bool{}, lacks: map[string]bool{},
 		checked: map[string]Info{}, failed: map[string]keyFailure{}}
 	if recipient != nil {
@@ -262,8 +262,8 @@ func (k *Keys) fetchEpochKey(ctx context.Context, ns, kid string, epoch int, in 
 	}
 	// Every epoch, the current one's and earlier ones', is a keyring
 	// epoch: a namespace is e2e from its creation (Addendum E Levels,
-	// v0.78), and a key /keys gives without a sender the service trusts is
-	// no key (§E.2.6, §E.3.2).
+	// v0.78), and a key /keys gives in an entry whose sig doesn't verify
+	// under a signing key the service trusts is no key (§E.2.6, §E.3.2).
 	return k.e2e.SealKey(ctx, kid)
 }
 

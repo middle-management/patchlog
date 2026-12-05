@@ -1,17 +1,15 @@
 package seal
 
 import (
-	"crypto/ecdh"
 	"crypto/hkdf"
-	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"strconv"
 	"strings"
 
-	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // NewKey returns a fresh random 256-bit key (an epoch key K_e, a row key…).
@@ -52,13 +50,17 @@ func ResourceKey(epochKey []byte, ns, name string) ([]byte, error) {
 	return hkdf.Key(sha256.New, epochKey, []byte(ResourceKeySalt), ns+"\n"+name, KeySize)
 }
 
-// ---- Recipients (X25519 JWK) ----
+// ---- Recipients (X-Wing JWK) ----
 
-// ParseRecipientJWK parses the `enc` member of a grant's root block,
-// { "kty": "OKP", "crv": "X25519", "x": "<base64url>" }. v is a jsonv model
-// value (map[string]any) or its JSON text ([]byte or string). Members other
-// than kty, crv and x are ignored.
-func ParseRecipientJWK(v any) (*ecdh.PublicKey, error) {
+// ParseRecipientJWK parses an X-Wing public key from its JWK (§E.2.3), as
+// a grant's root block carries it in enc: an object of only kty "AKP",
+// alg "MLKEM768-X25519" and pub, the key's 1216 bytes in base64url
+// without padding (1622 characters). v is a jsonv model value (map
+// [string]any) or its JSON text ([]byte or string). Any other form,
+// another member (a private priv, WebCrypto's key_ops) included, is an
+// error. FIPS 203's encapsulation key check isn't made here
+// (PublicKey.Check).
+func ParseRecipientJWK(v any) (*PublicKey, error) {
 	switch t := v.(type) {
 	case []byte:
 		p, err := jsonv.Parse(t)
@@ -74,104 +76,90 @@ func ParseRecipientJWK(v any) (*ecdh.PublicKey, error) {
 		v = p
 	}
 	m, ok := v.(map[string]any)
-	if !ok || m["kty"] != "OKP" || m["crv"] != "X25519" {
-		return nil, fmt.Errorf("%w: jwk must be OKP/X25519", ErrFormat)
+	if !ok || len(m) != 3 || m["kty"] != "AKP" || m["alg"] != XWingJWKAlg {
+		return nil, fmt.Errorf("%w: an enc is a JWK of only kty \"AKP\", alg %q and pub (§E.2.3)", ErrFormat, XWingJWKAlg)
 	}
-	xs, _ := m["x"].(string)
-	x, err := b64.DecodeString(xs)
-	if err != nil || len(x) != 32 {
-		return nil, fmt.Errorf("%w: jwk x", ErrFormat)
+	ps, _ := m["pub"].(string)
+	raw, err := b64.DecodeString(ps)
+	if err != nil || len(ps) != b64.EncodedLen(PublicKeySize) || len(raw) != PublicKeySize {
+		return nil, fmt.Errorf("%w: an enc's pub is %d bytes in base64url without padding", ErrFormat, PublicKeySize)
 	}
-	pub, err := ecdh.X25519().NewPublicKey(x)
-	if err != nil {
-		return nil, fmt.Errorf("%w: jwk x: %v", ErrFormat, err)
-	}
-	return pub, nil
+	return NewPublicKey(raw)
 }
 
-// ParseRecipientPrivate parses an X25519 private key: a private JWK
-// { "kty": "OKP", "crv": "X25519", "d": "<base64url>", "x"? } (x, if
-// present, must match), or the bare base64url of the 32 bytes of d. Used
-// for key holders' identity files.
-func ParseRecipientPrivate(b []byte) (*ecdh.PrivateKey, error) {
+// ParseRecipientPrivate parses an X-Wing private key: a private JWK
+// { "kty": "AKP", "alg": "MLKEM768-X25519", "pub"?, "priv" } with priv
+// the 32-byte seed (RFC 9964; pub, if present, must match), or the bare
+// base64url of the seed. Used for identity files.
+func ParseRecipientPrivate(b []byte) (*PrivateKey, error) {
 	s := strings.TrimSpace(string(b))
-	var d []byte
-	var x string
+	var seed []byte
+	var pub string
 	if strings.HasPrefix(s, "{") {
 		v, err := jsonv.Parse([]byte(s))
 		if err != nil {
 			return nil, fmt.Errorf("%w: jwk: %v", ErrFormat, err)
 		}
 		m, _ := v.(map[string]any)
-		if m == nil || m["kty"] != "OKP" || m["crv"] != "X25519" {
-			return nil, fmt.Errorf("%w: jwk must be OKP/X25519", ErrFormat)
+		if m == nil || m["kty"] != "AKP" || m["alg"] != XWingJWKAlg {
+			return nil, fmt.Errorf("%w: an identity is an X-Wing JWK, kty \"AKP\" and alg %q (keys made before v0.93, X25519 ones, are no longer used)", ErrFormat, XWingJWKAlg)
 		}
-		ds, _ := m["d"].(string)
-		if d, err = b64.DecodeString(ds); err != nil {
-			return nil, fmt.Errorf("%w: jwk d", ErrFormat)
+		ps, _ := m["priv"].(string)
+		if seed, err = b64.DecodeString(ps); err != nil {
+			return nil, fmt.Errorf("%w: jwk priv", ErrFormat)
 		}
-		x, _ = m["x"].(string)
+		pub, _ = m["pub"].(string)
 	} else {
 		var err error
-		if d, err = b64.DecodeString(s); err != nil {
+		if seed, err = b64.DecodeString(s); err != nil {
 			return nil, fmt.Errorf("%w: private key: %v", ErrFormat, err)
 		}
 	}
-	if len(d) != 32 {
-		return nil, fmt.Errorf("%w: an X25519 private key has 32 bytes", ErrFormat)
-	}
-	priv, err := ecdh.X25519().NewPrivateKey(d)
+	priv, err := NewPrivateKey(seed)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, err
 	}
-	if x != "" && x != b64.EncodeToString(priv.PublicKey().Bytes()) {
-		return nil, fmt.Errorf("%w: jwk x doesn't match d", ErrFormat)
+	if pub != "" && pub != b64.EncodeToString(priv.PublicKey().Bytes()) {
+		return nil, fmt.Errorf("%w: jwk pub doesn't match priv", ErrFormat)
 	}
 	return priv, nil
 }
 
-// RecipientPrivateJWK returns the private JWK model value {kty, crv, x, d}
-// of priv (keep it secret).
-func RecipientPrivateJWK(priv *ecdh.PrivateKey) map[string]any {
+// RecipientPrivateJWK returns the private JWK model value {kty, alg, pub,
+// priv} of priv, priv its seed (keep it secret).
+func RecipientPrivateJWK(priv *PrivateKey) map[string]any {
 	m := RecipientJWK(priv.PublicKey())
-	m["d"] = b64.EncodeToString(priv.Bytes())
+	m["priv"] = b64.EncodeToString(priv.Bytes())
 	return m
 }
 
-// RecipientJWK returns the JWK model value {kty, crv, x} of pub.
-func RecipientJWK(pub *ecdh.PublicKey) map[string]any {
-	return map[string]any{"kty": "OKP", "crv": "X25519", "x": b64.EncodeToString(pub.Bytes())}
+// RecipientJWK returns the JWK model value {kty, alg, pub} of pub, an enc
+// as §E.2.3 gives it.
+func RecipientJWK(pub *PublicKey) map[string]any {
+	return map[string]any{"kty": "AKP", "alg": XWingJWKAlg, "pub": b64.EncodeToString(pub.raw)}
 }
 
-// RecipientID is the id that named a recipient public key before v0.63:
-// text(trunc160(sha256(canonical({kty, crv, x})))), a 33-character id.
-//
-// Deprecated: the spec names keys by Thumbprint (§E.2.3, §E.3.2), in
-// keyring entries and /keys relays alike. RecipientID remains only for the
-// parser of keyrings in the format before v0.63 (Keyring).
-func RecipientID(pub *ecdh.PublicKey) string {
-	return ids.Of(jsonv.Canonical(RecipientJWK(pub))).String()
-}
-
-// Thumbprint is the RFC 7638 SHA-256 thumbprint of pub as a JWK, base64url
-// without padding (43 characters): it names a recipient or sender in
-// keyring entries (to, from) and /keys relays (§E.2.3, §E.3.2).
-func Thumbprint(pub *ecdh.PublicKey) string {
+// Thumbprint is the RFC 7638 SHA-256 thumbprint of pub as a JWK, over the
+// members RFC 9964 requires of an AKP key (alg, kty, pub), base64url
+// without padding (43 characters): it names a recipient in keyring
+// entries (to), /keys relays and sealed bundles (§E.2.3, §E.3.2,
+// §G.5.1.1).
+func Thumbprint(pub *PublicKey) string {
 	return jwkThumbprint(RecipientJWK(pub))
 }
 
 // jwkThumbprint hashes the canonical JSON of a JWK's required members,
 // which is RFC 7638's input (§3): members in lexicographic order, no
-// whitespace, which for an OKP key are crv, kty and x.
+// whitespace.
 func jwkThumbprint(required map[string]any) string {
 	s := sha256.Sum256(jsonv.Canonical(required))
 	return b64.EncodeToString(s[:])
 }
 
-// GenerateRecipient makes a new X25519 key pair and returns its public JWK
+// GenerateRecipient makes a new X-Wing key pair and returns its public JWK
 // and the private key (for tests and the CLI).
-func GenerateRecipient() (jwk map[string]any, priv *ecdh.PrivateKey, err error) {
-	priv, err = ecdh.X25519().GenerateKey(rand.Reader)
+func GenerateRecipient() (jwk map[string]any, priv *PrivateKey, err error) {
+	priv, err = GenerateKey()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -180,12 +168,6 @@ func GenerateRecipient() (jwk map[string]any, priv *ecdh.PrivateKey, err error) 
 
 // ---- HPKE key wrapping ----
 
-// Suite names the HPKE ciphersuite of wrapped keys: base mode,
-// KEM DHKEM(X25519, HKDF-SHA256) 0x0020, KDF HKDF-SHA256 0x0001,
-// AEAD AES-256-GCM 0x0002. /keys entries don't carry it since v0.63
-// (§E.2.3); ParseWrappedKey still accepts it, and sealed bundles name it.
-const Suite = "hpke-base-0x0020-0x0001-0x0002"
-
 // WrapInfoPrefix starts the HPKE info of every wrapped key (§E.2.3):
 // info = "patchlog-key-v1" ‖ 0x0A ‖ kid ‖ 0x0A ‖ name.
 const WrapInfoPrefix = "patchlog-key-v1\n"
@@ -193,20 +175,22 @@ const WrapInfoPrefix = "patchlog-key-v1\n"
 // WrappedKey is the wire form of a key wrapped to one recipient, an entry
 // of a /keys answer (§E.2.3):
 //
-//	{ "kid": "{ns}#{e}", "name"?: resource, "from"?: thumbprint, "wrapped": base64url(enc ‖ ct) }
+//	{ "kid": "{ns}#{e}", "name"?, "view"?, "from"?, "alg"?, "sig"?, "wrapped": base64url(enc ‖ ct) }
 //
 // name is set for a per-resource key K_r, view for a view key K_view
-// (§E.2.1, v0.89), and from for a keyring entry relayed at E3 (§E.3.2),
-// wrapped in HPKE auth mode under the admin key whose thumbprint it is
-// (UnwrapKeyAuth). The HPKE info binds kid and the resource name, or
-// "view:{view}" for a K_view, which no resource name can be (wrapInfo), so
-// a wrapped key can't be presented as another epoch's, resource's or
-// view's.
+// (§E.2.1, v0.89), and from, alg and sig for a keyring entry relayed at
+// E3 (§E.3.2), as stored: from is the thumbprint of the admin's signing
+// key, sig its signature of the entry (UnwrapRelayed). The HPKE info
+// binds kid and the resource name, or "view:{view}" for a K_view, which
+// no resource name can be (wrapInfo), so a wrapped key can't be presented
+// as another epoch's, resource's or view's.
 type WrappedKey struct {
 	Kid      string
 	Resource string // the wire's name: "" for an epoch key
 	View     string // the wire's view: set for a K_view only
-	From     string // thumbprint of the sender of a keyring entry, "" otherwise
+	From     string // a keyring entry's from: its signer's thumbprint, "" otherwise
+	Alg      string // a keyring entry's alg (§12.10)
+	Sig      []byte // a keyring entry's sig
 	Wrapped  []byte // HPKE enc ‖ ciphertext
 }
 
@@ -232,7 +216,7 @@ func wrapInfo(kid, name string) []byte {
 
 // WrapViewKey wraps K_view of view, epoch kid, for recipient in HPKE base
 // mode (§E.2.3): its info names "view:{view}".
-func WrapViewKey(recipient *ecdh.PublicKey, kid, view string, key []byte) (WrappedKey, error) {
+func WrapViewKey(recipient *PublicKey, kid, view string, key []byte) (WrappedKey, error) {
 	w, err := WrapKey(recipient, kid, ViewWrapName(view), key)
 	if err != nil {
 		return WrappedKey{}, err
@@ -241,22 +225,21 @@ func WrapViewKey(recipient *ecdh.PublicKey, kid, view string, key []byte) (Wrapp
 	return w, nil
 }
 
-var (
-	hpkeKDF  = hpke.HKDFSHA256()
-	hpkeAEAD = hpke.AES256GCM()
-)
-
 // WrapKey wraps key (K_e, or K_r when resource is non-empty) for recipient
-// in HPKE base mode with an empty aad (§E.2.3).
-func WrapKey(recipient *ecdh.PublicKey, kid, resource string, key []byte) (WrappedKey, error) {
+// in HPKE base mode with an empty aad (§E.2.3). A recipient whose
+// ML-KEM-768 key fails FIPS 203's check gets nothing
+// (ErrBadEncapsulationKey).
+func WrapKey(recipient *PublicKey, kid, resource string, key []byte) (WrappedKey, error) {
+	return WrapKeyWith(hpkeWrap, recipient, kid, resource, key)
+}
+
+// WrapKeyWith is WrapKey with wrap's HPKE: for test vectors, whose
+// encapsulation randomness is fixed (xwingtest.Wrapper).
+func WrapKeyWith(wrap Wrapper, recipient *PublicKey, kid, resource string, key []byte) (WrappedKey, error) {
 	if len(key) != KeySize {
 		return WrappedKey{}, ErrKeySize
 	}
-	pk, err := hpke.NewDHKEMPublicKey(recipient)
-	if err != nil {
-		return WrappedKey{}, err
-	}
-	w, err := hpke.Seal(pk, hpkeKDF, hpkeAEAD, wrapInfo(kid, resource), key)
+	w, err := wrap(recipient, wrapInfo(kid, resource), key)
 	if err != nil {
 		return WrappedKey{}, err
 	}
@@ -264,16 +247,8 @@ func WrapKey(recipient *ecdh.PublicKey, kid, resource string, key []byte) (Wrapp
 }
 
 // UnwrapKey recovers the key in w with the recipient's private key.
-func UnwrapKey(priv *ecdh.PrivateKey, w WrappedKey) ([]byte, error) {
-	return unwrapBase(priv, wrapInfo(w.Kid, w.infoName()), w.Wrapped)
-}
-
-func unwrapBase(priv *ecdh.PrivateKey, info, wrapped []byte) ([]byte, error) {
-	sk, err := hpke.NewDHKEMPrivateKey(priv)
-	if err != nil {
-		return nil, err
-	}
-	k, err := hpke.Open(sk, hpkeKDF, hpkeAEAD, info, wrapped)
+func UnwrapKey(priv *PrivateKey, w WrappedKey) ([]byte, error) {
+	k, err := hpkeUnwrap(priv, wrapInfo(w.Kid, w.infoName()), w.Wrapped)
 	if err != nil || len(k) != KeySize {
 		return nil, ErrDecrypt
 	}
@@ -293,6 +268,12 @@ func (w WrappedKey) Value() map[string]any {
 	if w.From != "" {
 		m["from"] = w.From
 	}
+	if w.Alg != "" {
+		m["alg"] = w.Alg
+	}
+	if w.Sig != nil {
+		m["sig"] = b64.EncodeToString(w.Sig)
+	}
 	return m
 }
 
@@ -303,7 +284,9 @@ func (w WrappedKey) MarshalJSON() ([]byte, error) { return jsonv.Canonical(w.Val
 // also accepts the form before v0.63, which named a K_r's resource
 // `resource` and carried `suite`: a suite other than Suite is rejected, as
 // is a `resource` beside a `name` that differs. A from must be a
-// thumbprint (ValidThumbprint). Other members are ignored.
+// thumbprint (ValidThumbprint), and comes with an alg of §12.10 and a sig
+// of its length (§E.3.2), which only an entry with a from has. wrapped is
+// WrappedKeySize bytes. Other members are ignored.
 func ParseWrappedKey(v any) (WrappedKey, error) {
 	if b, ok := v.([]byte); ok {
 		p, err := jsonv.Parse(b)
@@ -341,12 +324,23 @@ func ParseWrappedKey(v any) (WrappedKey, error) {
 			return WrappedKey{}, fmt.Errorf("%w: wrapped key from must be a thumbprint", ErrFormat)
 		}
 	}
+	_, hasAlg := m["alg"]
+	_, hasSig := m["sig"]
+	if w.From != "" || hasAlg || hasSig {
+		as, _ := m["alg"].(string)
+		ss, _ := m["sig"].(string)
+		sb, err := b64.DecodeString(ss)
+		if w.From == "" || !sig.Known(as) || err != nil || len(ss) != sig.SigChars(as) {
+			return WrappedKey{}, fmt.Errorf("%w: a relayed keyring entry has from, an alg of §12.10 and a sig of its length", ErrFormat)
+		}
+		w.Alg, w.Sig = as, sb
+	}
 	if s, ok := m["suite"]; ok && s != Suite {
 		return WrappedKey{}, fmt.Errorf("%w: unsupported suite", ErrFormat)
 	}
 	ws, _ := m["wrapped"].(string)
 	wb, err := b64.DecodeString(ws)
-	if err != nil || w.Kid == "" || len(wb) == 0 {
+	if err != nil || w.Kid == "" || len(wb) != WrappedKeySize {
 		return WrappedKey{}, fmt.Errorf("%w: wrapped key", ErrFormat)
 	}
 	w.Wrapped = wb
