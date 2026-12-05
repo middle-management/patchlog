@@ -65,7 +65,7 @@
 export const VERSION: string = "dev";
 
 /** The version of docs/SPEC.md this client implements: what `GET /` gives as `spec`. */
-export const SPEC = "0.92";
+export const SPEC = "0.93";
 
 /**
  * Compares two dotted versions component by component, as the spec compares them ("0.9" <
@@ -222,6 +222,19 @@ export class InputError extends Error {
     super(`patchlog: ${message}`);
     this.name = "InputError";
   }
+}
+
+/**
+ * Whether a URL may carry a credential (§7 Transport, TOOLS §11, v0.93): over https, or over plain
+ * http to loopback only (127.0.0.0/8, ::1, localhost).
+ */
+export function secureURL(url: string | URL): boolean {
+  const u = typeof url === "string" ? new URL(url) : url;
+  if (u.protocol === "https:") return true;
+  if (u.protocol !== "http:") return false;
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (host === "localhost" || host === "::1") return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
 /**
@@ -1495,6 +1508,10 @@ export class PatchlogClient {
         if (g) headers.append("Source-Authorization", `Bearer ${g}`);
       }
     }
+    if ((headers.has("Authorization") || headers.has("Source-Authorization") || headers.has("Cookie")) && !secureURL(url)) {
+      // A grant goes only over https, or to loopback (§7 Transport, TOOLS §11).
+      throw new InputError(`refusing to send a credential over plain http to ${new URL(url).host}: credentials go only over https, or to loopback (§7 Transport)`);
+    }
     const timeout = spec.timeoutMs ?? this.#timeoutMs;
     const ctl = new AbortController();
     let timedOut = false;
@@ -1975,16 +1992,20 @@ export class PatchlogClient {
   }
 
   /**
-   * Whether `e` was written by this client's principal: the root sub and kid of the grant it
-   * records (as `GET /ns/{ns}/principal` names them for the client's grant), or, with
-   * authentication disabled, its author. An entry that names neither, as one served sealed,
-   * counts as the client's.
+   * Whether `e` was written by this client's principal, as §7.2's retry lookup judges it
+   * (TOOLS §11, v0.93): the root sub and kid of the grant it records (as
+   * `GET /ns/{ns}/principal` names them for the client's grant), or, while authentication is
+   * disabled, its author. Under grants an entry without a grant is no one's. An entry that
+   * names neither, as one served sealed, counts as the client's.
    */
   async #wroteEntry(ns: string, e: LogEntry, signal?: AbortSignal): Promise<boolean> {
     if (!e.grant && !e.author) return true;
     let sub = "", kid = "";
     if ((await this.root({ signal })).auth === "disabled") {
       sub = this.#author || "anonymous";
+      if (!e.grant) return e.author === sub;
+    } else if (!e.grant) {
+      return false;
     } else if (typeof this.#token === "function" ? await this.#token() : this.#token) {
       const p = await this.principal(ns, { signal });
       sub = p.principal?.id ?? "";

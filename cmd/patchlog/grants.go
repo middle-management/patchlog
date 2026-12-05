@@ -76,6 +76,9 @@ func (a *grantInspectCmd) run(string) {
 // blockView is one block of an inspected grant, as printed.
 func blockView(b grant.Block, now time.Time) map[string]any {
 	m := map[string]any{}
+	if b.Aud != "" {
+		m["aud"] = b.Aud
+	}
 	if b.Kid != "" {
 		m["kid"] = b.Kid
 	}
