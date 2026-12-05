@@ -75,7 +75,7 @@ type edgeArgs struct {
 	EdgePrefixHeader string `arg:"--edge-prefix-header" default:"X-Edge-Prefix" placeholder:"NAME" help:"request header carrying the prefix of the edge grant the edge verified (§9)"`
 }
 
-// encKeyArgs name the X25519 private key of the index and tree services.
+// encKeyArgs name the X-Wing private key of the index and tree services.
 type encKeyArgs struct {
 	EncKey     string `arg:"--enc-key" placeholder:"B64URL" help:"the service's X-Wing private key (its 32-byte seed in base64url, or its private JWK as patchlog bundle keygen writes it), for sealed and e2e namespaces (Addendum E, §12.10)"`
 	EncKeyFile string `arg:"--enc-key-file" placeholder:"PATH" help:"file holding --enc-key"`

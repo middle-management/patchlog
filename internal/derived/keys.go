@@ -94,7 +94,7 @@ type keyFailure struct {
 }
 
 // keyRetry is how long EpochKey answers a failure that lasts until the
-// configuration changes (not Retryable: no key for the grant, a sender
+// configuration changes (not Retryable: no key for the grant, a signer
 // the service doesn't trust, a refusal) again before it asks POST /keys
 // anew. A config change the follower delivers (Observe) or a Forget
 // clears it at once.
@@ -212,10 +212,10 @@ func (k *Keys) Forget(ns string) {
 // EpochKey returns K_e of epoch epoch of ns: from POST /ns/{ns}/keys with
 // the service's grant (which must read the whole namespace: per-resource
 // keys can't seal a view), unwrapped with the recipient key if wrapped; for
-// an e2e namespace, relayed from or read in the keyring, from a keyring
-// sender the service trusts to distribute keys (client.E2E.SealKey,
+// an e2e namespace, relayed from or read in the keyring, in an entry
+// signed by a key the service trusts to distribute keys (client.E2E.SealKey,
 // §E.3.2), for every epoch alike: it seals views and hands out K_r under
-// it. A key /keys gives an e2e namespace without such a sender is never
+// it. A key /keys gives an e2e namespace without such a signature is never
 // taken (§E.2.6: it counts as no key). ns's encryption is read first if it
 // isn't known yet (Info), so an e2e namespace is never taken for a sealed
 // one. A failure is answered again for keyRetry without asking anew.

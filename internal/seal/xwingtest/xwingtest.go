@@ -12,6 +12,10 @@
 // X25519 is crypto/ecdh's; the combiner and RFC 9180's key schedule
 // (sections 5.1 and 6.1) are written out here, as crypto/hpke keeps its
 // own unexported.
+//
+// It also holds tests' fixtures: an admin signing key derived from an
+// X-Wing key (Admin, AdminPub), and keyrings in the form before v0.93
+// (BuildLegacyKeyring), which nothing reads any more.
 package xwingtest
 
 import (

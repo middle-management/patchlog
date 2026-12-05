@@ -419,7 +419,8 @@ type KeyEntry struct {
 	// K_view (§E.2.3, v0.89).
 	View string
 	// From is set for a keyring entry an e2e namespace relays (§E.3.2):
-	// the thumbprint of the admin key that wrapped it in HPKE auth mode.
+	// the thumbprint of the admin key that signed it (Wrapped carries its
+	// alg and sig).
 	From    string
 	Key     []byte
 	Wrapped seal.WrappedKey

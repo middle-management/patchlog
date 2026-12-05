@@ -4,15 +4,17 @@
 //     alg "dir", enc "A256GCM" and the `pl` binding claims (§E.2.2).
 //   - Key schedule: epoch keys K_e, kids "{ns}#{e}" and per-resource keys
 //     K_r = HKDF-SHA256(K_e, "patchlog-e2", ns ‖ 0x0A ‖ name) (§E.2.1).
-//   - Key wrapping to recipients' X25519 keys with HPKE (RFC 9180), in base
-//     mode, and in auth mode for the E3 keyring resource (§E.2.3, §E.3.2).
+//   - Key wrapping to recipients' X-Wing keys with HPKE (RFC 9180) in base
+//     mode (§12.10, §E.2.3), and the E3 keyring resource's entries, each
+//     such a wrap signed by an admin's Ed25519 or ML-DSA-65 key (§E.3.2).
 //   - E3 sealed patch sets and prune snapshots (§E.3.1, §8.6).
 //   - E1 storage encryption: row AEAD and a chunked streaming file format.
-//   - Sealed bundles (§G.5.1.1), line by line to X25519 recipients: bundle
+//   - Sealed bundles (§G.5.1.1), line by line to X-Wing recipients: bundle
 //     tools' and the pruning archives of encrypted namespaces (§8.6).
 //   - `$nonce` helpers (§C.7, §E.2.5).
 //
-// Only the Go standard library is used.
+// The Go standard library does the cryptography (crypto/hpke for X-Wing);
+// keyring signatures go through internal/sig, whose ML-DSA-65 is circl's.
 package seal
 
 import (

@@ -5,9 +5,10 @@
 // Reading. A sealed (E2) namespace is read with the service's own grant and
 // a client built WithKeys: keys come from POST /ns/{ns}/keys, wrapped (HPKE)
 // to the grant's enc when it has one, and unwrapped with the service's
-// X25519 private key (NewKeys' recipient). An end-to-end (E3) namespace is
-// read only when that key is a recipient of the namespace's keyring:
-// documents are folded with client.E2E. Without keys the namespace is
+// X-Wing private key (NewKeys' recipient). An end-to-end (E3) namespace is
+// read only when that key is a recipient of the namespace's keyring, in
+// entries signed by a key the client trusts for the namespace
+// (client.WithTrustedKeyringSigners): documents are folded with client.E2E. Without keys the namespace is
 // skipped and the reason reported (Keys.Check, Keys.Status); ciphertext is
 // never consumed as content.
 //

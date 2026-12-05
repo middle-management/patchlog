@@ -579,8 +579,8 @@ func (x *E2E) writeConfig(ctx context.Context, ns string) (*e2eConfig, error) {
 // SealPatches seals patches for a write to ns/name on parent ("" for
 // genesis) under the resource's K_r of the namespace's current epoch
 // (§E.3.1), padded if the namespace pads, and returns the patch set to
-// send: [{"op":"sealed","value":"<JWE>"}]. The epoch key must be from a
-// sender the view trusts (SealKey). Keep the bytes until the write is
+// send: [{"op":"sealed","value":"<JWE>"}]. The epoch key must be from an
+// entry signed by a key the view trusts (SealKey). Keep the bytes until the write is
 // acknowledged: sealing again gives another id (§E.3.1). A view's first
 // sealing for ns/name reads its log to count the sealings under that K_r
 // (countOnce), and one past the message bound is ErrSealBound (§E.2.1).
@@ -2276,7 +2276,7 @@ func (x *E2E) prune(ctx context.Context, ns, name, horizon string) (*PruneResult
 	if err != nil {
 		return nil, err
 	}
-	// The snapshot is sealed only under a key from a trusted sender
+	// The snapshot is sealed only under a key from a trusted signer
 	// (SealKey, §E.3.2), of this namespace's epoch that the chain sets
 	// (§E.3.1), and pl names this namespace and at, the horizon or, at a
 	// tombstone horizon, its parent, the revision whose document it is

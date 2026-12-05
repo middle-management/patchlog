@@ -139,7 +139,7 @@ type ExportCmd struct {
 	UntypedRefs    bool     `arg:"--untyped-refs" help:"treat /r/… strings in untyped documents as references"`
 	ForeignParents bool     `arg:"--foreign-parents" help:"branch namespaces: start chains after their foreign parent (in requires) and list read-through resources as external, instead of including the base's history (always so for an e2e branch, §G.5.1)"`
 	JSON           bool     `arg:"--json" help:"print the export plan as JSON on stderr"`
-	Recipient      []string `arg:"--recipient,separate" help:"seal the bundle to this X25519 public key: a JWK file, or inline JSON (repeatable, §G.5.1.1)"`
+	Recipient      []string `arg:"--recipient,separate" help:"seal the bundle to this X-Wing public key (§12.10), as patchlog bundle keygen prints it: a JWK file, or inline JSON (repeatable, §G.5.1.1)"`
 	Plaintext      bool     `arg:"--plaintext" help:"write private or sealed content unsealed (§G.5.1: it should be sealed to its recipient)"`
 	Pad            bool     `arg:"--pad" help:"with --recipient: pad each sealed line to its size bucket (§E.2.2, §G.5.1.1)"`
 	Identity       string   `arg:"--identity" help:"private key (JWK) that unwraps the keys of sealed source namespaces, when the grant's enc names it (§E.2.3)"`

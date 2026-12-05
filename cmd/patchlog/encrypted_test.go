@@ -18,7 +18,7 @@ import (
 	"github.com/middle-management/patchlog/internal/sig"
 )
 
-// identityFiles writes a new X25519 identity to dir as NAME.jwk (private)
+// identityFiles writes a new X-Wing identity to dir as NAME.jwk (private)
 // and NAME.pub.jwk (public), as patchlog bundle keygen makes them, and
 // returns both paths.
 func identityFiles(t *testing.T, dir, name string) (priv, pub string) {

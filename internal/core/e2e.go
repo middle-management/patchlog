@@ -29,8 +29,10 @@ package core
 //     snapshots, no document cache; the $schema index (§6.1) sees nothing.
 //   - The keyring. The reserved resource "keyring" holds the keyring
 //     document (seal.KeyringV2, §E.3.2) in plaintext: epoch keys wrapped
-//     in HPKE auth mode, each entry naming its recipient (to) and the
-//     admin key that wrapped it (from) by thumbprint. Key-holding admin
+//     with X-Wing in HPKE base mode, each entry naming its recipient (to)
+//     and the admin key that signed it (from) by thumbprint, with that
+//     key's alg and the sig, which the server checks only for form; clients
+//     verify it. Key-holding admin
 //     clients write it with ordinary plaintext writes, which the gate
 //     checks as outside E3 plus seal.CheckKeyringV2, kids naming the
 //     namespace and epochs not after encryption.epoch (checkKeyring). It is

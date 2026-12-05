@@ -7,7 +7,8 @@ import (
 )
 
 // The root block may carry a recipient key for wrapped key responses
-// (§E.2.3); it must be an X25519 JWK, and narrowing blocks can't carry it.
+// (§E.2.3); it must be an X-Wing JWK of only kty "AKP", alg
+// "MLKEM768-X25519" and pub (v0.93), and narrowing blocks can't carry it.
 func TestEncField(t *testing.T) {
 	_, priv := GenerateKey()
 	jwk, rpriv, err := seal.GenerateRecipient()
@@ -23,8 +24,14 @@ func TestEncField(t *testing.T) {
 	if err != nil || d.Blocks[0].Enc == nil || string(d.Blocks[0].Enc.Bytes()) != string(rpriv.PublicKey().Bytes()) {
 		t.Fatalf("enc not parsed: %v", err)
 	}
-	for _, bad := range []any{"x", map[string]any{"kty": "OKP", "crv": "Ed25519", "x": jwk["x"]}, map[string]any{"kty": "OKP", "crv": "X25519", "x": "AAAA"},
-		map[string]any{"kty": "OKP", "crv": "X25519", "x": jwk["x"], "d": "secret"}} {
+	pub := jwk["pub"].(string)
+	for _, bad := range []any{"x",
+		map[string]any{"kty": "OKP", "crv": "X25519", "x": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ"},
+		map[string]any{"kty": "AKP", "alg": "ML-KEM-768", "pub": pub},
+		map[string]any{"kty": "AKP", "alg": "MLKEM768-X25519", "pub": pub[:1620]},
+		map[string]any{"kty": "AKP", "alg": "MLKEM768-X25519", "pub": pub, "priv": "secret"},
+		map[string]any{"kty": "AKP", "alg": "MLKEM768-X25519", "pub": pub, "key_ops": []any{}},
+		map[string]any{"kty": "AKP", "pub": pub}} {
 		root["enc"] = bad
 		if _, err := Mint(root, priv); err == nil {
 			t.Fatalf("enc %v accepted", bad)
