@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	plclient "github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/telemetry"
 )
 
@@ -18,8 +19,9 @@ import (
 // services are other origins, so the core relays reads for it:
 //
 //   - GET and HEAD only; any other method is 405 without reaching the
-//     service. Authorization and conditional request headers are forwarded,
-//     Cookie is not and Set-Cookie never comes back.
+//     service. Authorization and conditional request headers are forwarded
+//     (Authorization only over https, or plain http to loopback, §7
+//     Transport), Cookie is not and Set-Cookie never comes back.
 //   - The service's redirects (head pointers, checkpoints) come back
 //     rewritten under the prefix, so browsers follow them through the proxy.
 //   - Upstream Access-Control-* headers are dropped (the core's own
@@ -41,6 +43,9 @@ func (s serviceProxy) reverse(target string) (*httputil.ReverseProxy, error) {
 		return nil, fmt.Errorf("%s url %q: want http(s)://host[:port][/path]%s", s.name, target, s.hint)
 	}
 	base := strings.TrimSuffix(u.Path, "/")
+	// A credential goes on only over https, or plain http to loopback (§7
+	// Transport): elsewhere the service gets the request without it.
+	plain := !plclient.SecureURL(u)
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			rest := strings.TrimPrefix(pr.In.URL.Path, s.prefix)
@@ -49,6 +54,10 @@ func (s serviceProxy) reverse(target string) (*httputil.ReverseProxy, error) {
 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 			pr.Out.Host = u.Host
 			pr.Out.Header.Del("Cookie")
+			if plain {
+				pr.Out.Header.Del("Authorization")
+				pr.Out.Header.Del("Source-Authorization")
+			}
 			pr.SetXForwarded()
 		},
 		Transport: telemetry.Transport(&http.Transport{

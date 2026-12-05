@@ -70,3 +70,39 @@ func TestV093PrivateRevalidated(t *testing.T) {
 	e.clock.Advance(2 * time.Hour)
 	expectCode(t, cond(alice, nil), 401, "unauthenticated")
 }
+
+// Spec v0.93 §9 (CONFORMANCE scenarios 103, 126): in a sealed (E2) private
+// namespace a revision's JWE, alike for every reader, keeps a private
+// lifetime, as does the unfiltered namespace log range's one JWE; a
+// resource's log range, which §7.9 filters in place, never does: an
+// unrestricted reader's and a partial reader's (one JWE under its view's
+// key) are both private, no-cache, and neither carries a validator.
+func TestV093SealedLifetimes(t *testing.T) {
+	t.Parallel()
+	e := newSealedAuthEnv(t)
+	k := newKey("k")
+	e.mkNS("s", sealedDoc(map[string]any{"read": "grant", "keys": []any{k.entry("*")}}))
+	w := e.grant(k, "user:w", []string{"s"}, []string{"create", "append", "read"})
+	id := e.wr("s", "a", "", withNonce(addRoot(map[string]any{"v": 1.0})), w)
+	e.wr("s", "b", "", withNonce(addRoot(map[string]any{"v": 2.0})), w)
+	partial := e.grant(k, "user:p", []string{"s"}, []string{"read"},
+		map[string]any{"rules": []any{map[string]any{"op": "test", "path": "/resource", "value": "a"}}})
+
+	r := e.get("/r/s/a/rev/"+id, w)
+	expect(t, r, 200)
+	if !isJOSE(r) || r.H.Get("Cache-Control") != "private, max-age=300" {
+		t.Fatalf("sealed revision: %v", r.H)
+	}
+	r = e.get("/ns/s/rev/"+e.nsHead("s", w)+"/log?since=", w)
+	expect(t, r, 200)
+	if !isJOSE(r) || r.H.Get("Cache-Control") != "private, max-age=300" {
+		t.Fatalf("sealed namespace range: %v", r.H)
+	}
+	for who, g := range map[string]string{"unrestricted": w, "partial": partial} {
+		r := e.get("/r/s/a/rev/"+id+"/log?since=", g)
+		expect(t, r, 200)
+		if r.H.Get("Cache-Control") != "private, no-cache" || r.H.Get("ETag") != "" || r.H.Get("Last-Modified") != "" {
+			t.Errorf("%s: the resource's log range: %v", who, r.H)
+		}
+	}
+}

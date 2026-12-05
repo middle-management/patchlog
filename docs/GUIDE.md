@@ -3705,7 +3705,7 @@ frozen, purged } ], "next"? }`, `no-store`, for operators and admin tools:
   a revocation); `403` for a grant its operator key's scope doesn't allow, as on any other
   request (§C.2 item 1); then `403` for a grant that carries `roles` in any block (an operator
   grant has no effective role), or has a block that carries `can` without `config` or carries
-  non-empty `rules` (v0.85). So `{"kid":"operator","sub":"op:admin","ns":["*"],
+  non-empty `rules` (v0.85). So `{"aud":…,"kid":"operator","sub":"op:admin","ns":["*"],
   "can":["config"],"exp":…}` lists, also narrowed by a block with only `via` and `exp` or with
   `"rules": []`, and the grant that created one namespace (`ns: ["docs"]`) doesn't. Under
   `serve --dev` it answers everyone.

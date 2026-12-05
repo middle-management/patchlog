@@ -161,7 +161,7 @@ func (s *Server) nsRevLog(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	s.writeLog(w, r, lg, ns, []string{"ns:" + ns})
+	s.writeLogAs(w, r, lg, ns, []string{"ns:" + ns}, true)
 }
 
 // nsGestures is GET /ns/{ns}/gestures/{gesture} (§7.4, optional): the
