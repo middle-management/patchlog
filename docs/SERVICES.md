@@ -1,6 +1,6 @@
 # Patch Log — Services
 
-Status: draft v0.93 · 2026-12-05. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
+Status: draft v0.94 · 2026-12-05. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
 
 **Scope.** Services that follow namespaces through the protocol's public API and answer queries over them:
 
@@ -166,7 +166,7 @@ The rest of Addendum E is in [SPEC.md](SPEC.md). This section binds a service th
 
 For services serving views derived from sealed and end-to-end namespaces, such as search results (Addendum A):
 
-- **Getting keys.** A service fetches epoch keys like any reader (§E.2.3), with its own key pair and a grant with `read`. At E3, one whose public key isn't a recipient in the namespace's `keyring` can derive nothing: it skips the namespace, says so in its status, and MUST NOT index ciphertext as if it were content. A `keyring` entry whose `sig` doesn't verify under a signing key it trusts for that namespace (§E.3.2) counts as no key.
+- **Getting keys.** A service fetches epoch keys like any reader (§E.2.3), with its own key pair and a grant with `read`. At E3, one whose public key isn't a recipient in the namespace's `keyring` can derive nothing: it skips the namespace, says so in its status, and MUST NOT index ciphertext as if it were content. A `keyring` entry whose `sig` doesn't verify under a signing key it trusts for that namespace, or for every namespace of the deployment (§E.3.2), counts as no key.
 - **What gets sealed.** Every value a view derives from such a namespace's content is sealed, such as facets, scores, snippets and fields. What §E.2.2 leaves in the clear stays so: names, ids, URLs and heads, and the view's own structure, `at`, `ns`, result order and pagination cursors. A cursor never encodes a sealed value, such as a sort key. Each plaintext sealed here is canonical JSON (§3.1), before any padding (§E.2.2).
 - **Whole-response sealing.** The service MAY serve the whole response as one JWE in the §E.2.2 format when all of these hold:
   - every sealed value in the response comes from one namespace that isn't public;

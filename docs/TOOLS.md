@@ -1,6 +1,6 @@
 # Patch Log — Tools
 
-Status: draft v0.93 · 2026-12-05. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
+Status: draft v0.94 · 2026-12-05. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
 
 **Scope.** Clients and tools that use the protocol's public API. A server needs nothing from this document.
 
@@ -30,8 +30,9 @@ Status: draft v0.93 · 2026-12-05. A companion to the [Patch Log specification](
 - **Frozen namespaces:** on `409 frozen` with a `successor`, load the resource there and replay the pending patch sets as on `412`.
 - **Combining changes under a rate limit:** while a save is in flight, collect edits into one pending patch set, the diff from the last saved revision, and send it when the response arrives. If that response is lost, first resend the in-flight set **unchanged** (§7.2). Past the retry window, a `412` to it may still mean it landed: it did if `sync(body.head)` meets the id it would have produced (§3.3), written by its own principal (submit, above), and it is then not resent. On `429`, wait for `Retry-After`. A combined set carries one `Gesture`, so its actions undo together (§11.2).
 - **Presence is out of scope** for the log (`ratePerResource`, §6.6). Use a side channel that admits a client with the same read decision as the resource (§C.5), stamps each message with the verified principal, and keeps nothing.
-- **Credentials** go only over `https`, or to loopback (§7 Transport): a client refuses to send a grant or cookie over plain `http` to any other host.
-- **Sign-out and account switch:** call `DELETE /edge-grants` for every prefix held, at the origin or service that issued it, whose answer also clears the browser's cache of that origin (`Clear-Site-Data: "cache"`, §C.5.4). Forget held grants and keys, and clear any cache of the client's own. Private responses revalidate anyway (§9); this removes them.
+- **Credentials** go only over `https`, or to loopback (§7 Transport): a client refuses to send a grant or cookie over plain `http` to any other host, unless configured to for that one origin with its declared network's ranges, and then only to an address in them (§7 Transport); never as a default for every host. Keys are read over plain `http` only from that origin: a `jwks_uri` outside it still needs `https` or loopback.
+- **Keys:** a client trusts a `keyring` signer (§E.3.2) for the namespaces it is configured with, or, configured so explicitly, for every namespace of a deployment; an admin trusts its own signing key only at the deployments it is configured to sign for, as an entry doesn't name its deployment (§E.3.2). Private key files are JWKs: an `AKP` key carries its seed in `priv` (RFC 9964), X-Wing's 32 bytes or ML-DSA-65's ξ; an `OKP` key carries `d` (RFC 8037).
+- **Sign-out and account switch:** call `DELETE /edge-grants` for every prefix held, at the origin or service that issued it, whose answer asks the browser to clear its cache of that origin (`Clear-Site-Data: "cache"`, §C.5.4), best effort when called from another origin. Forget held grants and keys, and clear the client's own caches anyway. Private plaintext revalidates anyway (§9); ciphertext kept for its `max-age` may stay until then, opening only with keys the client has forgotten.
 
 ### 11.1 Designing documents
 

@@ -1,6 +1,6 @@
 # Patch Log — Specification
 
-Status: draft v0.93 · 2026-12-05. See Changes at the end, and CHANGELOG.md for the full history.
+Status: draft v0.94 · 2026-12-05. See Changes at the end, and CHANGELOG.md for the full history.
 
 **Scope.** This document is the protocol: what a server stores, checks and answers. The core (§1–§10, §12, §13) specifies, implementation-neutrally, identity, validation, rules, the HTTP API with its filtered reads, caching, deletion, namespaces, atomic batches and branches for collaboratively edited JSON documents. Its addenda cover:
 
@@ -48,6 +48,8 @@ Terms in §2 and §2.1 are defined there.
 
 -
 Drafts promise no compatibility with data written under an earlier draft: a deployment may refuse or discard such data, and MUST NOT serve it under less protection than this draft gives that namespace's content, or where that would otherwise break one of this draft's invariants.
+
+  - **Upgrading to v0.93.** Sealed and end-to-end data, bundles and archives from before v0.93 are such data. End-to-end content and sealed bundles and archives are lost unless their keys are first exported with an earlier implementation. No migration path is defined, but a server may convert a sealed row as §E.2.2 Stored once allows, and grants without `aud` may have a transition (§C.1).
 
 ---
 
@@ -334,8 +336,6 @@ An id has two forms:
 -
 **Text form:** 33 characters, used in URLs, headers and JSON.
 
- 
-
 ```
 text(id) = "1" + base32lower(bytes(id))      -- 1 version char + 32 base32 chars
 ```
@@ -407,7 +407,7 @@ Config revision ids use the revision formula (§3.3) over the namespace document
 **Branch entries** are written in the **base's** chain (§7.6).
 
 -
-**`source`** is hashed with the entry. `origin` is present only for a source in another deployment (Addendum G), as that deployment's canonical origin in the form of §C.3, and `ids` has at most one member per batch item, named by its resource. A `source` of any other shape is `400` (`bad_input`), a request-shape error (§6.2).
+**`source`** is hashed with the entry. `origin` is present only for a source in another deployment (Addendum G), as that deployment's canonical origin in the form of §C.3, `https` or on loopback (one recorded before v0.93 is kept as recorded), and `ids` has at most one member per batch item, named by its resource. A `source` of any other shape is `400` (`bad_input`), a request-shape error (§6.2).
 
 -
 **Batch entries** (§7.5) list the batch's config change first, if it has one, then one `head` or `tombstone` entry per resource, in request order, each with the resource's **final** entry. Intermediate revisions are in the resource logs.
@@ -541,7 +541,7 @@ for branches, persist `base` and answer "what was this resource's head as of nam
 -
 after a namespace purge, retain its name and the id of its `purge-ns` entry, and nothing else of it: no chain, entry, author, grant reference, id or parent link (§8.5). A base's `branch` entry (§3.5), its name, `at` and `target` included, is the base's, kept while the base is (§7.4 `/branches`)
 
-How things are stored is the implementation's choice, compressed or encrypted (§E.1) included, as long as nothing observable changes: reads serve the exact canonical bytes, and ids and limits are computed over them. Storage that can't be reached for now answers `503` (`unavailable`, §12.1), and a log page may end early (§7.1).
+How things are stored is the implementation's choice, compressed or encrypted (§E.1) included, as long as nothing observable changes: reads serve the exact canonical bytes, and ids and limits are computed over them. Storage that can't be reached for now, the database included, answers `503` (`unavailable`, §12.1), and a log page may end early (§7.1). A fault that waiting won't mend is `500`.
 
 ---
 
@@ -729,7 +729,7 @@ Without them the revision is unreadable by the writer.
 The order of checks at the gate is normative.
 
 -
-Only request-shape errors, which no state influences, may come before step 1. They do come there, as the request's own answer, never a batch item's: malformed names or URLs, content types, header and body syntax, and the size of what is read (`400`, `413`, `415`, and a grant's request-shape `401`s of §C.2 item 1).
+Only request-shape errors, which no state influences, may come before step 1. They do come there, as the request's own answer, never a batch item's: malformed names or URLs, content types, header and body syntax, and the size of what is read (`400`, `413`, `415`, and a grant's request-shape `401`s of §C.2 item 1). A request that ignores the grant (§7) gets none of the grant's, a `413` included, except at a purged namespace (§8.5).
 
 -
 This holds unless an endpoint fixes its own order, as blob uploads do (§7.8).
@@ -1349,16 +1349,19 @@ At E2, a sealed revision's, namespace document's or blob's `ETag` adds `.{e}`, t
 In `X-Revision`, `X-Namespace-Revision`, `X-Config-Revision`, `X-Log-Next` and `Last-Event-ID`, an id is unquoted.
 
 -
-**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.93", "auth": "grants" }`: the deployment's canonical origin (§C.3), which its grants name in `aud` (§C.1), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
+**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.94", "auth": "grants" }`: the deployment's canonical origin (§C.3), which its grants name in `aud` (§C.1), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
 
 -
-**Transport.** Every request carrying a credential (a grant in `Authorization` or `Source-Authorization`, an edge-grant cookie or signed URL, an edge's verification headers, §C.5.3), every response of a private namespace, and every read of keys a verifier trusts (`GET /`, `jwks_uri`, §C.4) travels over TLS on every hop, the onward hop after a proxy, load balancer or edge ends TLS included, but one over loopback (`127.0.0.0/8`, `::1`, or `localhost` resolved only to them) or a Unix-domain socket.
+**Transport.** Every request carrying a credential (a grant in `Authorization` or `Source-Authorization`, an edge-grant cookie or signed URL, an edge's verification headers, §C.5.3), every response of a private namespace, and every read of keys a verifier trusts (`GET /`, `jwks_uri`, §C.4) travels over TLS on every hop, the onward hop after a proxy, load balancer or edge ends TLS included, but one over loopback (`127.0.0.0/8`, `::1`, or `localhost` resolved only to them), a Unix-domain socket or a declared network.
 
   -
-A canonical origin is `https`, or `http` on loopback only, for development (§C.3).
+A **declared network** is address ranges whose traffic an operator protects by other means, such as an encrypting mesh, WireGuard or a private link. It is configuration, off by default, and SHOULD be logged at startup. A hop is in it when its connection's own TCP peer address is in a range and it arrived over the protecting mesh, tunnel or link; a forwarding header (`X-Forwarded-For`, `Forwarded`) never counts. A range holds no address that relays plain traffic from outside it, such as a NAT gateway, a node port or a proxy listening outside it.
 
   -
-Clients, services and tools never send a credential over plain `http` but to loopback (§11). Origins, edges and services treat one that reaches them so other than over loopback or a Unix-domain socket as absent.
+A canonical origin is `https`, or `http` on loopback only, for development, or where every client reaches the deployment from within its declared network, its host a name no other deployment uses, as `aud` tells deployments apart by origin alone (§C.3).
+
+  -
+Clients, services and tools never send a credential over plain `http`, nor trust keys read so (`GET /`, `jwks_uri`, §C.4), but to loopback, or to an origin each is configured for with its declared network's ranges, that origin alone (a `jwks_uri` outside it never) and only at an address in those ranges, never by default for every host (§11). Origins, edges and services treat one that reaches them so other than over loopback, a Unix-domain socket or their own declared network as absent.
 
   -
 TLS SHOULD use a hybrid post-quantum key exchange, such as X25519MLKEM768.
@@ -1704,7 +1707,7 @@ It is `Cache-Control: no-store`.
 Each entry is `{ id, prev, kind, resource?, name?, at?, target?, schema?, entries?, source?, forced?, author, via?, grant?, gesture?, undoes?, gestures?, created }`. `prev` is the previous entry's id, `""` on the chain's first.
 
 -
-`schema`, on a `head` entry, a batch's included, is the `$schema` of its revision's document (§6.1), absent where it has none and at E3. It is recorded when the entry is written, kept through pruning and purge, and not hashed, in a batch's `entries` either (§3.5), so it is a hint: a consumer that verifies what it fetches (§10, §G.2) checks it against the revision before relying on it. Entries written before the server recorded it lack it.
+`schema`, on a `head` entry, a batch's included (one per resource, each on its head item), is the `$schema` of its revision's document (§6.1), absent where it has none and while the namespace is at E3, whatever the level it was written at. It is recorded when the entry is written, kept through pruning and purge, and not hashed, in a batch's `entries` either (§3.5), so it is a hint: a consumer that verifies what it fetches (§10, §G.2) checks it against the revision before relying on it. Entries written before the server recorded it lack it.
 
 -
 A single write's `head` or `tombstone` entry is derivable from its target: it hashes exactly `{ resource, kind, target }` (§3.5), and its `author`, `via` and `grant` are the target's (§5).
@@ -1765,7 +1768,7 @@ Pages carry the tag `heads:{ns}` (§8.3).
 It answers as that revision's `/heads` row for `{name}` says: the `302` for a `head`; for a `tombstone`, `410` as at the tombstone's `/rev/{id}` (§7.1); `404` where there is no row, or where `ns_id` isn't in the namespace's own chain (a base's is asked of the base). In a branch, `Location` is under the branch, read-through names included (§7.6).
 
 -
-It is one of the resource's URLs (§7 step 4, §C.2 item 5, §C.5): it needs `read` on the resource, judged on the revision the row names (§6.4.1), a failure answered as at that revision's `/rev/{id}`. A `purge` row answers `410` as the resource's other URLs do (§8.3), never `302`; a pruned target keeps its `302` (§8.6).
+It is one of the resource's URLs (§7 step 4, §C.2 item 5, §C.5): the read check for the URL, its rules on `/doc` set aside (§6.4.1 `read`), comes before `ns_id` and the row are looked up, as at `/r/{ns}/{name}/rev/{id}`; then it needs `read` on the resource, judged on the revision the row names (§6.4.1), a failure answered as at that revision's `/rev/{id}`. A `purge` row answers `410` as the resource's other URLs do (§8.3), never `302`; a pruned target keeps its `302` (§8.6).
 
 -
 Of edge grants, only a `/ns/{ns}` cookie covers it (§2.1); other readers send their grant in `Authorization` (§9).
@@ -2581,7 +2584,7 @@ To recreate from scratch, restore with a root `replace`, if namespace rules allo
 **Responses.** All `/r/{ns}/{name}/…` URLs then return `410`, before a `not_offered`. They do so once the caller passes the read check for that URL, its rules on `/doc` set aside (§6.4.1 `read`), or, for a write, step 1 of §6.2. Until then a read answers as for a resource the caller can't read (§7 step 4).
 
 -
-**CDN.** The CDN is purged by tag (§9), `heads:{ns}` included (§7.4), and `ns:{ns}` once a view of the namespace has been served (§7.9), never by id, in each branch a purge reaches too, or by the base's tags where §9 Branches allows.
+**CDN.** The CDN is purged by tag (§9), `heads:{ns}` included (§7.4), and `ns:{ns}` once a view of the namespace has been served (a request admitted under its prefix, §7.9), never by id, in each branch a purge reaches too, or by the base's tags where §9 Branches allows.
 
 -
 **Branches.** A purge propagates to the **same name in every branch** of the namespace, recursively, successor generations included, whether the branch reads it through or has its own chain for it.
@@ -2881,7 +2884,7 @@ Once no cache its purges reach holds a branch's response without them, those cac
 **Downstream** responses that aren't `no-store` carry `Cache-Control: private, no-cache`: a browser may store them, but revalidates before every reuse. A conditional read (§7.1) is answered `304` only where the answer its own grant or cookie gets now carries the validator it names, and otherwise as without the condition. A filtered answer (§7.9) carries no validator its unfiltered form or another view's has.
 
   -
-A body that is ciphertext only (a JWE or a sealed blob, §E.2.2) and alike for every reader its URL admits carries `private` with a `max-age` no longer than its public class's instead, as opening it needs keys (§E.2.3). A resource's log range or long-poll answer, which §7.9 filters in place, never is.
+A body that is ciphertext only (a JWE or a sealed blob, §E.2.2) and alike for every reader its URL admits carries `private` with a `max-age` no longer than its public class's instead, as opening it needs keys (§E.2.3). Those are a sealed revision or namespace document, a sealed grant (`/ns/{ns}/grants/{gid}`), a sealed or end-to-end blob, an end-to-end snapshot, the unfiltered namespace log's sealed ranges, and an index result sealed whole. Filtered answers (§7.9), a resource's log range or long-poll answer among them, stay `private, no-cache`.
 
   -
 Neither retracts a copy a reader saved. Clients clear their cache at sign-out (§C.5.4, §11).
@@ -3269,7 +3272,7 @@ Tags are `{kind}:{value}` (§9).
 
 ### 12.10 Algorithms
 
-**Signatures.** Every signing key and signature names its `alg` (§C.3.1, §C.4, §C.8, §E.3.2); one of another `alg` is refused as the citing section says. Lengths are of base64url without padding.
+**Signatures.** Every signing key and signature names its `alg` (§C.3.1, §C.4, §C.8, §E.3.2); one of another `alg`, compared exactly, is refused as the citing section says. Lengths are of base64url without padding.
 
 | `alg` | Algorithm | JWK | `pub`, signature | Signs |
 |---|---|---|---|---|
@@ -3353,7 +3356,7 @@ A **grant** is a signed token presented as `Authorization: Bearer <grant>`. It c
 `kid`: the signing key's id in the namespace document
 
 -
-`aud`: in the root block only, the canonical origin of the deployment the grant is for, exactly as its `GET /` gives it (§7, §C.3), checked as §C.2 and §C.6 say
+`aud`: in the root block only, a string: the canonical origin of the deployment the grant is for, exactly as its `GET /` gives it (§7, §C.3), checked as §C.2 and §C.6 say. A string of any other form simply names another deployment
 
 -
 `sub`, `groups`: the principal's identity, taken from the **root block only**
@@ -3387,7 +3390,11 @@ A **grant** is a signed token presented as `Authorization: Bearer <grant>`. It c
 
 -
 
-**Narrowing only restricts.** A narrowing block may reduce `ns`, `can` and `roles`, set a later `nbf` or an earlier `exp`, and add `rules` and a `via`. It carries no other member, and one it leaves out restricts nothing. A root block MUST carry `kid`, `aud`, `sub`, `ns` and `exp`, and only members listed above for it. A block that breaks this makes the grant invalid (`401`); values that don't narrow, other than `"*"`, restrict nothing more (§C.2). In `ns`, `"*"` is `401` in a narrowing block, an operator grant's included, and in a root block no operator key signs (§C.4).
+**Narrowing only restricts.** A narrowing block may reduce `ns`, `can` and `roles`, set a later `nbf` or an earlier `exp`, and add `rules` and a `via`. It carries no other member, and one it leaves out restricts nothing. A root block MUST carry `kid`, `aud` (but as Grants from before `aud` allows), `sub`, `ns` and `exp`, and only members listed above for it. A block that breaks this makes the grant invalid (`401`); values that don't narrow, other than `"*"`, restrict nothing more (§C.2). In `ns`, `"*"` is `401` in a narrowing block, an operator grant's included, and in a root block no operator key signs (§C.4).
+
+-
+
+**Grants from before `aud`.** A deployment that accepted grants under an earlier draft MAY, after upgrading to v0.93, accept a root block without `aud` as if it carried its own, logging each. Its upgrade time is when it first ran v0.93 or later, recorded once. This lasts until a configured end no later than that time plus the longest `maxTtl` its keys then in force had, and only for a grant whose key was then in force with a `maxTtl` (§C.4), its `exp` no later than that time plus that `maxTtl`. An edge grant exchanged for one expires by then. Its services follow the same end, none of their own. A root block whose `aud` is present and isn't the deployment's is always `401`. After the end this has no effect.
 
 -
 
@@ -3582,7 +3589,7 @@ This guard runs first at step 6, after any namespace-document validation (§7.4)
 **Stored grant form.** The server stores each grant in a **non-bearer** form that no longer verifies as a credential (§C.8).
 
 -
-**Optional author signatures.** A client MAY sign `sha256("patchlog-sig-v2\n" ‖ origin ‖ 0x0A ‖ ns ‖ 0x0A ‖ name ‖ 0x0A ‖ bytes(parent) ‖ 0x0A ‖ canonical(patches))` with its own key and send `Signature: <alg>:<kid>:<sig>`. `origin` is the deployment's canonical origin in RFC 6454 ASCII serialisation (`scheme://host[:port]`, the scheme `https`, or `http` on loopback only (§7 Transport), lowercase, default port omitted), as published at `GET /` (§7).
+**Optional author signatures.** A client MAY sign `sha256("patchlog-sig-v2\n" ‖ origin ‖ 0x0A ‖ ns ‖ 0x0A ‖ name ‖ 0x0A ‖ bytes(parent) ‖ 0x0A ‖ canonical(patches))` with its own key and send `Signature: <alg>:<kid>:<sig>`. `origin` is the deployment's canonical origin in RFC 6454 ASCII serialisation (`scheme://host[:port]`, the scheme `https`, or `http` on loopback or for a declared network only (§7 Transport), lowercase, default port omitted), as published at `GET /` (§7).
 
   -
 The input is the **full** digest.
@@ -3997,7 +4004,7 @@ One covering cookie is enough. A request that fails any check is forwarded witho
 
 ### C.5.4 Withdrawing edge grants
 
-`DELETE /edge-grants?prefix=…`, `prefix` repeatable and taken from the `prefixes` issuance returned, answers `204`, `no-store`, with an expired `Set-Cookie` of the same name and attributes for each prefix named, once even if it is named twice, and `Clear-Site-Data: "cache"`, so the browser also drops its stored responses from that origin (§9).
+`DELETE /edge-grants?prefix=…`, `prefix` repeatable and taken from the `prefixes` issuance returned, answers `204`, `no-store`, with an expired `Set-Cookie` of the same name and attributes for each prefix named, once even if it is named twice, and `Clear-Site-Data: "cache"`, so a browser that applies it also drops its stored responses from that origin (§9); clients don't rely on it (TOOLS §11).
 
 -
 A request without `prefix`, or with one that isn't an edge prefix (§2.1), is `400` (`bad_input`).
@@ -4094,6 +4101,9 @@ Biscuit's Datalog is not evaluated. Whoever checks a grant verifies the signatur
 
   -
 A library that signs a new token's authority block over version 0 can still verify and narrow grants, but can't mint them.
+
+-
+**Block version.** Blocks are minted at Biscuit version 3. A verifier accepts any version Biscuit defines, refusing a block by what it carries (above), not by its version.
 
 -
 **Keys.** Every signature in the token is Ed25519, including the ephemeral keys that sign narrowing blocks, verified strictly (RFC 8032, with `S < L`). A token using any other algorithm is `401`. The root key is named by `kid` inside the root block, not by Biscuit's numeric `rootKeyId`. A wrong `kid` fails verification like any bad signature.
@@ -4323,7 +4333,7 @@ The epoch in force at a namespace entry is the `encryption.epoch` of the namespa
 
 -
 
-**Stored once, served forever.** Sealed bytes for a revision, a document, a resource log entry or a grant are produced once, stored, and served identically forever, so `304`s and caching work as without sealing. A sealed revision or namespace document has `ETag: "{id}.{e}"`, as a sealed blob does (§7).
+**Stored once, served forever.** Sealed bytes for a revision, a document, a resource log entry or a grant are produced once, stored, and served identically forever, so `304`s and caching work as without sealing. A row an earlier draft sealed MAY be converted instead (Reading this spec), if the resource's cache tags are purged before the converted bytes are served, and a conditional read naming the row's `ETag` gets the converted bytes (`200`), never `304`, so that no cache keeps the old bytes as current, a browser's included. A sealed revision or namespace document has `ETag: "{id}.{e}"`, as a sealed blob does (§7).
 
 -
 Namespace log ranges (§7.4) are the exception. A deployment MAY keep only some, oldest evicted first, and seal an evicted range again on request, with fresh bytes, under the `K_n` and `pad` setting current then, from the same plaintext.
@@ -4709,7 +4719,7 @@ Each entry has only these members: `kid` naming this namespace and an epoch no l
 No two entries are for one `kid` and `to`. A document that breaks this or the form above is `422` (`invalid`), so a branch's first `keyring` write drops the entries it reads through.
 
     -
-A client opens and seals only under a key whose `sig` verifies under a signing key it trusts to distribute keys at this deployment for the namespace the entry's `kid` names, which `from` names, configured out of band with its public key and `alg`, the entry's `alg` being that one: anyone can wrap to a thumbprint, the server included.
+A client opens and seals only under a key whose `sig` verifies under a signing key it trusts to distribute keys at this deployment for the namespace the entry's `kid` names, or for every namespace of the deployment, which `from` names, configured out of band with its public key and `alg`, the entry's `alg` being that one: anyone can wrap to a thumbprint, the server included.
 
     -
 The `keyring` is written in plaintext, and checked and pruned as outside E3, without `snapshot` (§6.2, §8.6). Rules on `/resource` (§6.4) decide who may write it.
@@ -4973,7 +4983,7 @@ A sealed bundle (`application/vnd.patchlog.sealed-bundle+jsonl`) encrypts a bund
 
 -
 
-**Envelope line.** `id` is 128 random bits, base64url without padding. The content key `K_b` is 256 random bits, wrapped for each recipient as keys are in §E.2.3, but with the `info` `"patchlog-bundle-v1" ‖ 0x0A ‖ id`, `id` as its 22 ASCII characters. A recipient's `kid` is its thumbprint (§E.2.3), and its `suite` names that HPKE suite (§12.10); a reader opens no recipient with another `suite`.
+**Envelope line.** `id` is 128 random bits, base64url without padding. The content key `K_b` is 256 random bits, wrapped for each recipient as keys are in §E.2.3, but with the `info` `"patchlog-bundle-v1" ‖ 0x0A ‖ id`, `id` as its 22 ASCII characters. A recipient's `kid` is its thumbprint (§E.2.3), and its `suite` names that HPKE suite (§12.10); a reader skips a recipient with another `suite`, which doesn't make the envelope malformed, and a bundle with no recipient it can open can't be opened.
 
 -
 
@@ -5030,7 +5040,7 @@ A namespace flag such as `export: false`, a policy statement that well-behaved d
 
 # Addendum I — Test vectors (normative)
 
-Values that §1 requires implementations to agree on byte for byte, each computed by the reference implementation and recomputed independently from the text, unless its section or §I.28 says it awaits the reference's confirmation. IVs and other random values are fixed for reproducibility. Byte strings are hex unless marked otherwise, and JSON is in canonical form (§3.1). A conforming implementation reproduces every value here for each part it implements, and rejects every input marked as rejected. An input marked illustrative or as a test only, such as I.9's lines, is a byte input only, not content a conforming deployment writes or accepts.
+Values that §1 requires implementations to agree on byte for byte, each computed by the reference implementation and recomputed independently from the text, unless §I.28 says it is a construction from the text. IVs and other random values are fixed for reproducibility. Byte strings are hex unless marked otherwise, and JSON is in canonical form (§3.1). A conforming implementation reproduces every value here for each part it implements, and rejects every input marked as rejected. An input marked illustrative or as a test only, such as I.9's lines, is a byte input only, not content a conforming deployment writes or accepts.
 
 ## I.1 Canonical JSON (§3.1)
 
@@ -5246,7 +5256,7 @@ HPKE seals to the recipient in base mode, its `EncapsulateDerand` taking the 64 
 | `K_r` | `"patchlog-key-v1\ndemo#3\nderby"` | `fd35188b1a7ffe1932bbef8df12a2b04769aa1e89e929893875c708e71c86c1037a0258af0c3e3dcc559ac695a8604c2` |
 | `K_view` | `"patchlog-key-v1\ndemo#3\nview:17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm"` | `d40cc98c6e00edd0a89f81544c5387b222c5b5aa040614a4b1e4ca199b057c02a3b0ec86226b369a486841dec923f0eb` |
 
-`wrapped` is the encapsulated key followed by the ciphertext, 1168 bytes. The admin signs the `K_e` wrap as the `keyring` entry whose `c`, with that `wrapped` in full (sha-256 `b61ca03128c052e42785175c936deddd2190484aa7fd929b82d5ca47ab59636a`), is
+`wrapped` is the encapsulated key followed by the ciphertext, 1168 bytes. The admin signs the `K_e` wrap as the `keyring` entry whose `c` (with that `wrapped` in full; `c`'s sha-256 `b61ca03128c052e42785175c936deddd2190484aa7fd929b82d5ca47ab59636a`) is
 
 ```
 {"alg":"Ed25519","from":"WeVHjIQTOLKu-P74oC-WL-MNn_sLM5CvrzuMjDFC3-s","kid":"demo#3","to":"Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0","wrapped":"…"}
@@ -5679,7 +5689,7 @@ QAWyN2BlyV118_IgQV-zsRK-gTg0nZgNmEjyALe8lccOrwGdjbes6WWbPDtAyUHdIieEpchT82PMCPHZ
 amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 ```
 
-The root block has no `aud`: v0.92's I.14 token.
+The root block has no `aud`: v0.92's I.14 token, refused outside a transition (§C.1 Grants from before `aud`).
 
 ```
 EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
@@ -5767,7 +5777,7 @@ Each of these changes to I.20's bundle rejects it whole:
 | Change | sha-256 of the bundle | Rule |
 |---|---|---|
 | the grant line's `grant`, and both history lines', is `1gvqbp3ewqo2renj3kzciiqbmhyg2aipy`, the id of I.21's `ops-2027` root block | `b8056df2e52548e52607f78d43da41e2be4e329c821454e8a343e623457f79a2` | a grant line whose `grant` isn't the id of its `root` |
-| the grant line's `stored` is the authority block of I.21's token whose root block string isn't canonical (`sub` first), validly signed | `57e9db77b53b3848c5e56a62501741a6898d2577f0722c0939d1fa47cc43cb31` | a grant line whose `stored` block's `grant_block` isn't `canonical(root)` |
+| the grant line's `stored` is the authority block of I.21's token whose root block string isn't canonical (`sub` before `aud`), validly signed | `57e9db77b53b3848c5e56a62501741a6898d2577f0722c0939d1fa47cc43cb31` | a grant line whose `stored` block's `grant_block` isn't `canonical(root)` |
 | the header with `"x-note":"hi"` | `76ea1bc6e1e4f443b0aa1035952055032de94fe4c8c0a70ee9ccd2be8af8d387` | a member §G.4.1 doesn't define |
 | the grant line's `key.kid` is `ops-2027` | `6b86663e391e1f28e44f1268075cd122330561037a43f29bca4d413df46a8a8d` | a grant line whose `key` has a `kid` other than `root.kid` |
 | the grant line's `key.pub` is `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc`, the key of seed `20 21 … 3f` (§I.21's `ops-2027`) | `6314d15ca8bd46b3e807f255c6f9c2d8f316e8db267619dd1b6875b0d2cf4cf4` | a grant line whose `key` doesn't verify the `stored` block |
@@ -5857,28 +5867,24 @@ Rejected: the range's JWE with the unfiltered range's `pl`, without `view`, in i
 
 Still missing: a sealed Biscuit token accepted (§C.8).
 
-Awaiting the reference's confirmation, recomputed from the text alone for v0.93: I.12's X-Wing wraps and signed `keyring` entry, I.17's envelope and whole-file values, I.4's `ML-DSA-65` signature, and every value over the root block's `aud` (I.4's grant id, I.13's grant row, I.14, I.19–I.22, I.24 and I.27's range).
+Every value of this addendum is the reference's, but I.21's tokens other than the last two (a missing `aud`, another deployment's). Those are constructions from the text, each refused where I.21 says.
 
 ---
 
 ## Changes
 
-The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.92:
+The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.93:
 
-- **v0.93:** an external security review's three findings, post-quantum key wrapping, and the reference's notes on v0.92 answered.
+- **v0.94:** the reference's notes on v0.93 answered, with a declared network and a transition for grants from before `aud`.
 
-  - **Grants are bound to their deployment.** A root block carries `aud`, the deployment's canonical origin as `GET /` reports it; the origin and every service that verifies grants check it, before the `ns` check (`401`). History signed before v0.93 still verifies.
+  - **Declared networks** (§7 Transport). An operator may declare address ranges whose traffic it protects by other means (an encrypting mesh, WireGuard, a private link). Credentials over plain `http` from a connection whose own peer address is in a range are kept; a forwarding header never counts. A canonical origin may be `http` only where every client reaches it from within the network, and clients send credentials over plain `http` only to an origin each is configured for, never by default.
 
-  - **Private plaintext in browsers** is `private, no-cache`: stored, but revalidated against the current grant before every reuse (`304` where still allowed). Bodies that are the same for every reader of a URL, such as sealed ciphertext, keep their lifetimes. Withdrawing edge grants answers `Clear-Site-Data: "cache"`.
+  - **Grants from before `aud`** (§C.1). After upgrading, a deployment MAY accept a root block without `aud` until a configured end no later than the upgrade plus the longest `maxTtl` of its keys, logging each. A present `aud` that isn't the deployment's is always `401`.
 
-  - **Transport.** Outside development, every request carrying a credential and every private response uses TLS on every hop that isn't loopback, the hop behind a reverse proxy included; canonical origins are `https`, and clients send credentials over plain `http` to loopback only. Hybrid post-quantum key exchange is recommended.
+  - **Upgrading to v0.93** (Reading this spec). Sealed and end-to-end data, bundles and archives from before v0.93 fall under the earlier-drafts rule, and are lost unless their keys are first exported with an earlier implementation.
 
-  - **Post-quantum key wrapping.** Every wrap (`/keys` answers, end-to-end `keyring` entries, sealed bundles and archives) is HPKE base mode with X-Wing (ML-KEM-768 + X25519), HKDF-SHA256 and AES-256-GCM. An `enc` key is an X-Wing public key (`kty: "AKP"`, `alg: "MLKEM768-X25519"`). A `keyring` entry is a base-mode wrap signed by an admin key; clients and services use it only once its signature verifies.
+  - **Notes.** Origins a deployment records are `https` or loopback. A non-origin `aud` is another deployment's. §9 lists the answers alike for every reader. A recipient of another `suite` is skipped. Grants are minted at Biscuit block version 3. A read that ignores the grant gets none of its shape errors, but at a purged namespace. At `/ns/{ns}/rev/{ns_id}/r/{name}` the reader's check comes first. A database outage is `unavailable`. An earlier draft's sealed row may be converted once its cache tags are purged. TOOLS names private key files' forms, and allows trust in a signer for every namespace of a deployment. Sign-out clears a client's own caches.
 
-  - **Algorithms (§12.10).** `Ed25519` and `ML-DSA-65` (pure, empty context) are registered; our own signatures may use either, while operator and namespace keys stay Ed25519, the only algorithm Biscuit grants carry. §C.8 lists what any grant encoding must provide, and says a grant is checked by §C.2 on its JSON blocks, never by a Biscuit authorizer. Operator and namespace keys SHOULD be replaced within months and grants kept short-lived.
+  - **Vectors.** The reference has confirmed the values v0.93 recomputed, so §I.28 no longer lists them.
 
-  - **Notes.** A client checks, before rebasing, that a revision with its id exists and was written by its own principal. The index orders a malformed grant's `401`/`413` before a purged namespace's `410`, as the origin does.
-
-  - **Vectors.** §I.4, §I.12, §I.14, §I.17, §I.19–§I.22 and §I.24 are recomputed for `aud` and X-Wing; the new values await the reference's confirmation.
-
-  - **The reference changes:** `aud`, the caching and transport rules, X-Wing wraps and `enc` keys, signed `keyring` entries, the algorithm registry, and the notes' items.
+  - **The reference changes:** per-origin client opt-in, the bounded `aud` transition, and the notes' items.
