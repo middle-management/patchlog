@@ -240,7 +240,7 @@ type serveCmd struct {
 	Addr               string        `arg:"--addr" default:":8080" help:"listen address"`
 	DB                 string        `arg:"--db,env:PATCHLOG_DB" default:"patchlog.db" placeholder:"PATH|URL" help:"SQLite database path, or a Postgres URL (postgres://user:pass@host/db, Addendum D.8)"`
 	BlobDir            string        `arg:"--blob-dir,env:PATCHLOG_BLOB_DIR" placeholder:"DIR" help:"directory blob bytes are stored in; default <db>.blobs next to a SQLite file. On Postgres every instance must share it (a shared volume); without one, bytes are stored in the database"`
-	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1)"`
+	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1), which GET / publishes and every grant names in aud (§C.1): https, or http on loopback only, for development (§7 Transport)"`
 	Dev                bool          `arg:"--dev" help:"disable authentication (development only); X-Author names the author"`
 	Playground         bool          `arg:"--playground" default:"true" help:"serve the web playground at /playground/ (--playground=false to turn it off)"`
 	InlinePDF          bool          `arg:"--inline-pdf" help:"serve application/pdf blobs for inline display, without the sandbox that blanks Chromium's viewer, instead of with Content-Disposition: attachment (§7.8)"`
@@ -288,6 +288,7 @@ type serveCmd struct {
 	edgeArgs
 	corsArgs
 	shutdownArgs
+	tlsArgs
 }
 
 // validationSteps checks --max-validation-steps, of serve and of the
@@ -302,6 +303,9 @@ func validationSteps(n int) (int, error) {
 }
 
 func (a *serveCmd) run(string) {
+	if err := checkOrigin(a.Origin); err != nil {
+		log.Fatal(err)
+	}
 	ev := edgeVerifier(a.EdgeSecret, a.EdgeHeader, a.EdgePrefixHeader)
 	cookies, warn, err := edgeGrantCookies(a.EdgeGrantKid, a.EdgeGrantKey, ev, &a.corsArgs)
 	if err != nil {
@@ -443,14 +447,21 @@ func (a *serveCmd) run(string) {
 	if a.InlinePDF {
 		sopts = append(sopts, server.WithInlinePDF())
 	}
-	srv := &http.Server{Addr: a.Addr, Handler: a.corsArgs.wrap(handler(server.New(e, sopts...), a.Playground, indexProxy, playground.Options{SchemaFetch: a.SchemaFetch, SchemaFetchHosts: splitList(a.SchemaFetchHosts)})), ReadHeaderTimeout: 10 * time.Second}
+	h := a.corsArgs.wrap(handler(server.New(e, sopts...), a.Playground, indexProxy, playground.Options{SchemaFetch: a.SchemaFetch, SchemaFetchHosts: splitList(a.SchemaFetchHosts)}))
+	if !a.Dev {
+		h = plainCredentials(h, a.EdgeHeader, a.EdgePrefixHeader)
+	}
+	srv := &http.Server{Addr: a.Addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	ls := a.shutdownArgs.server("patchlog", srv, e.Ping)
 	sigCtx, sigs := shutdownSignals("patchlog")
 	ln, err := net.Listen("tcp", a.Addr)
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("patchlog %s listening on %s (origin %s, dev=%v)", version, a.Addr, a.Origin, a.Dev)
+	if ln, err = a.tlsArgs.listener(ln); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("patchlog %s listening on %s (origin %s, dev=%v, tls=%v)", version, a.Addr, a.Origin, a.Dev, a.TLSCert != "")
 	if a.Playground {
 		log.Printf("playground: %s%s", localURL(a.Addr), playground.Prefix)
 	}

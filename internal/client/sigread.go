@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/middle-management/patchlog/internal/jsonv"
@@ -29,8 +30,13 @@ type OperatorKey struct {
 // Ed25519 keys with a kid are left out. A body that isn't a JWK Set, an
 // object whose "keys" is an array (`{}`, a proxy's JSON error page), is
 // an error, never an empty set: callers that check grants against the
-// operator keys would take every grant for a namespace's.
+// operator keys would take every grant for a namespace's. Keys a verifier
+// trusts are read over https, or plain http to loopback only (§7
+// Transport): any other read is refused (ErrPlainHTTP).
 func (c *Client) OperatorKeys(ctx context.Context) ([]OperatorKey, error) {
+	if u, err := url.Parse(c.base); err != nil || !SecureURL(u) {
+		return nil, fmt.Errorf("%w: GET / of %s gives keys a verifier trusts", ErrPlainHTTP, c.base)
+	}
 	r, err := c.do(ctx, "GET", "/", nil, nil)
 	if err != nil {
 		return nil, err
@@ -70,10 +76,14 @@ func (c *Client) OperatorKeys(ctx context.Context) ([]OperatorKey, error) {
 		}
 		body = jr.body
 	default:
-		// Another host: public, so no credentials go along.
+		// Another host: public, so no credentials go along, but over
+		// TLS, or to loopback (§7 Transport).
 		req, err := http.NewRequestWithContext(ctx, "GET", uri, nil)
 		if err != nil {
 			return nil, err
+		}
+		if !SecureURL(req.URL) {
+			return nil, fmt.Errorf("%w: jwks_uri %s", ErrPlainHTTP, uri)
 		}
 		res, err := c.hc.Do(req)
 		if err != nil {
