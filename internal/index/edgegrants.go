@@ -1907,6 +1907,11 @@ func (ix *Index) exchangeGrant(ctx context.Context, token string, reached map[st
 		}
 		return nil, nil, &grant.AuthError{Status: 401, Msg: "the grant can't be decoded"}
 	}
+	if !grantcheck.HasAud(g) {
+		// Its edge grant would have to expire by the deployment's end of
+		// the transition, which the index doesn't know (§C.1).
+		return nil, nil, &grant.AuthError{Status: 401, Msg: "a root block without aud is exchanged for no edge grant here (§C.1): send it in Authorization"}
+	}
 	ex := &exchanged{subjects: map[string][]string{}, filters: map[string]*markerRec{}}
 	var (
 		markers []string

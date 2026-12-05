@@ -96,15 +96,15 @@ type keyringArgs struct {
 // services. It is defined with the bundle commands, which take it too.
 type credTransportArgs = bundle.CredTransportArgs
 
-// audGraceArgs is --accept-grants-without-aud-until, of serve, index and
-// dav: a transition for grants minted before v0.93, a deviation from §C.1.
+// audGraceArgs is serve's --accept-grants-without-aud-until: the
+// configured end of the transition for grants from before aud (§C.1),
+// which the engine clamps (core.Options.AcceptGrantsWithoutAudUntil).
 type audGraceArgs struct {
-	AcceptGrantsWithoutAudUntil string `arg:"--accept-grants-without-aud-until,env:PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL" placeholder:"TIME" help:"until this RFC 3339 time, accept a bearer grant whose root block has no aud, as minted before v0.93 (logged at most once a minute); one whose aud names another deployment is refused all the same, and after TIME the flag has no effect. A deviation from spec §C.1, for the time it takes to mint grants again"`
+	AcceptGrantsWithoutAudUntil string `arg:"--accept-grants-without-aud-until,env:PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL" placeholder:"TIME" help:"the end, an RFC 3339 time, of a transition for grants minted before v0.93 (spec §C.1 Grants from before aud): until then a bearer grant whose root block has no aud is accepted, each logged, if its key was in force when this deployment upgraded (first ran v0.93 or later, recorded once) with a maxTtl and its exp is no later than the upgrade plus that maxTtl. The end is clamped to the upgrade plus the longest maxTtl of the keys then in force (logged at startup); a deployment that held no data from an earlier draft when it upgraded accepts none. A present aud that isn't this deployment's is refused throughout; the index follows with --follow-aud-transition"`
 }
 
 // deadline parses --accept-grants-without-aud-until: zero without it. One
-// already past at now is logged as an error and ignored (zero), so a
-// forgotten flag changes nothing; otherwise a warning names it.
+// already past at now is logged as an error and ignored (zero).
 func (a audGraceArgs) deadline(now time.Time, logf func(string, ...any)) (time.Time, error) {
 	if a.AcceptGrantsWithoutAudUntil == "" {
 		return time.Time{}, nil
@@ -117,7 +117,6 @@ func (a audGraceArgs) deadline(now time.Time, logf func(string, ...any)) (time.T
 		logf("error: --accept-grants-without-aud-until %s is past: ignored, grants without aud are refused (§C.1)", t.UTC().Format(time.RFC3339))
 		return time.Time{}, nil
 	}
-	logf("warning: --accept-grants-without-aud-until %s: grants without aud (minted before v0.93) are accepted until then, a deviation from spec §C.1; those whose aud names another deployment are refused", t.UTC().Format(time.RFC3339))
 	return t, nil
 }
 

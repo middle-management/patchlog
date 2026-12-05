@@ -53,7 +53,6 @@ type davCmd struct {
 	MaxFileSize      byteSize `arg:"--max-file-size" default:"16 MiB" placeholder:"SIZE" help:"largest JSON file written (buffered whole) or file kept as a temporary file"`
 	MaxRawSize       byteSize `arg:"--max-raw-size" default:"64 MiB" placeholder:"SIZE" help:"largest raw file written (buffered whole): the deployment's blobSize, 64 MiB by default"`
 	credTransportArgs
-	audGraceArgs
 	shutdownArgs
 }
 
@@ -66,11 +65,8 @@ func (a *davCmd) run(string) {
 		log.Fatal("dav: --tls-cert and --tls-key go together")
 	}
 	tls := a.TLSCert != ""
-	noAudUntil, err := a.audGraceArgs.deadline(time.Now(), log.Printf)
-	if err != nil {
-		log.Fatal(err)
-	}
-	opt := dav.Options{AcceptGrantsWithoutAudUntil: noAudUntil, Namespaces: flat, InlinePDF: a.InlinePDF, CaseSensitive: a.CaseSensitive, Gateway: a.Gateway, FetchConcurrency: a.FetchConcurrency,
+	var err error
+	opt := dav.Options{Namespaces: flat, InlinePDF: a.InlinePDF, CaseSensitive: a.CaseSensitive, Gateway: a.Gateway, FetchConcurrency: a.FetchConcurrency,
 		CacheBytes: int(a.CacheSize), MaxFileSize: int(a.MaxFileSize), MaxRawSize: int(a.MaxRawSize), Logf: log.Printf}
 	copts := append([]client.Option{client.WithIdleConns(a.FetchConcurrency)}, a.credTransportArgs.Options()...)
 	if a.Gateway {

@@ -208,25 +208,19 @@ func (c *grantCache) put(token string, g *grant.Grant) bool {
 // bearer checks before anything else (§C.8), and its canonical origin,
 // which the root block's aud must be (§C.1, §C.2 item 1).
 func (e *Engine) grantLimits() grant.Limits {
-	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant, Aud: e.opt.Origin, AcceptMissingAud: e.audGraceOn()}
-}
-
-// audGraceOn reports whether a bearer without aud is accepted now
-// (Options.AcceptGrantsWithoutAudUntil, by the engine's clock).
-func (e *Engine) audGraceOn() bool {
-	d := e.opt.AcceptGrantsWithoutAudUntil
-	return !d.IsZero() && e.now().Before(d)
+	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant, Aud: e.opt.Origin, AcceptMissingAud: e.audTransitionOn()}
 }
 
 // audAccepted reports whether g, decoded earlier, may still be used for
-// its aud: it carries one, or the grace for grants without one is on.
+// its aud: it carries one, or the transition for grants without one is on
+// (audtransition.go).
 func (e *Engine) audAccepted(g *grant.Grant) bool {
-	return len(g.Blocks) == 0 || g.Blocks[0].Aud != "" || e.audGraceOn()
+	return len(g.Blocks) == 0 || g.Blocks[0].HasAud || e.audTransitionOn()
 }
 
 // cachedGrant is the verified grant kept for token, nil for none, or for
-// one without aud once the grace for such grants is over: it is decoded
-// again, and refused (§C.1).
+// one without aud once the transition for such grants is over: it is
+// decoded again, and refused (§C.1).
 func (e *Engine) cachedGrant(token string) *grant.Grant {
 	g := e.bearers.get(token)
 	if g == nil || !e.audAccepted(g) {
@@ -235,36 +229,8 @@ func (e *Engine) cachedGrant(token string) *grant.Grant {
 	return g
 }
 
-// keepGrant keeps g, verified, for token (grantCache.put); a grant without
-// aud newly kept is logged, at most once a minute (audGraceLog).
-func (e *Engine) keepGrant(token string, g *grant.Grant) {
-	if e.bearers.put(token, g) && len(g.Blocks) > 0 && g.Blocks[0].Aud == "" {
-		e.audGrace.note(e.now(), g.Blocks[0], e.opt.AcceptGrantsWithoutAudUntil)
-	}
-}
-
-// audGraceLog logs the grants accepted without aud, at most once a
-// minute, with the count of those not logged since.
-type audGraceLog struct {
-	mu      sync.Mutex
-	last    time.Time
-	skipped int
-}
-
-func (l *audGraceLog) note(now time.Time, root grant.Block, until time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !l.last.IsZero() && now.Sub(l.last) < time.Minute {
-		l.skipped++
-		return
-	}
-	more := ""
-	if l.skipped > 0 {
-		more = fmt.Sprintf(" (and %d more since the last such line)", l.skipped)
-	}
-	l.last, l.skipped = now, 0
-	log.Printf("warning: accepted a grant without aud (kid %s, sub %s)%s: --accept-grants-without-aud-until %s, a deviation from §C.1; mint it again with aud before then", root.Kid, root.Sub, more, until.UTC().Format(time.RFC3339))
-}
+// keepGrant keeps g, verified, for token (grantCache.put).
+func (e *Engine) keepGrant(token string, g *grant.Grant) { e.bearers.put(token, g) }
 
 // grantLimit is the 413 of a bearer over grantSize or rulesPerGrant (§C.8),
 // nil for any other error. Both are checked as it is decoded, before any
@@ -327,6 +293,13 @@ func (t *tx) verifyGrant(g *grant.Grant, nsName string, n *nsRow, cfg *Config, k
 	v, err := grant.Verify(g, env)
 	if err != nil {
 		return nil, authErr(err)
+	}
+	if !g.Blocks[0].HasAud {
+		// Accepted at decoding only during the transition, whose other
+		// conditions need the verifying key (§C.1, audtransition.go).
+		if err := t.audTransitionAccepts(g, v, nsName, n, keysOverride != nil); err != nil {
+			return nil, err
+		}
 	}
 	a := &actor{principal: v.Principal, verified: v, star: v.StarKey, grant: g, keyRate: v.Key.Rate, attrsSteps: attrsSteps, attrsOver: attrsOver}
 	a.bucketKey = v.Principal.ID + "\x00" + v.Key.Kid

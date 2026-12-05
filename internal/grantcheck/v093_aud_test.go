@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -114,39 +113,49 @@ func TestV093AudOriginFetchedOnce(t *testing.T) {
 	}
 }
 
-// WithMissingAudUntil (index --accept-grants-without-aud-until, a
-// deviation from §C.1): until the deadline, by the checker's clock, a
-// grant without aud verifies; one for another deployment never does; after
-// it, one without aud is 401 again.
-func TestMissingAudUntil(t *testing.T) {
+// WithAudTransition (index --follow-aud-transition, §C.1 Grants from
+// before aud, scenario 133): a grant without aud verifies exactly while
+// the deployment accepts it, the checker asking it each time; one for
+// another deployment never does. Without the option such a grant is 401
+// at decoding, as it is once the deployment's end has passed.
+func TestAudTransitionFollowed(t *testing.T) {
 	ctx := context.Background()
-	f := newFixture(t)
-	var mu sync.Mutex
-	now := f.s.Now()
-	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	svc := f.s.Client(t, client.WithBearer(f.grant(f.admin, "svc:indexer", []string{"sec"}, []string{"read"})))
-	ch := grantcheck.New(svc, grantcheck.WithClock(clock), grantcheck.WithTTL(0), grantcheck.WithMissingAudUntil(now.Add(5*time.Minute)))
-	g, err := grant.MintUnvalidated(map[string]any{"kid": f.issuer.Kid, "sub": "user:bob", "ns": []any{"sec"}, "can": []any{"read"},
-		"exp": now.Add(time.Hour).Format(time.RFC3339)}, f.issuer.Priv)
-	if err != nil {
+	start := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	s := clienttest.New(t, clienttest.Options{Auth: true, Start: start, AudTransitionEnd: start.Add(2 * time.Hour)})
+	k := clienttest.NewKey("k")
+	entry := k.Entry("*")
+	entry["maxTtl"] = "P1D"
+	op := s.Client(t, client.WithBearer(s.OperatorGrant(t, "sec")))
+	if _, err := op.CreateNamespace(ctx, "sec", map[string]any{"read": "grant", "keys": []any{entry}}); err != nil {
 		t.Fatal(err)
 	}
-	noAud := g.Encode()
-	other := f.grant(f.issuer, "user:bob", []string{"sec"}, []string{"read"}, map[string]any{"aud": "https://other.example"})
+	if err := s.Engine.RecordUpgrade(ctx, s.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	svc := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "svc:indexer", []string{"sec"}, []string{"read"})))
+	ch := grantcheck.New(svc, grantcheck.WithClock(s.Now), grantcheck.WithTTL(0), grantcheck.WithAudTransition())
+	mintNoAud := func() string {
+		g, err := grant.MintUnvalidated(map[string]any{"kid": "k", "sub": "user:bob", "ns": []any{"sec"}, "can": []any{"read"},
+			"exp": s.Now().Add(time.Hour).Format(time.RFC3339)}, k.Priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g.Encode()
+	}
+	noAud := mintNoAud()
+	other := k.Grant(t, s.Now(), "user:bob", []string{"sec"}, []string{"read"}, map[string]any{"aud": "https://other.example"})
 	if _, err := ch.Verify(ctx, "sec", noAud); err != nil {
-		t.Errorf("no aud before the deadline: %v", err)
+		t.Errorf("no aud during the deployment's transition: %v", err)
 	}
 	if _, err := ch.Verify(ctx, "sec", other); authStatus(err) != 401 {
-		t.Errorf("another deployment before the deadline: %v", err)
+		t.Errorf("another deployment: %v", err)
 	}
-	mu.Lock()
-	now = now.Add(10 * time.Minute)
-	mu.Unlock()
-	if _, err := ch.Verify(ctx, "sec", noAud); authStatus(err) != 401 {
-		t.Errorf("no aud after the deadline: %v", err)
-	}
-	// Without the option, never.
-	if _, err := grantcheck.New(svc, grantcheck.WithClock(f.s.Now)).Verify(ctx, "sec", noAud); authStatus(err) != 401 {
+	if _, err := grantcheck.New(svc, grantcheck.WithClock(s.Now)).Verify(ctx, "sec", noAud); authStatus(err) != 401 {
 		t.Errorf("no aud without the option: %v", err)
+	}
+	s.Clock.Advance(3 * time.Hour)
+	noAud = mintNoAud()
+	if _, err := ch.Verify(ctx, "sec", noAud); authStatus(err) != 401 {
+		t.Errorf("no aud after the deployment's end: %v", err)
 	}
 }

@@ -61,8 +61,9 @@ type Checker struct {
 	maxGrant int
 	maxRules int
 	steps    int // validationSteps for each check; 0: the default
-	// noAudUntil accepts grants without aud until then (WithMissingAudUntil).
-	noAudUntil time.Time
+	// followAud accepts grants without aud where the deployment does
+	// (WithAudTransition).
+	followAud bool
 
 	// origin is the canonical origin of the deployment served (WithOrigin),
 	// "" until the client's GET / gives it (Origin).
@@ -117,13 +118,15 @@ func WithValidationSteps(n int) Option { return func(ch *Checker) { ch.steps = n
 // the client's GET / gives.
 func WithOrigin(origin string) Option { return func(ch *Checker) { ch.origin = origin } }
 
-// WithMissingAudUntil accepts a grant whose root block has no aud, as
-// minted before v0.93, until t by the checker's clock (WithClock), as the
-// origin does under serve --accept-grants-without-aud-until; after t such
-// a grant is 401 again. A grant whose aud names another deployment is 401
-// throughout. A deviation from §C.1, for an operator's transition; zero t
-// (the default) accepts none.
-func WithMissingAudUntil(t time.Time) Option { return func(ch *Checker) { ch.noAudUntil = t } }
+// WithAudTransition follows the deployment's transition for grants from
+// before aud (§C.1, v0.94: "Its services follow the same end, none of
+// their own"): a root block without aud is decoded, and Verify, once the
+// grant verifies here, asks the deployment whether it accepts it (GET
+// /ns/{ns}/principal with the grant), each time, so the service accepts
+// such a grant exactly while the deployment does. Without it (the
+// default) such a grant is 401 at decoding. A present aud that isn't the
+// deployment's is 401 either way.
+func WithAudTransition() Option { return func(ch *Checker) { ch.followAud = true } }
 
 // Origin is the canonical origin of the deployment the checker serves:
 // WithOrigin's, or else the origin GET / of the client's API gives, read
@@ -463,8 +466,26 @@ func (ch *Checker) Verify(ctx context.Context, ns, token string) (*grant.Verifie
 		Roles:         st.cfg.Roles,
 		ValidateAttrs: func(schema any, attrs map[string]any) error { return validateAttrs(schema, attrs, ch.steps) },
 	}
-	return grant.Verify(g, env)
+	v, err := grant.Verify(g, env)
+	if err != nil || g.Blocks[0].HasAud {
+		return v, err
+	}
+	// Without aud, decoded only under WithAudTransition: the deployment
+	// decides (§C.1 "Its services follow the same end").
+	if _, err := ch.c.With(client.WithBearer(token)).NSPrincipal(ctx, ns); err != nil {
+		if client.IsAuth(err) || client.IsNotFound(err) {
+			return nil, &grant.AuthError{Status: 401, Msg: "a root block without aud, which the deployment doesn't accept now (§C.1)"}
+		}
+		return nil, err
+	}
+	return v, nil
 }
+
+// HasAud reports whether g's root block carries aud: an exchange of one
+// without it, which only WithAudTransition decodes, is refused (§C.1: an
+// edge grant exchanged for one expires by the deployment's end, which a
+// service doesn't know).
+func HasAud(g *grant.Grant) bool { return len(g.Blocks) > 0 && g.Blocks[0].HasAud }
 
 // Decode decodes a bearer token as Verify does, without verifying it, so a
 // caller checking many namespaces can see which ones it names first. As
@@ -478,8 +499,7 @@ func (ch *Checker) Decode(ctx context.Context, token string) (*grant.Grant, erro
 	if err != nil {
 		return nil, err
 	}
-	g, err := grant.DecodeLimited(token, grant.Limits{Size: ch.maxGrant, Rules: ch.maxRules, Aud: origin,
-		AcceptMissingAud: !ch.noAudUntil.IsZero() && ch.now().Before(ch.noAudUntil)})
+	g, err := grant.DecodeLimited(token, grant.Limits{Size: ch.maxGrant, Rules: ch.maxRules, Aud: origin, AcceptMissingAud: ch.followAud})
 	var tl *grant.TooLargeError
 	var tr *grant.TooManyRulesError
 	switch {

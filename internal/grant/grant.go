@@ -96,10 +96,11 @@ func (e *TooManyRulesError) Is(target error) bool { return target == ErrTooManyR
 // tool reading its own grant.
 //
 // AcceptMissingAud accepts a root block without aud, as minted before
-// v0.93: an operator's time-bounded transition (serve
-// --accept-grants-without-aud-until), a deviation from §C.1, which
-// requires it. An aud that is there must still be Aud, and must still be a
-// non-empty string.
+// v0.93, for a deployment's transition (§C.1 Grants from before aud,
+// v0.94), whose other conditions the verifier checks (the key in force at
+// the upgrade with a maxTtl, the exp): an aud that is there must still be
+// Aud. Any string is an aud, one that isn't a canonical origin (an empty
+// one included) naming another deployment (§C.1).
 type Limits struct {
 	Size, Rules      int
 	Aud              string
@@ -127,7 +128,11 @@ type Block struct {
 	// Aud is the root block's aud (§C.1), the canonical origin of the
 	// deployment the grant is for; "" in a narrowing block, and in a root
 	// block stored before v0.93, which verifiers still read (§C.3.1).
+	// HasAud reports whether the root block carries it: any string is an
+	// aud, the empty one naming another deployment, as does any string
+	// that isn't a canonical origin (§C.1, v0.94).
 	Aud                     string
+	HasAud                  bool
 	Kid, Sub, Via           string
 	Groups, Roles, NS, Can  []string
 	Attrs                   map[string]any
@@ -449,7 +454,7 @@ func DecodeLimited(token string, lim Limits) (*Grant, error) {
 	// The deployment's own: a grant for another is no usable grant here,
 	// whoever signed it (§C.1, §C.2 item 1), checked with the forms. One
 	// without aud got here only under AcceptMissingAud.
-	if lim.Aud != "" && g.Blocks[0].Aud != lim.Aud && g.Blocks[0].Aud != "" {
+	if lim.Aud != "" && g.Blocks[0].HasAud && g.Blocks[0].Aud != lim.Aud {
 		return nil, unauth("the grant is for another deployment: its aud is %q, this deployment's origin %q (§C.1)", g.Blocks[0].Aud, lim.Aud)
 	}
 	g.size = len(data)
@@ -666,8 +671,15 @@ func parseBlock(raw map[string]any, root, needAud bool) (Block, error) {
 		return s, nil
 	}
 	if root {
-		if b.Aud, err = str("aud", needAud); err != nil {
-			return b, err
+		// Any string: one that isn't a canonical origin names another
+		// deployment, refused by the comparison (§C.1, v0.94).
+		if v, ok := raw["aud"]; ok {
+			if b.Aud, ok = v.(string); !ok {
+				return b, errors.New("aud must be a string")
+			}
+			b.HasAud = true
+		} else if needAud {
+			return b, errors.New("aud is required")
 		}
 		if b.Kid, err = str("kid", true); err != nil {
 			return b, err

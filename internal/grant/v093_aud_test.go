@@ -64,10 +64,11 @@ func TestV093Aud(t *testing.T) {
 	}
 }
 
-// Limits.AcceptMissingAud (serve --accept-grants-without-aud-until, a
-// deviation from §C.1): a root block without aud decodes; one whose aud is
-// another deployment's, an empty or non-string aud, and aud in a narrowing
-// block are 401 all the same.
+// Limits.AcceptMissingAud (§C.1 Grants from before aud, v0.94): a root
+// block without aud decodes (HasAud false); one whose aud is another
+// deployment's, an empty or any other non-origin string (another
+// deployment's, v0.94), a non-string aud, and aud in a narrowing block
+// are 401 all the same.
 func TestAcceptMissingAud(t *testing.T) {
 	f := newFixture(t, nil)
 	lim := Limits{Aud: "https://cms.example", AcceptMissingAud: true}
@@ -80,7 +81,7 @@ func TestAcceptMissingAud(t *testing.T) {
 	_, err = DecodeLimited(old.Encode(), Limits{Aud: "https://cms.example"})
 	wantStatus(t, err, 401)
 	g, err := DecodeLimited(old.Encode(), lim)
-	if err != nil || g.Blocks[0].Aud != "" {
+	if err != nil || g.Blocks[0].Aud != "" || g.Blocks[0].HasAud {
 		t.Fatalf("without aud: %v", err)
 	}
 	if _, err := DecodeLimited(mustMint(t, f, nil).Encode(), lim); err != nil {
@@ -88,7 +89,7 @@ func TestAcceptMissingAud(t *testing.T) {
 	}
 	_, err = DecodeLimited(mustMint(t, f, map[string]any{"aud": "https://other.example"}).Encode(), lim)
 	wantStatus(t, err, 401)
-	for _, bad := range []any{"", 1.0} {
+	for _, bad := range []any{"", "cms", "https://CMS.example", 1.0} {
 		r := rootBlock(map[string]any{"aud": bad})
 		b, err := MintUnvalidated(r, f.priv)
 		if err != nil {

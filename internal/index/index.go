@@ -169,10 +169,10 @@ type Options struct {
 	// CheckerTTL is how long namespace documents are cached for grant
 	// checks before head pointers are re-read (default 30s).
 	CheckerTTL time.Duration
-	// AcceptGrantsWithoutAudUntil accepts grants without aud until then,
-	// by Now (grantcheck.WithMissingAudUntil; index
-	// --accept-grants-without-aud-until, a deviation from §C.1).
-	AcceptGrantsWithoutAudUntil time.Time
+	// FollowAudTransition accepts a grant without aud where the
+	// deployment does, asking it for each (grantcheck.WithAudTransition;
+	// index --follow-aud-transition, §C.1 Grants from before aud).
+	FollowAudTransition bool
 	// ValidationSteps is the validation steps each read check and each
 	// item filtered by a grant may take in its rules' schema tests (§6.6
 	// Validation work, §12.2 validationSteps): a check that needs more
@@ -289,6 +289,14 @@ func originValidationSteps(ctx context.Context, c *client.Client, nss []string, 
 	return rules.DefaultValidationSteps
 }
 
+// checkerOptions are the grant checker's options of FollowAudTransition.
+func (opt Options) checkerOptions() []grantcheck.Option {
+	if opt.FollowAudTransition {
+		return []grantcheck.Option{grantcheck.WithAudTransition()}
+	}
+	return nil
+}
+
 // Open opens (creating or, with Rebuild, recreating) the index database and
 // reads the core's origin.
 func Open(ctx context.Context, opt Options) (*Index, error) {
@@ -336,8 +344,8 @@ func Open(ctx context.Context, opt Options) (*Index, error) {
 		keys: derived.NewKeys(opt.Client, opt.Recipient), sealed: derived.NewCache(0, db),
 		kept: kept.New(opt.Now, keepBytes), refs: kept.New(opt.Now, refsKeepBytes),
 		opt: opt, c: opt.Client, db: db, cps: follow.SQLCheckpoints{DB: db}, origin: origin,
-		checker: grantcheck.New(opt.Client, grantcheck.WithClock(opt.Now), grantcheck.WithTTL(opt.CheckerTTL), grantcheck.WithValidationSteps(opt.ValidationSteps),
-			grantcheck.WithMissingAudUntil(opt.AcceptGrantsWithoutAudUntil)),
+		checker: grantcheck.New(opt.Client, append([]grantcheck.Option{grantcheck.WithClock(opt.Now), grantcheck.WithTTL(opt.CheckerTTL), grantcheck.WithValidationSteps(opt.ValidationSteps)},
+			opt.checkerOptions()...)...),
 		schemas: NewSchemaCache(opt.Client),
 		fetches: semaphore.NewWeighted(int64(opt.FetchConcurrency)),
 		roots:   map[string]bool{}, cur: map[string]string{}, purged: map[string]bool{}, stopped: map[string]string{}, changed: make(chan struct{}),

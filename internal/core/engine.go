@@ -60,12 +60,16 @@ type Options struct {
 	// AuthDisabled accepts every request (development only). The author is
 	// taken from X-Author.
 	AuthDisabled bool
-	// AcceptGrantsWithoutAudUntil, if set, accepts a bearer grant whose
-	// root block has no aud, as minted before v0.93, until then by the
-	// engine's clock (Now), logged at most once a minute; after it, such a
-	// grant is 401 again, cached ones included. A grant whose aud names
-	// another deployment is 401 throughout. A deviation from §C.1, for an
-	// operator's transition (serve --accept-grants-without-aud-until).
+	// AcceptGrantsWithoutAudUntil is the configured end of the transition
+	// for grants from before aud (§C.1, v0.94; serve
+	// --accept-grants-without-aud-until), zero for none: a deployment
+	// that held data from an earlier draft when it first ran v0.93 or
+	// later (the upgrade time, recorded once by a migration) accepts a
+	// root block without aud, each logged, until this end clamped to the
+	// upgrade time plus the longest maxTtl of the namespace keys then in
+	// force; only one whose key was then in force with a maxTtl, its exp
+	// no later than the upgrade time plus that maxTtl (audtransition.go).
+	// A present aud not the deployment's is 401 throughout.
 	AcceptGrantsWithoutAudUntil time.Time
 	// OperatorKeys may create namespaces (§C.4 bootstrapping). They act as
 	// keys with can ["*"] for namespace creation only.
@@ -314,9 +318,9 @@ type Engine struct {
 	stmts   stmtCache
 	rc      readCache
 	bearers grantCache
-	// audGrace rate-limits the log of grants accepted without aud
-	// (Options.AcceptGrantsWithoutAudUntil, auth.go).
-	audGrace audGraceLog
+	// audT is the transition for grants from before aud, nil without one
+	// (Options.AcceptGrantsWithoutAudUntil, audtransition.go).
+	audT atomic.Pointer[audTransition]
 	// liveReads shares long-poll reads of a namespace log among their
 	// waiters (live.go), and liveDone keeps their recent answers;
 	// liveJoins counts the reads asked of them, and liveShared those made.
@@ -637,6 +641,10 @@ func Open(opt Options) (*Engine, error) {
 	if len(e.opt.FollowPurges.Origins) > 0 && e.opt.FollowPurges.Interval > 0 {
 		e.bg.Add(1)
 		go e.purgeFollowLoop(e.opt.FollowPurges.Interval)
+	}
+	if err := e.loadAudTransition(context.Background()); err != nil {
+		e.Close()
+		return nil, err
 	}
 	return e, nil
 }

@@ -85,6 +85,10 @@ type Options struct {
 	// EdgeGrants offers POST /edge-grants (§C.5.2), its cookies signed
 	// with a random key.
 	EdgeGrants bool
+	// AudTransitionEnd is the configured end of the transition for grants
+	// from before aud (core.Options.AcceptGrantsWithoutAudUntil, §C.1),
+	// which then needs Engine.RecordUpgrade.
+	AudTransitionEnd time.Time
 }
 
 // Server is a running test server.
@@ -112,7 +116,7 @@ func New(t testing.TB, opt Options) *Server {
 		opt.Start = time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	}
 	o := core.Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: Origin, AuthDisabled: !opt.Auth, LongPollInterval: opt.LongPoll, Purger: nopPurger{}, KeyStore: opt.KeyStore,
-		Archiver: opt.Archiver, RetentionInterval: -1}
+		Archiver: opt.Archiver, RetentionInterval: -1, AcceptGrantsWithoutAudUntil: opt.AudTransitionEnd}
 	if opt.LogPageSize > 0 || opt.LogPageBytes > 0 {
 		o.Maximums = core.DefaultMaximums()
 		if opt.LogPageSize > 0 {
