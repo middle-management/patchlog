@@ -24,6 +24,11 @@
 #                                     with any user name and the password
 #                                     patchlog-dev (dav below)
 #
+# Every port is published on 127.0.0.1 only, since nothing here checks who
+# is asking: the core runs with --dev, and anyone who can reach it can read
+# and write everything. To share the stack with other hosts on purpose, set
+# PATCHLOG_BIND=0.0.0.0 (or one interface's address).
+#
 # `make cdn-check` shows caching and purging at work; send `X-Cache-Debug: 1`
 # to see a response's cache tags and edge TTL.
 #
@@ -99,7 +104,7 @@ services:
       # nothing from it).
       - --shutdown-timeout=20s
     ports:
-      - "${CORE_DIRECT_PORT:-9080}:8080"
+      - "${PATCHLOG_BIND:-127.0.0.1}:${CORE_DIRECT_PORT:-9080}:8080"
     healthcheck:
       test: ["CMD", "patchlog", "health", "http://localhost:8080/_health"]
       interval: 2s
@@ -124,7 +129,7 @@ services:
     <<: *patchlog
     command: [index, --api=http://patchlog:8080, --ns=demo, --branches, --db=/data/index.db, --addr=:8081, --purge-url=http://cdn:8080/, --shutdown-timeout=20s]
     ports:
-      - "${INDEX_DIRECT_PORT:-9081}:8081"
+      - "${PATCHLOG_BIND:-127.0.0.1}:${INDEX_DIRECT_PORT:-9081}:8081"
     healthcheck:
       test: ["CMD", "patchlog", "health", "http://localhost:8081/_health"]
       interval: 2s
@@ -171,7 +176,7 @@ services:
         uid: "10001"
         mode: 0400
     ports:
-      - "${DAV_PORT:-8090}:8090"
+      - "${PATCHLOG_BIND:-127.0.0.1}:${DAV_PORT:-8090}:8090"
     healthcheck:
       test: ["CMD", "patchlog", "health", "http://localhost:8090/_health"]
       interval: 2s
@@ -207,8 +212,8 @@ services:
     tmpfs:
       - /var/lib/varnish/varnishd:exec
     ports:
-      - "${PATCHLOG_PORT:-8080}:8080"
-      - "${INDEX_PORT:-8081}:8081"
+      - "${PATCHLOG_BIND:-127.0.0.1}:${PATCHLOG_PORT:-8080}:8080"
+      - "${PATCHLOG_BIND:-127.0.0.1}:${INDEX_PORT:-8081}:8081"
     depends_on:
       patchlog:
         condition: service_healthy
@@ -224,7 +229,7 @@ services:
     profiles: [otel]
     restart: unless-stopped
     ports:
-      - "${JAEGER_UI_PORT:-16686}:16686"
+      - "${PATCHLOG_BIND:-127.0.0.1}:${JAEGER_UI_PORT:-16686}:16686"
 
 volumes:
   data:
