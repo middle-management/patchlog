@@ -18,12 +18,12 @@
   "rows": [
    {
     "change": "the grant line's `key.kid` is `ops-2027`",
-    "sha256": "59dd09cd7d6913eaf8bfc58025bb02f5b27468b757ee351b64d90457ded62920",
+    "sha256": "6b86663e391e1f28e44f1268075cd122330561037a43f29bca4d413df46a8a8d",
     "rule": "a grant line whose `key` has a `kid` other than `root.kid`"
    },
    {
     "change": "the grant line's `key.pub` is `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc`, the key of seed `20 21 … 3f` (§I.21's `ops-2027`)",
-    "sha256": "44e7aa12dfb273be81818819f8f53cefb404d031da212971847afd8bdd8b0910",
+    "sha256": "6314d15ca8bd46b3e807f255c6f9c2d8f316e8db267619dd1b6875b0d2cf4cf4",
     "rule": "a grant line whose `key` doesn't verify the `stored` block"
    }
   ]

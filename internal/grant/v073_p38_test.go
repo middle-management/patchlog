@@ -41,9 +41,14 @@ var p38Root = ed25519.NewKeyFromSeed(p38Seed(0x00))
 func p38Next(i int) ed25519.PrivateKey { return ed25519.NewKeyFromSeed(p38Seed(byte(0x40 + 0x20*i))) }
 
 // The valid token's blocks: I.4's root block, and a narrowing block.
+// p38RootBlockV092 is the root block before v0.93, without aud.
 const (
-	p38RootBlock   = `{"can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`
-	p38NarrowBlock = `{"can":["read"],"via":"svc:reader"}`
+	p38RootBlock     = `{"aud":"https://cms.example","can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`
+	p38RootBlockV092 = `{"can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`
+	p38NarrowBlock   = `{"can":["read"],"via":"svc:reader"}`
+	// p38Origin is the canonical origin of the deployment every token is
+	// judged at (§C.1, CONFORMANCE VEC-21).
+	p38Origin = "https://cms.example"
 )
 
 // p38Signed signs data as block i of a token, as newBlock does but with
@@ -151,7 +156,7 @@ func TestVectorBiscuit(t *testing.T) {
 	add("a context", "only an empty context (biscuit-go writes one)", "must not have a context", append(pbBytes(nil, 2, []byte("ctx")), rootData...))
 	add("an unused symbol", "nothing outside the one fact", "unused symbol", p38Data(p38RootBlock, pbBytes(nil, 1, []byte("spare"))))
 	add("grant_block not canonical (members reordered)", "the string equals its canonical form", "not in canonical form",
-		p38Data(`{"sub":"user:bob","can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[]}`))
+		p38Data(`{"sub":"user:bob","aud":"https://cms.example","can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[]}`))
 	add("grant_block not canonical (whitespace)", "the string equals its canonical form", "not in canonical form",
 		p38Data(strings.Replace(p38RootBlock, `,"sub"`, `, "sub"`, 1)))
 	nonchar := strings.Replace(p38RootBlock, "user:bob", "user:bob"+string(rune(0xFFFE)), 1)
@@ -159,8 +164,18 @@ func TestVectorBiscuit(t *testing.T) {
 	add("grant_block with a noncharacter (U+FFFE, escaped)", "I-JSON input without noncharacters (§3.1)", "noncharacter U+FFFE",
 		p38Data(strings.Replace(p38RootBlock, "user:bob", "user:bob"+"\\"+"ufffe", 1)))
 	add(`"*" in can`, `"*" only in a key's can (§C.1, §C.4)`, `unknown verb "*"`, p38Data(strings.Replace(p38RootBlock, `["read","append"]`, `["*"]`, 1)))
-	add("grant_block not I-JSON (a duplicate member)", "I-JSON", "duplicate key", p38Data(strings.Replace(p38RootBlock, `{"can"`, `{"sub":"user:eve","can"`, 1)))
+	add("grant_block not I-JSON (a duplicate member)", "I-JSON", "duplicate key", p38Data(strings.Replace(p38RootBlock, `{"aud"`, `{"sub":"user:eve","aud"`, 1)))
 	add("a narrowing block with a root member", "§C.1 narrowing blocks", `must not contain "sub"`, rootData, func() []byte { d, _ := encodeBlockData(`{"sub":"user:eve"}`, syms); return d }())
+	// v0.93: the root block's aud is the deployment's canonical origin
+	// (§C.1, §C.2 item 1). Without it, this is v0.92's I.14 token.
+	{
+		old, oldSyms := encodeBlockData(p38RootBlockV092, nil)
+		oldNarrow, _ := encodeBlockData(p38NarrowBlock, oldSyms)
+		add("a root block without aud (v0.92's token)", "aud required in a root block (§C.1)", "aud is required", old, oldNarrow)
+		other, otherSyms := encodeBlockData(strings.Replace(p38RootBlock, p38Origin, "https://other.example", 1), nil)
+		otherNarrow, _ := encodeBlockData(p38NarrowBlock, otherSyms)
+		add("aud https://other.example", "aud is the deployment's canonical origin (§C.1, §C.2 item 1)", "for another deployment", other, otherNarrow)
+	}
 
 	// A third-party block: the narrowing block's SignedBlock carries an
 	// externalSignature.
@@ -215,7 +230,7 @@ func TestVectorBiscuit(t *testing.T) {
 	var vs []any
 	for _, c := range cases {
 		v := golden.Obj{{Key: "name", Value: c.name}, {Key: "rule", Value: c.rule}, {Key: "token", Value: c.token}}
-		g, err := DecodeLimited(c.token, Limits{})
+		g, err := DecodeLimited(c.token, Limits{Aud: p38Origin})
 		switch {
 		case err != nil:
 			v = append(v, golden.Member{Key: "fn", Value: "grant.DecodeLimited"}, golden.Member{Key: "verdict", Value: "401"})
@@ -246,7 +261,7 @@ func TestVectorBiscuit(t *testing.T) {
 			// §C.4: the root block's revocation id is its grant id, a
 			// narrowing block's text(trunc160(sha256(its signature))).
 			r := g.RevocationIDs()
-			if r[0] != ids.Of([]byte(p38RootBlock)).String() || r[0] != "15swdvi5nbnlkv76v7y6k77h52atov6ru" {
+			if r[0] != ids.Of([]byte(p38RootBlock)).String() || r[0] != "17yphznwrcb5vxbfnjvdeo77q5w5nakmy" {
 				t.Errorf("%s: root revocation id %s", c.name, r[0])
 			}
 			if len(r) > 1 && r[1] != ids.Of(g.c.blocks[1].sig).String() {
@@ -263,7 +278,7 @@ func TestVectorBiscuit(t *testing.T) {
 	}
 	golden.Check(t, "biscuit", golden.Obj{
 		{Key: "section", Value: "§C.8, §C.4"},
-		{Key: "about", Value: "grants as Biscuit v3 tokens (URL-safe base64): one fact grant_block(<canonical JSON>) per block, Ed25519 throughout, signature payload version 1. Root key: the Ed25519 key with seed 00 01 … 1f; block i's next key has seed n, n+1, … n+31 with n = 0x40 + 0x20·i. Each refused token is the valid one with one rule broken, signed as a writer would, so only that rule fails"},
+		{Key: "about", Value: "grants as Biscuit v3 tokens (URL-safe base64): one fact grant_block(<canonical JSON>) per block, Ed25519 throughout, signature payload version 1. Root key: the Ed25519 key with seed 00 01 … 1f; block i's next key has seed n, n+1, … n+31 with n = 0x40 + 0x20·i. Each refused token is the valid one with one rule broken, signed as a writer would, so only that rule fails, judged at a deployment whose canonical origin is " + p38Origin},
 		{Key: "root public key", Value: base64.RawURLEncoding.EncodeToString(rootPub)},
 		{Key: "vectors", Value: vs},
 	})
@@ -352,7 +367,8 @@ func TestVectorBiscuitCoversC8(t *testing.T) {
 		"a third-party block", "a next key that isn't Ed25519 (P-256)", "a narrowing block whose next key isn't Ed25519 (P-256)",
 		"a signature with S + L (non-canonical S)", "grant_block not canonical (whitespace)",
 		"grant_block with a noncharacter (U+FFFE, raw)", `"*" in can`,
-		"a narrowing block signed over the version 0 payload", "the authority block signed over the version 0 payload"} {
+		"a narrowing block signed over the version 0 payload", "the authority block signed over the version 0 payload",
+		"a root block without aud (v0.92's token)", "aud https://other.example"} {
 		if !refused[name] {
 			t.Errorf("no refused token %q", name)
 		}
