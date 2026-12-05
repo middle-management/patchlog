@@ -4,7 +4,7 @@
 package sig
 
 import (
-	"crypto/ed25519"
+	"crypto"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -15,9 +15,6 @@ import (
 
 	"github.com/middle-management/patchlog/internal/ids"
 )
-
-// Alg is the only signature algorithm (§C.3.1).
-const Alg = "Ed25519"
 
 var b64 = base64.RawURLEncoding
 
@@ -57,8 +54,9 @@ type Signature struct {
 // String is the header form.
 func (s Signature) String() string { return s.Alg + ":" + s.Kid + ":" + b64.EncodeToString(s.Sig) }
 
-// SigLen is the length of a signature's <sig>: 64 bytes in base64url
-// without padding (§C.3.1).
+// SigLen is the length of an Ed25519 signature's <sig>: 64 bytes in
+// base64url without padding (§12.10). An ML-DSA-65 one has 4412
+// characters (SigChars).
 const SigLen = 86
 
 // Parse parses a stored "<alg>:<kid>:<sig>", as a bundle verifier reads
@@ -80,15 +78,17 @@ func Parse(h string) (Signature, error) {
 }
 
 // ParseInput parses a Signature header or step signature of a request
-// (§C.3.1): Parse's form with the sig exactly SigLen characters, whatever
-// the alg or kid. Anything else is a request-shape error.
+// (§C.3.1): Parse's form with the sig of a length §12.10 gives some alg
+// (86 or 4412 characters), whatever the alg or kid. Anything else is a
+// request-shape error; a sig of another alg's length is the gate's to
+// refuse (Verify).
 func ParseInput(h string) (Signature, error) {
 	s, err := Parse(h)
 	if err != nil {
 		return Signature{}, err
 	}
-	if p := h[strings.LastIndexByte(h, ':')+1:]; len(p) != SigLen {
-		return Signature{}, fmt.Errorf("the sig of a signature must be %d base64url characters without padding", SigLen)
+	if p := h[strings.LastIndexByte(h, ':')+1:]; !sigCharsAny(len(p)) {
+		return Signature{}, fmt.Errorf("the sig of a signature must be %d or %d base64url characters without padding", SigChars(AlgEd25519), SigChars(AlgMLDSA65))
 	}
 	return s, nil
 }
@@ -96,12 +96,13 @@ func ParseInput(h string) (Signature, error) {
 // Signer is a key entry of a root block's signers (§C.3.1).
 type Signer struct {
 	Kid, Alg string
-	Pub      ed25519.PublicKey
+	Pub      PublicKey
 }
 
 // ParseSigners parses a root block's signers member: an array of
-// { "kid", "alg", "pub" } with unique kids containing no ":", alg
-// "Ed25519" and pub 43 base64url characters. Anything else is an error.
+// { "kid", "alg", "pub" } with unique kids containing no ":", alg one of
+// §12.10's and pub base64url of the length it gives that alg (43 or 2603
+// characters). Anything else is an error.
 func ParseSigners(v any) ([]Signer, error) {
 	arr, ok := v.([]any)
 	if !ok {
@@ -129,14 +130,11 @@ func ParseSigners(v any) ([]Signer, error) {
 			return nil, fmt.Errorf("signers[%d].kid %q is repeated", i, kid)
 		}
 		seen[kid] = true
-		if alg != Alg {
-			return nil, fmt.Errorf("signers[%d].alg must be %q", i, Alg)
+		pk, err := NewPublicKey(alg, pub)
+		if err != nil {
+			return nil, fmt.Errorf("signers[%d]: %v", i, err)
 		}
-		raw, err := b64.DecodeString(pub)
-		if err != nil || len(pub) != 43 || len(raw) != ed25519.PublicKeySize {
-			return nil, fmt.Errorf("signers[%d].pub must be an Ed25519 key in base64url without padding", i)
-		}
-		out = append(out, Signer{Kid: kid, Alg: alg, Pub: ed25519.PublicKey(raw)})
+		out = append(out, Signer{Kid: kid, Alg: alg, Pub: pk})
 	}
 	return out, nil
 }
@@ -151,26 +149,38 @@ func Find(signers []Signer, kid string) (Signer, bool) {
 	return Signer{}, false
 }
 
-// Verify checks s against signer over digest.
+// Verify checks s against signer over digest: its alg must be the
+// signer's (§C.3.1).
 func Verify(signer Signer, s Signature, digest []byte) bool {
-	return s.Alg == Alg && s.Kid == signer.Kid && len(s.Sig) == ed25519.SignatureSize &&
-		ed25519.Verify(signer.Pub, digest, s.Sig)
+	return s.Alg == signer.Alg && s.Alg == signer.Pub.Alg && s.Kid == signer.Kid && signer.Pub.Verify(digest, s.Sig)
 }
 
-// Key is a private signing key with its kid, for clients and tools.
+// Key is a private signing key with its kid, for clients and tools. Priv
+// is an ed25519.PrivateKey or an *mldsa65.PrivateKey (§12.10).
 type Key struct {
 	Kid  string
-	Priv ed25519.PrivateKey
+	Priv crypto.Signer
 }
+
+// Alg is k's alg.
+func (k Key) Alg() string { return AlgOf(k.Priv) }
 
 // Entry is the signers entry for k, to list in a root block.
 func (k Key) Entry() map[string]any {
-	return map[string]any{"kid": k.Kid, "alg": Alg, "pub": b64.EncodeToString(k.Priv.Public().(ed25519.PublicKey))}
+	pub, err := PublicOf(k.Priv)
+	if err != nil {
+		panic(err)
+	}
+	return map[string]any{"kid": k.Kid, "alg": pub.Alg, "pub": pub.Pub()}
 }
 
 // Sign signs digest, returning the header form.
 func (k Key) Sign(digest []byte) string {
-	return Signature{Alg: Alg, Kid: k.Kid, Sig: ed25519.Sign(k.Priv, digest)}.String()
+	s, err := SignMessage(k.Priv, digest)
+	if err != nil {
+		panic(err)
+	}
+	return Signature{Alg: k.Alg(), Kid: k.Kid, Sig: s}.String()
 }
 
 // SignPatches signs a revision of ns/name on parent with canonical patches.
@@ -183,18 +193,28 @@ func (k Key) SignTombstone(origin, ns, name string, parent ids.ID) string {
 	return k.Sign(Digest(origin, ns, name, &parent, nil))
 }
 
-// ParseKey parses "kid:seed" with the seed in base64url (32 bytes), the
-// form tools take on their command lines and in the environment.
+// ParseKey parses "[<alg>:]<kid>:<seed>" with the seed in base64url (32
+// bytes), the form tools take on their command lines and in the
+// environment; alg is Ed25519 when left out, or ML-DSA-65 (§12.10). A kid
+// contains no ":" (§C.3.1).
 func ParseKey(s string) (Key, error) {
-	i := strings.LastIndex(s, ":")
-	if i <= 0 {
-		return Key{}, errors.New(`a signing key is "<kid>:<seed>"`)
+	parts := strings.Split(s, ":")
+	alg := AlgEd25519
+	if len(parts) == 3 {
+		alg, parts = parts[0], parts[1:]
 	}
-	seed, err := b64.DecodeString(strings.TrimRight(s[i+1:], "="))
-	if err != nil || len(seed) != ed25519.SeedSize {
+	if len(parts) != 2 || parts[0] == "" {
+		return Key{}, errors.New(`a signing key is "[<alg>:]<kid>:<seed>"`)
+	}
+	seed, err := b64.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil || len(seed) != SeedSize {
 		return Key{}, errors.New("the seed of a signing key must be 32 bytes in base64url")
 	}
-	return Key{Kid: s[:i], Priv: ed25519.NewKeyFromSeed(seed)}, nil
+	priv, err := NewPrivateKey(alg, seed)
+	if err != nil {
+		return Key{}, err
+	}
+	return Key{Kid: parts[0], Priv: priv}, nil
 }
 
 // CanonicalOrigin reports whether s is an http or https origin in the RFC

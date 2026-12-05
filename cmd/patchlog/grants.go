@@ -114,7 +114,7 @@ func blockView(b grant.Block, now time.Time) map[string]any {
 	if len(b.Signers) > 0 {
 		var ss []any
 		for _, s := range b.Signers {
-			ss = append(ss, map[string]any{"kid": s.Kid, "alg": s.Alg, "pub": b64url.EncodeToString(s.Pub)})
+			ss = append(ss, map[string]any{"kid": s.Kid, "alg": s.Alg, "pub": s.Pub.Pub()})
 		}
 		m["signers"] = ss
 	}

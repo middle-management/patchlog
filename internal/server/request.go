@@ -207,7 +207,7 @@ func gestures(r *http.Request) (gesture, undoes string, err error) {
 }
 
 // signature reads a single write's Signature header (§C.3.1): absent, or
-// once, "<alg>:<kid>:<sig>" with an 86-character base64url sig. Anything
+// once, "<alg>:<kid>:<sig>" with a base64url sig of 86 or 4412 characters (§12.10). Anything
 // else, an empty value included, is 400, a request-shape error answered
 // before step 1 (§6.2).
 func signature(r *http.Request) (string, error) {
