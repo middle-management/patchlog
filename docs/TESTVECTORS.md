@@ -102,6 +102,25 @@ reference refuses as a malformed JWE before it decrypts anything. v0.86 makes it
 (`f69e76d7…`), which keeps the tag canonical and changes it: the test checks that the row is
 refused by decryption, as its rule says.
 
+## §I.12, §I.17 and §I.4's ML-DSA-65 signature (v0.93)
+
+v0.93 wraps every key with X-Wing (§12.10). `TestV093I12WrappedKeys`
+([`v093_i12_test.go`](../internal/vectors/v093_i12_test.go)) computes §I.12 through production
+code: the recipient's X-Wing key of seed `20 21 … 3f` (`seal.NewPrivateKey`) and its thumbprint,
+the admin's Ed25519 key `40 41 … 5f` and its thumbprint (`sig.PublicKey.Thumbprint`), the
+encapsulation under the eseed `60 61 … 9f`, the three wraps (`seal.WrapKeyWith`), the signed
+`keyring` entry (`seal.NewKeyringEntryWith`: `c`, its sha-256, the signed digest and `sig`), the
+entries §I.12 says are `422` (`seal.CheckKeyringV2`), and the sealed-bundle envelope
+(`seal.NewBundleWriterWith`). The encapsulation's randomness is the one value production draws
+that a vector fixes: `internal/seal/xwingtest` does X-Wing's `EncapsulateDerand` with
+`crypto/mlkem/mlkemtest` and `crypto/ecdh`, and each of its wraps is opened by `crypto/hpke`
+(`seal.UnwrapKey`, `seal.OpenBundle`). `TestI17SealedBundle` builds §I.17's file on that envelope
+(3031 bytes, padded 3240) and rebuilds the twelve refusals; `TestV093I4MLDSASignature`
+([`v093_mldsa_test.go`](../internal/vectors/v093_mldsa_test.go)) signs §I.4's digest with the
+ML-DSA-65 key of seed `e0 e1 … ff` (circl, deterministic) and checks its 401 for a 43-character
+`pub`. All match the spec byte for byte. ML-DSA-65 itself is checked against NIST's ACVP vectors by
+circl's own `TestACVP` (`go test github.com/cloudflare/circl/sign/mldsa/mldsa65`).
+
 ## §I.22–§I.24 (v0.85)
 
 v0.82's candidates C.1, the per-entry half of C.2, and C.3, which the reference confirmed in
