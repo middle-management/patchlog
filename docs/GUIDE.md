@@ -58,6 +58,10 @@ the whole file.
 On hosts where Docker can't create network namespaces (a Fly.io sprite, some VMs and CI runners;
 `bind-mount /proc/…/ns/net …: permission denied`), use `make up-host`, which layers
 `compose.host.yaml` over it: host networking, the same ports, and no `docker exec` healthchecks.
+The stack listens on 127.0.0.1 only, as compose.yaml publishes its ports, because the `--dev` core
+lets anyone who reaches it read and write everything. To reach it from other hosts on purpose,
+set `PATCHLOG_BIND=0.0.0.0` (or one interface's address); a sprite whose proxy doesn't connect
+over loopback needs that too.
 On a sprite the stack's URL (`https://{sprite}-{org}.sprites.app`) routes to the CDN on 8080; pass
 `PATCHLOG_ORIGIN` with that URL so generated links point there.
 
@@ -199,8 +203,9 @@ its first-byte timeout (75 s in the compose stack's Varnish). A loop sends the d
 10 s (`RepurgeInterval`) until the service closes; a queued purge survives a restart, a crash
 and `--rebuild`.
 The VCL accepts `PURGE` or `BAN` from loopback and private (Docker) addresses only. That
-includes the host through the published port, and machines on a private LAN, since compose
-publishes on all interfaces: fine for development, not for exposure. It bans every object whose `Cache-Tag` lists any
+includes the host through the published port. Compose publishes on 127.0.0.1 only unless
+`PATCHLOG_BIND` says otherwise; with `PATCHLOG_BIND=0.0.0.0`, machines on a private LAN could
+purge too: fine for development, not for exposure. It bans every object whose `Cache-Tag` lists any
 of the tags as a whole token (`ns:dem` doesn't purge `ns:demo`; tags are matched literally).
 By hand:
 

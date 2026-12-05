@@ -10,6 +10,9 @@
 # compose.yaml publishes: the CDN on 8080–8081, the origins directly on
 # 9080–9081, the WebDAV gateway on 8090 (DAV_PORT). `docker compose exec`
 # doesn't work on such hosts either.
+#
+# Every listener binds 127.0.0.1, as compose.yaml publishes its ports:
+# set PATCHLOG_BIND=0.0.0.0 to serve other hosts on purpose.
 
 x-host: &host
   network_mode: host
@@ -25,7 +28,7 @@ services:
     command:
       - serve
       - --dev
-      - --addr=:9080
+      - --addr=${PATCHLOG_BIND:-127.0.0.1}:9080
       - --origin=${PATCHLOG_ORIGIN:-http://localhost:8080}
       - --db=/data/patchlog.db
       - --blob-dir=/data/blobs
@@ -58,13 +61,13 @@ services:
 
   index:
     <<: *host
-    command: [index, --api=http://patchlog:9080, --ns=demo, --branches, --db=/data/index.db, --addr=:9081, --purge-url=http://cdn:8080/, --shutdown-timeout=20s]
+    command: [index, --api=http://patchlog:9080, --ns=demo, --branches, --db=/data/index.db, "--addr=${PATCHLOG_BIND:-127.0.0.1}:9081", --purge-url=http://cdn:8080/, --shutdown-timeout=20s]
     healthcheck:
       disable: true
 
   dav:
     <<: *host
-    command: [dav, --api=http://patchlog:9080, --ns=demo, --ns=files, "--addr=:${DAV_PORT:-8090}", --password-file=/run/dav.password, --author=dav, --shutdown-timeout=20s]
+    command: [dav, --api=http://patchlog:9080, --ns=demo, --ns=files, "--addr=${PATCHLOG_BIND:-127.0.0.1}:${DAV_PORT:-8090}", --password-file=/run/dav.password, --author=dav, --shutdown-timeout=20s]
     healthcheck:
       disable: true
     depends_on: !override
@@ -89,4 +92,4 @@ services:
       - >-
         sed -e 's/\.port = "808\([0-1]\)"/.port = "908\1"/' /etc/varnish/default.vcl > /var/lib/varnish/varnishd/host.vcl &&
         exec varnishd -F -f /var/lib/varnish/varnishd/host.vcl -n /var/lib/varnish/varnishd
-        -a core=:8080 -a search=:8081 -s malloc,256m
+        -a core=${PATCHLOG_BIND:-127.0.0.1}:8080 -a search=${PATCHLOG_BIND:-127.0.0.1}:8081 -s malloc,256m
