@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
@@ -48,11 +49,7 @@ import (
 // is off, as clienttest's default: BenchmarkReadUncached in internal/core
 // measures it for plaintext namespaces, the only ones that compress.
 func BenchmarkLevels(b *testing.B) {
-	// Each sub-benchmark opens a database, whose migrations log; lines
-	// between a benchmark's name and its result would break benchstat.
-	w := log.Writer()
-	log.SetOutput(io.Discard)
-	b.Cleanup(func() { log.SetOutput(w) })
+	quietLog(b)
 	sizes := []struct {
 		name string
 		n    int
@@ -90,6 +87,15 @@ func BenchmarkLevels(b *testing.B) {
 	}
 }
 
+// quietLog discards the log for the benchmark: each fixture opens a
+// database, whose migrations log, and lines between a benchmark's name and
+// its result would break benchstat.
+func quietLog(b *testing.B) {
+	w := log.Writer()
+	log.SetOutput(io.Discard)
+	b.Cleanup(func() { log.SetOutput(w) })
+}
+
 var benchLevelList = []struct {
 	name, ns string
 	enc      map[string]any
@@ -107,11 +113,13 @@ type levelBench struct {
 	s     *clienttest.Server
 	c     *client.Client
 	x     *client.E2E
-	bytes atomic.Int64
+	bytes atomic.Int64 // bytes of answers while timed
+	srv   atomic.Int64 // nanoseconds in the server's handler while timed
 	on    atomic.Bool
 }
 
-func newLevelBench(b *testing.B) *levelBench {
+// newLevelBench starts the server; opts configure the clients.
+func newLevelBench(b *testing.B, opts ...client.Option) *levelBench {
 	b.Helper()
 	ks, err := keystore.New(keystore.Generate())
 	if err != nil {
@@ -122,7 +130,7 @@ func newLevelBench(b *testing.B) *levelBench {
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
 	lb := &levelBench{}
 	lb.s = clienttest.New(b, clienttest.Options{KeyStore: ks, Limits: lim, Wrap: lb.wrap})
-	plain := lb.s.Client(b, client.WithAuthor("bench"))
+	plain := lb.s.Client(b, append([]client.Option{client.WithAuthor("bench")}, opts...)...)
 	lb.c = plain.With(client.WithKeys(client.NewKeys(nil)))
 	lb.x = plain.E2EKeys(map[string][]byte{"e#1": seal.NewKey()})
 	ctx := context.Background()
@@ -138,7 +146,8 @@ func newLevelBench(b *testing.B) *levelBench {
 	return lb
 }
 
-// wrap counts the bytes of answers written while the timer runs.
+// wrap counts the bytes of answers written, and the time spent in the
+// server's handler, while the timer runs.
 func (lb *levelBench) wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !lb.on.Load() {
@@ -146,7 +155,9 @@ func (lb *levelBench) wrap(h http.Handler) http.Handler {
 			return
 		}
 		cw := &countingWriter{ResponseWriter: w}
+		t0 := time.Now()
 		h.ServeHTTP(cw, r)
+		lb.srv.Add(int64(time.Since(t0)))
 		lb.bytes.Add(cw.n)
 	})
 }
@@ -166,6 +177,7 @@ func (w *countingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter 
 
 func (lb *levelBench) start(b *testing.B) {
 	lb.bytes.Store(0)
+	lb.srv.Store(0)
 	lb.on.Store(true)
 	b.ResetTimer()
 }
@@ -183,9 +195,18 @@ func (lb *levelBench) resume(b *testing.B) {
 func (lb *levelBench) stop(b *testing.B) {
 	lb.pause(b)
 	b.ReportMetric(float64(lb.bytes.Load())/float64(b.N), "wire-B/op")
+	b.ReportMetric(float64(lb.srv.Load())/float64(b.N)/1e3, "server-µs/op")
 }
 
 func (lb *levelBench) create(b *testing.B, ns, name string, doc map[string]any) string {
+	id, err := lb.createE(ns, name, doc)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return id
+}
+
+func (lb *levelBench) createE(ns, name string, doc map[string]any) (string, error) {
 	ctx := context.Background()
 	var w *client.WriteResult
 	var err error
@@ -197,9 +218,9 @@ func (lb *levelBench) create(b *testing.B, ns, name string, doc map[string]any) 
 		w, err = lb.c.Create(ctx, ns, name, nonced(client.GenesisPatches(doc)))
 	}
 	if err != nil {
-		b.Fatal(err)
+		return "", err
 	}
-	return w.ID
+	return w.ID, nil
 }
 
 func (lb *levelBench) append(b *testing.B, ns, name, parent string, patches []any) string {
@@ -218,20 +239,22 @@ func (lb *levelBench) append(b *testing.B, ns, name, parent string, patches []an
 }
 
 func (lb *levelBench) read(b *testing.B, ns, name, id string) {
+	if err := lb.readE(ns, name, id); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func (lb *levelBench) readE(ns, name, id string) error {
 	ctx := context.Background()
-	var err error
 	if ns == "e" {
-		var d *client.E2EDoc
-		d, err = lb.x.DocE2E(ctx, ns, name, id)
+		d, err := lb.x.DocE2E(ctx, ns, name, id)
 		if err == nil && len(d.Flagged) != 0 {
 			err = fmt.Errorf("flagged %+v", d.Flagged)
 		}
-	} else {
-		_, err = lb.c.Doc(ctx, ns, name, id)
+		return err
 	}
-	if err != nil {
-		b.Fatal(err)
-	}
+	_, err := lb.c.Doc(ctx, ns, name, id)
+	return err
 }
 
 // benchDoc is a document of about n bytes of random words, which
