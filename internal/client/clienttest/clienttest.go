@@ -85,6 +85,9 @@ type Options struct {
 	// EdgeGrants offers POST /edge-grants (§C.5.2), its cookies signed
 	// with a random key.
 	EdgeGrants bool
+	// Limits, if set, are the deployment's default limits (§6.6) in place
+	// of core.DefaultLimits, e.g. rates a benchmark can't exhaust.
+	Limits core.Limits
 }
 
 // Server is a running test server.
@@ -112,7 +115,7 @@ func New(t testing.TB, opt Options) *Server {
 		opt.Start = time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	}
 	o := core.Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: Origin, AuthDisabled: !opt.Auth, LongPollInterval: opt.LongPoll, Purger: nopPurger{}, KeyStore: opt.KeyStore,
-		Archiver: opt.Archiver, RetentionInterval: -1}
+		Archiver: opt.Archiver, RetentionInterval: -1, Limits: opt.Limits}
 	if opt.LogPageSize > 0 || opt.LogPageBytes > 0 {
 		o.Maximums = core.DefaultMaximums()
 		if opt.LogPageSize > 0 {
