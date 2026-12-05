@@ -45,9 +45,11 @@ import (
 //     folds the whole log (until a key holder prunes).
 //
 // wire-B/op is the bytes of the answers the server wrote in the timed
-// part (after any HTTP compression the server applies). Store compression
-// is off, as clienttest's default: BenchmarkReadUncached in internal/core
-// measures it for plaintext namespaces, the only ones that compress.
+// part (after any HTTP compression the server applies), req/op the
+// requests, server-µs/op their time in the server's handler. Store
+// compression is off, as clienttest's default: BenchmarkReadUncached in
+// internal/core measures it for plaintext namespaces, the only ones that
+// compress.
 func BenchmarkLevels(b *testing.B) {
 	quietLog(b)
 	sizes := []struct {
@@ -115,6 +117,7 @@ type levelBench struct {
 	x     *client.E2E
 	bytes atomic.Int64 // bytes of answers while timed
 	srv   atomic.Int64 // nanoseconds in the server's handler while timed
+	reqs  atomic.Int64 // requests while timed
 	on    atomic.Bool
 }
 
@@ -146,8 +149,8 @@ func newLevelBench(b *testing.B, opts ...client.Option) *levelBench {
 	return lb
 }
 
-// wrap counts the bytes of answers written, and the time spent in the
-// server's handler, while the timer runs.
+// wrap counts the requests, the bytes of answers written and the time
+// spent in the server's handler while the timer runs.
 func (lb *levelBench) wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !lb.on.Load() {
@@ -158,6 +161,7 @@ func (lb *levelBench) wrap(h http.Handler) http.Handler {
 		t0 := time.Now()
 		h.ServeHTTP(cw, r)
 		lb.srv.Add(int64(time.Since(t0)))
+		lb.reqs.Add(1)
 		lb.bytes.Add(cw.n)
 	})
 }
@@ -178,6 +182,7 @@ func (w *countingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter 
 func (lb *levelBench) start(b *testing.B) {
 	lb.bytes.Store(0)
 	lb.srv.Store(0)
+	lb.reqs.Store(0)
 	lb.on.Store(true)
 	b.ResetTimer()
 }
@@ -196,6 +201,7 @@ func (lb *levelBench) stop(b *testing.B) {
 	lb.pause(b)
 	b.ReportMetric(float64(lb.bytes.Load())/float64(b.N), "wire-B/op")
 	b.ReportMetric(float64(lb.srv.Load())/float64(b.N)/1e3, "server-µs/op")
+	b.ReportMetric(float64(lb.reqs.Load())/float64(b.N), "req/op")
 }
 
 func (lb *levelBench) create(b *testing.B, ns, name string, doc map[string]any) string {
