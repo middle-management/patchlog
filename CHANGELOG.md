@@ -28,9 +28,19 @@ How to write an entry (each version's section becomes its GitHub release notes):
 - Before rebasing, clients take a found revision as theirs only if their own principal wrote it.
 - The index answers a malformed or oversized grant `401`/`413` before a purged namespace's `410`.
 
+### Opt-in deviations from v0.93, for networks otherwise protected
+
+- `serve --trust-plain-http-from CIDR` keeps credentials sent over plain http from those peers,
+  and allows an `http` `--origin` (§7 Transport).
+- `--allow-insecure-credential-transport` (Go `client.WithInsecureCredentialTransport`, TypeScript
+  `allowInsecureCredentialTransport`) sends grants over plain http to any host (§7 Transport).
+- `--accept-grants-without-aud-until TIME` (`serve`, `index`, `dav`) accepts grants without `aud`
+  until TIME; another deployment's `aud` is still `401` (§C.1).
+
 ### Upgrading
 
 - **Grants minted before this version stop working (`401`):** mint them again with `aud`.
+  `serve --accept-grants-without-aud-until TIME` keeps them working until TIME, for the switch.
 - **TLS to the core:** outside `--dev`, `serve` ignores grants that reach it over plain http from
   another host or container, and refuses a plain-http `--origin` that isn't loopback.
 - **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for

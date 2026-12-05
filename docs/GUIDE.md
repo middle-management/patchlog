@@ -780,6 +780,54 @@ isn't loopback (`client.ErrPlainHTTP`, an `InputError` in TypeScript), and read 
 (`GET /`, `jwks_uri`) only over https or loopback. Tests against `httptest` servers on
 `127.0.0.1` are unaffected.
 
+#### Deviations for a network that is otherwise protected
+
+Some deployments carry the core's traffic over a network the operator protects by other means:
+pods on a cluster network, a private network, or a service mesh that encrypts between nodes. For
+them there are three opt-ins. Each is **a deviation from spec v0.93** (§7 Transport, and §C.1
+for the last), off by default and logged at startup; nothing else changes, and nothing `--dev`
+relaxes is relaxed. A conforming deployment uses none of them.
+
+- **`serve --trust-plain-http-from CIDR`** (repeatable or comma-separated;
+  `$PATCHLOG_TRUST_PLAIN_HTTP_FROM`). Credentials over plain http from a TCP peer in one of the
+  ranges are kept, not dropped. The peer is the connection's address: `X-Forwarded-For`,
+  `Forwarded` and `X-Real-IP` are never consulted, so a proxy whose own address is in a range
+  makes everything it forwards trusted, whoever sent it. With a range given, `--origin` may be
+  an `http` origin on any host (still canonical: lowercase, no default port, no path). Ranges are
+  parsed strictly (`10.0.0.0/8`, `fd00::/8`; a bare address is a `/32` or `/128`); one with host
+  bits set or that isn't an address exits at startup. Only `serve` drops plain-http credentials
+  (the index and dav services keep them, and dav and streams refuse a plain-http listener
+  without `--insecure`), so it is the only server that takes the flag.
+- **`--allow-insecure-credential-transport`** (`$PATCHLOG_ALLOW_INSECURE_CREDENTIAL_TRANSPORT`)
+  on every command that takes `--bearer`: the client tools, `search`, `schema import`,
+  `export`, `import`, `bundle verify`, and the index, dav and streams services. It sends the grant
+  (and cookies) over plain http to any host, and reads the deployment's operator keys over it
+  (a `jwks_uri` on another host is still read over https or loopback only). In Go,
+  `client.WithInsecureCredentialTransport()`; in TypeScript, `new PatchlogClient({ …,
+  allowInsecureCredentialTransport: true })`.
+- **`--accept-grants-without-aud-until TIME`** (RFC 3339;
+  `$PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL`), of `serve`, `index` and `dav`: see
+  [Grants](#grants), `aud`.
+
+In Kubernetes, with the core at `http://patchlog:8080` and a pod network of `10.244.0.0/16`:
+
+```yaml
+# patchlog (core)
+args: [serve, --origin=http://patchlog:8080, --db=/data/patchlog.db,
+       --operator-key=<PUB>, --trust-plain-http-from=10.244.0.0/16,
+       --accept-grants-without-aud-until=2027-01-31T00:00:00Z]
+# a service holding a grant, e.g. the index
+env:
+  - {name: PATCHLOG_API, value: http://patchlog:8080}
+  - {name: PATCHLOG_ALLOW_INSECURE_CREDENTIAL_TRANSPORT, value: "1"}
+```
+
+Grants are then minted for that origin (`grant mint --aud http://patchlog:8080`). A server in
+another pod using the TypeScript client passes `allowInsecureCredentialTransport: true`. Keep the
+range to the pods that call the core: a NetworkPolicy that admits only them, or a mesh that
+authenticates them, is what stands in for TLS here. A mesh that hands requests to the core over
+loopback (a sidecar) needs none of this.
+
 ### HTTP/2
 
 `serve` and `index` speak HTTP/2 without TLS (h2c, prior knowledge) as well as HTTP/1.1.
@@ -3601,6 +3649,18 @@ signature scheme in `internal/grant` (no Biscuit library dependency):
   `patchlog grant mint` takes the origin as `--aud URL` or the block's `aud`, and refuses a block
   without either; `schema import --grant-key-file … --grant-block …` adds the `--api`'s origin
   where the block has none.
+- **Grants without `aud`, for a transition.** `serve --accept-grants-without-aud-until TIME` (RFC
+  3339; `$PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL`) accepts a bearer grant whose root block has
+  no `aud` until TIME, by the deployment's clock, so grants issued before v0.93 keep working
+  while they are minted again. It is **a deviation from spec §C.1**, which requires `aud`. A grant
+  whose `aud` names another deployment, an empty `aud`, and `aud` in a narrowing block are `401`
+  from the start. Each grant accepted without `aud` is logged, at most one line a minute (its
+  `kid` and `sub`, never the token). After TIME the flag has no effect: grants without `aud` are
+  `401` again, those already seen included, so it can't be forgotten; a TIME already past at
+  startup is logged as an error and ignored. The index (`grantcheck.WithMissingAudUntil`) and
+  the dav gateway take the same flag, to accept such grants as the core does; `grant check` and
+  the other tools don't. `patchlog grant inspect` shows a grant without `aud`, to find the ones to
+  mint again.
 - The authority block carries the root block and each appended block one narrowing block. Every
   block holds exactly one fact, `grant_block("<canonical JSON>")`; the string must be I-JSON and
   equal to its canonical form. Anything else in a block (other facts, rules, checks, scopes,

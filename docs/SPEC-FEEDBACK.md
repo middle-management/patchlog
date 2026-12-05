@@ -22,15 +22,16 @@ Open n". Where the reference does less than the text says, that is under Referen
 the list. Sections are SPEC.md's unless TOOLS.md is named; Addendum A and §E.2.6 are in
 SERVICES.md.
 
-20 are open: 13 from this version's work and 7 carried.
+22 are open: 15 from this version's work and 7 carried.
 
 1. **Where "treat as absent" applies** (§7 Transport: "Origins, edges and services treat one that
    reaches them so other than over loopback or a Unix-domain socket as absent"). The reference
    does this in `serve` only (`plainCredentials`, `TestV093PlainCredentials`): over plain http
    from a peer that isn't loopback it drops `Authorization`, `Source-Authorization`, `Cookie` and
-   the edge verification headers, and logs once. `serve --tls-cert` ends TLS itself. The index
-   and dav services have no TLS listener and don't drop anything (Reference gap 5). The text is
-   clear that the onward hop counts (Grant scope scenario 128: "plain `http` there is
+   the edge verification headers, and logs once, unless the peer is in an operator's
+   `--trust-plain-http-from` range (a deviation, below; Open 21). `serve --tls-cert` ends TLS
+   itself. The index and dav services have no TLS listener and don't drop anything (Reference
+   gap 5). The text is clear that the onward hop counts (Grant scope scenario 128: "plain `http` there is
    non-conforming"). Many deployments end TLS at an ingress or load balancer on another host, so
    v0.93 makes them non-conforming until they add TLS on the inner hop or move the proxy onto
    the origin's host, and grants then stop working without warning but a log line. *Question:*
@@ -194,6 +195,32 @@ SERVICES.md.
     once a view is recorded, though "archive restores ... needn't clear them". *Question:* is
     admission what "served" means; and is a restore's clearing harmless, or to be dropped?
 
+21. **An operator-declared trusted network** (§7 Transport; follows Open 1). A deployment that
+    runs the origin and its callers as pods on a cluster network has no TLS between them unless
+    it adds certificates to every pod or a mesh, and v0.93 then drops every grant, refuses an
+    `http` origin that isn't loopback, and has clients refuse to send. The reference now offers
+    `serve --trust-plain-http-from CIDR` (credentials over plain http from a TCP peer in the
+    range are kept, `X-Forwarded-For` never consulted; with a range, `--origin` may be `http`) and
+    a client opt-in (`--allow-insecure-credential-transport`), both off by default and logged as
+    deviations (Deviations, below). Encrypting meshes (WireGuard between nodes, a mesh's mTLS)
+    protect such traffic without the origin seeing TLS; some meshes already hand requests to
+    the origin over loopback from a sidecar, which conforms as it is. *Question:* should the spec
+    allow an operator-declared trusted network (named address ranges whose traffic the operator
+    protects otherwise) as a conforming exception to "treat as absent", and to the https rule of
+    a canonical origin; and if so, what must the operator declare, and may clients send to it
+    over plain http only on the same declaration?
+
+22. **A transition for grants issued before `aud`** (§C.1 "a root block MUST carry `aud`", §C.2
+    item 1). v0.93 makes every grant minted before it `401` at once, with no period in which old
+    and new grants both work, so a deployment must re-mint and redistribute every grant at the
+    moment it upgrades. The reference offers `serve --accept-grants-without-aud-until TIME`
+    (with `index` and `dav`): until TIME, by the deployment's clock, a bearer whose root block has
+    no `aud` is accepted and logged; one whose `aud` names another deployment is `401`
+    throughout; after TIME the option has no effect, grants already seen included
+    (`TestAudGrace`, `grantcheck.TestMissingAudUntil`). It is a deviation (Deviations, below).
+    *Question:* should the spec define such a transition, time-bounded and with another
+    deployment's `aud` always refused, or say that none is allowed?
+
 ## Reference gaps
 
 Where the reference does less than v0.93 says, or computes something the text defines otherwise.
@@ -246,6 +273,27 @@ close.
    capacity tools (`cmd/capacity`) write `"ed25519"` into namespace documents. The text names
    one spelling, so a new namespace document with another is `422` (`invalid`); documents
    already written with `"ed25519"` would have to stay readable.
+
+## Deviations
+
+Operator opt-ins by which the reference does what v0.93 forbids, for a deployment whose network
+is otherwise protected. Each is off by default and logged at startup; a conforming deployment
+uses none. They are not questions, so the count above leaves them out; Open 21 and 22 ask
+whether the spec should allow them.
+
+1. **`serve --trust-plain-http-from CIDR`** (§7 Transport; Open 21). Credentials over plain http
+   from a TCP peer in one of the ranges are kept, where §7 has them treated as absent; with a
+   range, `--origin` may be `http` on any host. The peer is the connection's address, never a
+   forwarding header (`TestPlainCredentialsTrusted`).
+
+2. **`--allow-insecure-credential-transport`** (§7 Transport, TOOLS §11; Open 21), on every
+   command that takes `--bearer`; `client.WithInsecureCredentialTransport` in Go and
+   `allowInsecureCredentialTransport` in the TypeScript client. A client sends credentials over
+   plain http to any host, and reads its deployment's operator keys so (a `jwks_uri` on another
+   host still needs https or loopback).
+
+3. **`--accept-grants-without-aud-until TIME`** (§C.1; Open 22), of `serve`, `index` and `dav`.
+   Until TIME a bearer without `aud` is accepted; another deployment's `aud` never is.
 
 ## Settled in v0.93
 
