@@ -231,6 +231,7 @@ func TestV073KeysEpochWindow(t *testing.T) {
 	keys := func(root map[string]any, narrow ...map[string]any) string {
 		t.Helper()
 		root = mapsMerge(map[string]any{"kid": k.kid, "sub": "user:r", "ns": []any{"s"}, "can": []any{"read"}, "exp": at(3 * time.Hour)}, root)
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, k.priv)
 		if err != nil {
 			t.Fatal(err)

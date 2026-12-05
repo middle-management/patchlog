@@ -9,8 +9,10 @@
 //     it with the same pub, recursively;
 //   - revocations of the namespace and, for a branch, of every local base;
 //   - the order of §C.2 and §C.8: a token that can't be decoded, whose
-//     rules don't compile, or over grantSize or rulesPerGrant is 401
-//     first (the origin answers the limits 413); then a grant not naming
+//     root block's aud isn't the canonical origin of the deployment the
+//     service serves, whose rules don't compile, or over grantSize or
+//     rulesPerGrant is 401 first (LimitError for the limits, which the
+//     origin answers 413); then a grant not naming
 //     the namespace is 403 before anything else; no usable grant (unknown
 //     key, bad signature, revoked, expired, not yet valid, "*" outside an
 //     operator grant) is 401;
@@ -21,6 +23,11 @@
 //     role rules pass against a read envelope
 //     { action: "read", resource?, principal }, which has no now: a rule
 //     that refers to /now fails a read as a whole (§C.2 item 5).
+//
+// The deployment the service serves is the one its client talks to: the
+// Checker takes its canonical origin from that API's GET / (§7), once,
+// unless WithOrigin names it, and refuses a grant whose aud is another
+// (§C.6, v0.93).
 //
 // The Checker fetches namespace documents with its own client (which needs
 // read on the namespaces checked) and caches them for a TTL; after the TTL
@@ -54,6 +61,11 @@ type Checker struct {
 	maxGrant int
 	maxRules int
 	steps    int // validationSteps for each check; 0: the default
+
+	// origin is the canonical origin of the deployment served (WithOrigin),
+	// "" until the client's GET / gives it (Origin).
+	originMu sync.Mutex
+	origin   string
 
 	mu     sync.Mutex
 	states map[string]*nsState
@@ -97,6 +109,28 @@ func WithMaxGrantRules(n int) Option { return func(ch *Checker) { ch.maxRules = 
 // default, and what a value that isn't positive means, is §12.2's
 // 5,000,000 (rules.DefaultValidationSteps). No check is unbounded.
 func WithValidationSteps(n int) Option { return func(ch *Checker) { ch.steps = n } }
+
+// WithOrigin names the canonical origin of the deployment the service
+// serves, which every grant's aud must be (§C.1, §C.6), instead of the one
+// the client's GET / gives.
+func WithOrigin(origin string) Option { return func(ch *Checker) { ch.origin = origin } }
+
+// Origin is the canonical origin of the deployment the checker serves:
+// WithOrigin's, or else the origin GET / of the client's API gives, read
+// once (§7). An error is a fetch failure, not the grant's.
+func (ch *Checker) Origin(ctx context.Context) (string, error) {
+	ch.originMu.Lock()
+	defer ch.originMu.Unlock()
+	if ch.origin != "" {
+		return ch.origin, nil
+	}
+	o, err := ch.c.Origin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("grantcheck: the canonical origin of the deployment served (GET /): %w", err)
+	}
+	ch.origin = o
+	return o, nil
+}
 
 // ValidationSteps is the budget WithValidationSteps set, 0 for the
 // default: what a ReadFilter of this checker's service takes as Steps.
@@ -396,7 +430,7 @@ func (ch *Checker) Verify(ctx context.Context, ns, token string) (*grant.Verifie
 	if token == "" {
 		return nil, &grant.AuthError{Status: 401, Msg: "missing grant"}
 	}
-	g, err := ch.Decode(token)
+	g, err := ch.Decode(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -425,10 +459,16 @@ func (ch *Checker) Verify(ctx context.Context, ns, token string) (*grant.Verifie
 // Decode decodes a bearer token as Verify does, without verifying it, so a
 // caller checking many namespaces can see which ones it names first. As
 // the origin does, it refuses a token over grantSize or rulesPerGrant
-// before its ns check (§C.8, §6.6), as a *LimitError, and one whose rules
-// don't compile as a *grant.AuthError with status 401.
-func (ch *Checker) Decode(token string) (*grant.Grant, error) {
-	g, err := grant.DecodeLimited(token, grant.Limits{Size: ch.maxGrant, Rules: ch.maxRules})
+// before its ns check (§C.8, §6.6), as a *LimitError, and one whose root
+// block's aud isn't the deployment's (Origin) or whose rules don't compile
+// as a *grant.AuthError with status 401. Any other error is a failure to
+// learn the deployment's origin.
+func (ch *Checker) Decode(ctx context.Context, token string) (*grant.Grant, error) {
+	origin, err := ch.Origin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := grant.DecodeLimited(token, grant.Limits{Size: ch.maxGrant, Rules: ch.maxRules, Aud: origin})
 	var tl *grant.TooLargeError
 	var tr *grant.TooManyRulesError
 	switch {
@@ -513,7 +553,7 @@ func (ch *Checker) CheckRead(ctx context.Context, ns, token, resource string) (*
 	if token != "" {
 		// A grant not naming ns is refused (§7), as the core does, unless
 		// ns is public: then it is ignored and the read is anonymous.
-		if g, derr := ch.Decode(token); derr == nil && !g.NamesNS(ns) {
+		if g, derr := ch.Decode(ctx, token); derr == nil && !g.NamesNS(ns) {
 			if err == nil && st.cfg.Read == "public" {
 				return &Decision{Allowed: true, Public: true}, nil
 			}

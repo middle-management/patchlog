@@ -175,6 +175,8 @@ func TestGatewayVerifies(t *testing.T) {
 	}
 	e.expect(e.doAs(alice, "GET", "/docs/.x.json.swp", ""), 200, "alice's swap file, kept")
 	e.expect(e.doAs(k.Grant(t, e.s.Now(), "user:bob", []string{"other"}, []string{"read"}), "GET", "/", ""), 401, "a grant naming no served namespace")
+	// A grant for another deployment: its aud isn't the core's origin (§C.1, v0.93).
+	e.expect(e.doAs(k.Grant(t, e.s.Now(), "user:alice", []string{"docs"}, []string{"read"}, map[string]any{"aud": "https://other.example"}), "GET", "/docs/.x.json.swp", ""), 401, "a grant for another deployment")
 
 	// A public namespace.
 	op := e.s.Client(t, client.WithBearer(e.s.OperatorGrant(t, "pub")))

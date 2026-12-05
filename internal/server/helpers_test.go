@@ -506,8 +506,13 @@ func (e *tenv) operatorGrant(ns string) string {
 	return mint(e.t, e.opPriv, map[string]any{"kid": "operator", "sub": "op:root", "ns": []any{ns}, "can": []any{"config"}, "exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)})
 }
 
+// mint signs root for the test deployment, https://cms.example, unless it
+// names another aud (§C.1).
 func mint(t *testing.T, priv ed25519.PrivateKey, root map[string]any) string {
 	t.Helper()
+	if _, ok := root["aud"]; !ok {
+		root["aud"] = "https://cms.example"
+	}
 	g, err := grant.Mint(root, priv)
 	if err != nil {
 		t.Fatal(err)

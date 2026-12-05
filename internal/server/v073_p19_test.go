@@ -24,6 +24,7 @@ import (
 func delegated(t *testing.T, e *tenv, k keyPair, sub string, ns []string, can []string) string {
 	t.Helper()
 	root := map[string]any{"kid": k.kid, "sub": sub, "ns": strs(ns), "can": strs(can), "exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}
+	root["aud"] = "https://cms.example"
 	g, err := grant.Mint(root, k.priv)
 	if err != nil {
 		t.Fatal(err)

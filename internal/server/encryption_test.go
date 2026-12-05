@@ -459,7 +459,7 @@ func TestEncryptionWrongMasterKey(t *testing.T) {
 	e.create("p", "a", map[string]any{"v": 1.0})
 	e.close()
 
-	_, err := core.Open(core.Options{Path: path, KeyStore: newKeyStore(t), RetentionInterval: -1})
+	_, err := core.Open(core.Options{Path: path, Origin: "https://cms.example", KeyStore: newKeyStore(t), RetentionInterval: -1})
 	if err == nil || !strings.Contains(err.Error(), "master key") {
 		t.Fatalf("open with a wrong master key: %v", err)
 	}

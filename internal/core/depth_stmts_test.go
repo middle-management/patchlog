@@ -48,7 +48,7 @@ func countDepth(t *testing.T, depth int, path depthPath) depthCounts {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	opt := Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), OperatorKeys: ops, Limits: lim, Purger: discardPurger{},
+	opt := Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, Limits: lim, Purger: discardPurger{},
 		RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1}
 	if path.optimistic {
 		opt.LockedCheckBytes = -1
@@ -63,6 +63,7 @@ func countDepth(t *testing.T, depth int, path depthPath) depthCounts {
 	mint := func(priv ed25519.PrivateKey, root map[string]any) string {
 		t.Helper()
 		root["exp"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, priv)
 		if err != nil {
 			t.Fatal(err)

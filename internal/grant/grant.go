@@ -89,7 +89,16 @@ func (e *TooManyRulesError) Is(target error) bool { return target == ErrTooManyR
 // request-shape errors (§C.8): Size bounds its decoded bytes (grantSize),
 // Rules the rule forms of its blocks (rulesPerGrant). Each is ignored when
 // <= 0.
-type Limits struct{ Size, Rules int }
+//
+// Aud is the canonical origin of the deployment the bearer is presented
+// to, as its GET / gives it (§7, §C.1): a root block whose aud isn't
+// exactly it is invalid (401), checked with the block forms, before
+// rulesPerGrant (§C.2 item 1). "" checks only that aud is there, as for a
+// tool reading its own grant.
+type Limits struct {
+	Size, Rules int
+	Aud         string
+}
 
 // AuthError is an authentication (401) or authorisation (403) failure.
 type AuthError struct {
@@ -109,6 +118,10 @@ func forbid(format string, a ...any) error {
 
 // Block is one parsed block. Raw is the block object exactly as signed.
 type Block struct {
+	// Aud is the root block's aud (§C.1), the canonical origin of the
+	// deployment the grant is for; "" in a narrowing block, and in a root
+	// block stored before v0.93, which verifiers still read (§C.3.1).
+	Aud                     string
 	Kid, Sub, Via           string
 	Groups, Roles, NS, Can  []string
 	Attrs                   map[string]any
@@ -288,13 +301,34 @@ func Mint(root map[string]any, signer ed25519.PrivateKey) (*Grant, error) {
 	if err != nil {
 		return nil, err
 	}
-	blk, err := parseBlock(raw, true)
+	blk, err := parseBlock(raw, true, true)
+	if err != nil {
+		return nil, err
+	}
+	if !sig.CanonicalOrigin(blk.Aud) {
+		return nil, fmt.Errorf("aud %q is not a canonical origin: the deployment's origin exactly as its GET / gives it (§C.1)", blk.Aud)
+	}
+	data, symbols := encodeBlockData(string(jsonv.Canonical(raw)), nil)
+	sb, next := newBlock(signer, data, nil)
+	return &Grant{Blocks: []Block{blk}, symbols: symbols, proof: next,
+		c: &container{blocks: []signedBlock{sb}, nextSecret: next.Seed()}}, nil
+}
+
+// MintUnvalidated signs root like Mint without checking it is a valid
+// root block, so tests can build the grants a deployment must refuse, such
+// as one without aud, as minted before v0.93 (§C.1). Anyone holding a key
+// can do this; decoding and verification are what refuse it.
+func MintUnvalidated(root map[string]any, signer ed25519.PrivateKey) (*Grant, error) {
+	if len(signer) != ed25519.PrivateKeySize {
+		return nil, errors.New("grant: invalid signer key")
+	}
+	raw, err := normalizeInput(root)
 	if err != nil {
 		return nil, err
 	}
 	data, symbols := encodeBlockData(string(jsonv.Canonical(raw)), nil)
 	sb, next := newBlock(signer, data, nil)
-	return &Grant{Blocks: []Block{blk}, symbols: symbols, proof: next,
+	return &Grant{Blocks: []Block{{Raw: raw}}, symbols: symbols, proof: next,
 		c: &container{blocks: []signedBlock{sb}, nextSecret: next.Seed()}}, nil
 }
 
@@ -315,7 +349,7 @@ func (g *Grant) Narrow(block map[string]any) (*Grant, error) {
 	if err != nil {
 		return nil, err
 	}
-	blk, err := parseBlock(raw, false)
+	blk, err := parseBlock(raw, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -403,6 +437,11 @@ func DecodeLimited(token string, lim Limits) (*Grant, error) {
 	g, err := decode(data, true)
 	if err != nil {
 		return nil, err
+	}
+	// The deployment's own: a grant for another is no usable grant here,
+	// whoever signed it (§C.1, §C.2 item 1), checked with the forms.
+	if lim.Aud != "" && g.Blocks[0].Aud != lim.Aud {
+		return nil, unauth("the grant is for another deployment: its aud is %q, this deployment's origin %q (§C.1)", g.Blocks[0].Aud, lim.Aud)
 	}
 	g.size = len(data)
 	if n := g.ruleForms(); lim.Rules > 0 && n > lim.Rules {
@@ -544,7 +583,9 @@ func decodeContainerIn(c *container, bearer bool) (*Grant, error) {
 		if !ok {
 			return nil, unauth("block %d must be an object", i)
 		}
-		blk, err := parseBlock(raw, i == 0)
+		// A bearer's root block carries aud (§C.1); a stored one may
+		// predate v0.93, and verifiers don't check it (§C.3.1).
+		blk, err := parseBlock(raw, i == 0, bearer)
 		if err != nil {
 			return nil, unauth("block %d: %v", i, err)
 		}
@@ -578,10 +619,12 @@ func (g *Grant) usesStar() bool {
 	return false
 }
 
-var rootFields = map[string]bool{"kid": true, "sub": true, "groups": true, "roles": true, "attrs": true, "ns": true, "can": true, "nbf": true, "exp": true, "rules": true, "enc": true, "signers": true}
+var rootFields = map[string]bool{"aud": true, "kid": true, "sub": true, "groups": true, "roles": true, "attrs": true, "ns": true, "can": true, "nbf": true, "exp": true, "rules": true, "enc": true, "signers": true}
 var narrowFields = map[string]bool{"via": true, "ns": true, "can": true, "roles": true, "nbf": true, "exp": true, "rules": true}
 
-func parseBlock(raw map[string]any, root bool) (Block, error) {
+// parseBlock reads one block; needAud requires a root block's aud, as of a
+// bearer or a grant being minted (§C.1), where a stored one may lack it.
+func parseBlock(raw map[string]any, root, needAud bool) (Block, error) {
 	b := Block{Raw: raw}
 	allowed := narrowFields
 	if root {
@@ -611,6 +654,9 @@ func parseBlock(raw map[string]any, root bool) (Block, error) {
 		return s, nil
 	}
 	if root {
+		if b.Aud, err = str("aud", needAud); err != nil {
+			return b, err
+		}
 		if b.Kid, err = str("kid", true); err != nil {
 			return b, err
 		}

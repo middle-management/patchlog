@@ -14,7 +14,7 @@ func TestEncField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := map[string]any{"kid": "k", "sub": "u", "ns": []any{"s"}, "can": []any{"read"}, "exp": ts(3600e9), "enc": jwk}
+	root := map[string]any{"aud": "https://cms.example", "kid": "k", "sub": "u", "ns": []any{"s"}, "can": []any{"read"}, "exp": ts(3600e9), "enc": jwk}
 	g, err := Mint(root, priv)
 	if err != nil {
 		t.Fatal(err)

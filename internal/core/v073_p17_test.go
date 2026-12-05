@@ -43,6 +43,7 @@ func (k *p17Keys) mint(t *testing.T, root map[string]any) Credentials {
 	if _, ok := root["exp"]; !ok {
 		root["exp"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	}
+	root["aud"] = "https://cms.example"
 	g, err := grant.Mint(root, k.priv[root["kid"].(string)])
 	if err != nil {
 		t.Fatal(err)

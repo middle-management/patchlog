@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -39,15 +40,21 @@ func TestMintArgs(t *testing.T) {
 		return g
 	}
 
+	// Without aud in the block, it is the origin at --api's GET / (§C.1).
+	origin := func() (string, error) { return "https://cms.example", nil }
+
 	// Hex and base64url seeds give the same grant (same root block and id),
 	// each verifying under the key's public half.
 	var ids []string
 	for _, f := range []string{hexFile, b64File} {
-		tok, err := mintArgs{GrantKeyFile: f, GrantBlock: block}.bearer("", deadline, io.Discard)
+		tok, err := mintArgs{GrantKeyFile: f, GrantBlock: block}.bearer("", deadline, origin, io.Discard)
 		if err != nil {
 			t.Fatal(f, err)
 		}
 		g := decode(tok)
+		if g.Blocks[0].Aud != "https://cms.example" {
+			t.Fatalf("aud = %q, want the --api's origin", g.Blocks[0].Aud)
+		}
 		if !g.SignedBy(pub) {
 			t.Fatalf("%s: the minted grant doesn't verify under the key", f)
 		}
@@ -66,7 +73,7 @@ func TestMintArgs(t *testing.T) {
 	}
 
 	// A block's own exp is kept.
-	tok, err := mintArgs{GrantKeyFile: hexFile, GrantBlock: `{"kid":"ops","sub":"s","ns":["schemas"],"can":["read"],"exp":"2030-01-01T00:00:00Z"}`}.bearer("", deadline, io.Discard)
+	tok, err := mintArgs{GrantKeyFile: hexFile, GrantBlock: `{"kid":"ops","sub":"s","ns":["schemas"],"can":["read"],"exp":"2030-01-01T00:00:00Z"}`}.bearer("", deadline, origin, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +81,17 @@ func TestMintArgs(t *testing.T) {
 		t.Fatalf("exp = %v, want the block's", exp)
 	}
 
+	// A block's own aud is kept, and needs no --api.
+	tok, err = mintArgs{GrantKeyFile: hexFile, GrantBlock: `{"aud":"https://other.example","kid":"ops","sub":"s","ns":["schemas"],"can":["read"]}`}.bearer("", deadline, nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aud := decode(tok).Blocks[0].Aud; aud != "https://other.example" {
+		t.Fatalf("aud = %q, want the block's", aud)
+	}
+
 	// No key file: no grant, and --grant-block alone is an error.
-	if tok, err := (mintArgs{}).bearer("B", deadline, io.Discard); tok != "" || err != nil {
+	if tok, err := (mintArgs{}).bearer("B", deadline, origin, io.Discard); tok != "" || err != nil {
 		t.Fatalf("no key file: %q %v", tok, err)
 	}
 	for name, c := range map[string]struct {
@@ -91,11 +107,21 @@ func TestMintArgs(t *testing.T) {
 		"missing file":        {mintArgs{GrantKeyFile: filepath.Join(dir, "none"), GrantBlock: block}, "", "--grant-key-file"},
 		"block not an object": {mintArgs{GrantKeyFile: hexFile, GrantBlock: `[1]`}, "", "must be a JSON object"},
 		"invalid block":       {mintArgs{GrantKeyFile: hexFile, GrantBlock: `{"kid":"ops"}`}, "", "--grant-block"},
+		"aud not an origin":   {mintArgs{GrantKeyFile: hexFile, GrantBlock: `{"aud":"cms.example","kid":"ops","sub":"s","ns":["schemas"],"can":["read"]}`}, "", "not a canonical origin"},
 	} {
-		_, err := c.m.bearer(c.bearer, deadline, io.Discard)
+		_, err := c.m.bearer(c.bearer, deadline, origin, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, c.want)
 		}
+	}
+	// No aud and no --api: refused, saying why.
+	if _, err := (mintArgs{GrantKeyFile: hexFile, GrantBlock: block}).bearer("", deadline, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "no aud") {
+		t.Errorf("no aud, no --api: err = %v", err)
+	}
+	// An --api that doesn't answer: the error says so.
+	failing := func() (string, error) { return "", errors.New("connection refused") }
+	if _, err := (mintArgs{GrantKeyFile: hexFile, GrantBlock: block}).bearer("", deadline, failing, io.Discard); err == nil || !strings.Contains(err.Error(), "connection refused") {
+		t.Errorf("--api failing: err = %v", err)
 	}
 }
 

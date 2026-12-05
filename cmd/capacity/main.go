@@ -270,6 +270,8 @@ func (r *runner) nsDoc() map[string]any {
 
 func (r *runner) mint(signer ed25519.PrivateKey, root map[string]any) string {
 	root["exp"] = time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
+	// For the deployment under test, as its GET / names it (§C.1).
+	root["aud"] = must(r.pubs[r.urls[0]].Origin(r.ctx))
 	g, err := grant.Mint(root, signer)
 	if err != nil {
 		fail(err)

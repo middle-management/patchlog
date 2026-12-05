@@ -205,14 +205,14 @@ func p25E2EEngine(t *testing.T, ks *p17Keys) *p25E2E {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), OperatorKeys: ops, KeyStore: store, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, KeyStore: store, RetentionInterval: -1,
 		Limits: p17Fast(), Maximums: p17Fast(), TailInterval: authTailEvery, Purger: discardPurger{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { e.Close() })
 	op := func(ns string) Credentials {
-		g, err := grant.Mint(map[string]any{"kid": "operator", "sub": "op:root", "ns": []any{ns}, "can": []any{"config"},
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "operator", "sub": "op:root", "ns": []any{ns}, "can": []any{"config"},
 			"exp": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}, ed25519.PrivateKey(opPriv))
 		if err != nil {
 			t.Fatal(err)
@@ -386,7 +386,7 @@ func TestV073P25OperatorCreationGrantRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), OperatorKeys: ops, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		Limits: p17Fast(), Maximums: p17Fast(), TailInterval: authTailEvery, Purger: discardPurger{}})
 	if err != nil {
 		t.Fatal(err)
@@ -398,6 +398,7 @@ func TestV073P25OperatorCreationGrantRules(t *testing.T) {
 		if len(rules) > 0 {
 			root["rules"] = rules
 		}
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, ed25519.PrivateKey(priv))
 		if err != nil {
 			t.Fatal(err)

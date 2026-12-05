@@ -160,7 +160,7 @@ func TestV073ArchiveCarriesVia(t *testing.T) {
 	dir := t.TempDir()
 	f := newAuthFixture(t, nil, withArchive(t, dir), withoutRetentionLoop)
 	e := f.tenv
-	root, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:w", "ns": []any{"sec"}, "can": []any{"read", "create", "append"},
+	root, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:w", "ns": []any{"sec"}, "can": []any{"read", "create", "append"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 	if err != nil {
 		t.Fatal(err)

@@ -48,7 +48,7 @@ func p36NewEnv(t *testing.T) *p36Env {
 	now := p36T0
 	env := &p36Env{now: &now, op: opPriv}
 	env.keys.add("admin", map[string]any{"can": []any{"*"}})
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), OperatorKeys: ops, RetentionInterval: -1, BlobSweepInterval: -1, Limits: p17Fast(), Purger: discardPurger{}, KeyStore: ks,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1, BlobSweepInterval: -1, Limits: p17Fast(), Purger: discardPurger{}, KeyStore: ks,
 		Now: func() time.Time { return *env.now }})
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func (e *p36Env) star(t *testing.T, nss ...string) Request {
 func (e *p36Env) create(t *testing.T, ns string, doc map[string]any) {
 	t.Helper()
 	doc["keys"] = e.keys.entries
-	g, err := grant.Mint(map[string]any{"kid": "operator", "sub": "user:op", "ns": []any{ns}, "can": []any{"config"}, "exp": e.now.Add(time.Hour).Format(time.RFC3339)}, e.op)
+	g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "operator", "sub": "user:op", "ns": []any{ns}, "can": []any{"config"}, "exp": e.now.Add(time.Hour).Format(time.RFC3339)}, e.op)
 	if err != nil {
 		t.Fatal(err)
 	}

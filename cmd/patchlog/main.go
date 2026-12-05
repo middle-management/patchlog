@@ -788,7 +788,8 @@ type grantCmd struct {
 type grantMintCmd struct {
 	Key     string `arg:"--key" placeholder:"SEED" help:"signing key seed (base64url or hex); give it as --key=SEED when it starts with -"`
 	KeyFile string `arg:"--key-file" placeholder:"FILE" help:"file holding the signing key seed, in hex or base64url (exclusive with --key)"`
-	Block   string `arg:"--block,required" placeholder:"JSON" help:"block JSON, e.g. {\"kid\":…,\"sub\":…,\"ns\":[…],\"can\":[…],\"exp\":…}"`
+	Block   string `arg:"--block,required" placeholder:"JSON" help:"block JSON, e.g. {\"kid\":…,\"aud\":…,\"sub\":…,\"ns\":[…],\"can\":[…],\"exp\":…}"`
+	Aud     string `arg:"--aud" placeholder:"URL" help:"the canonical origin of the deployment the grant is for, exactly as its GET / gives it (§C.1); the block's aud otherwise, which one of them must give"`
 	Seal    bool   `arg:"--seal" help:"seal the result, so nobody can narrow it further (§C.8)"`
 }
 
@@ -817,11 +818,32 @@ func (a *grantMintCmd) run(string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	g, err := grant.Mint(blockArg(a.Block), priv)
+	root := blockArg(a.Block)
+	if err := mintAud(root, a.Aud); err != nil {
+		log.Fatal("grant mint: ", err)
+	}
+	g, err := grant.Mint(root, priv)
 	if err != nil {
 		log.Fatal(err)
 	}
 	printGrant(g, a.Seal)
+}
+
+// mintAud sets root's aud to --aud's origin (§C.1), which a grant minted
+// offline can't learn otherwise: one of the two must give it, and they
+// must agree.
+func mintAud(root map[string]any, aud string) error {
+	have, ok := root["aud"]
+	switch {
+	case aud == "" && !ok:
+		return errors.New("the block has no aud: give --aud with the canonical origin of the deployment the grant is for, exactly as its GET / gives it (§C.1), e.g. --aud https://cms.example")
+	case aud == "":
+		return nil
+	case ok && have != aud:
+		return fmt.Errorf("--aud %s and the block's aud %v differ", aud, have)
+	}
+	root["aud"] = aud
+	return nil
 }
 
 func (a *grantNarrowCmd) run(string) {

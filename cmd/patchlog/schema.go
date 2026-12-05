@@ -112,7 +112,19 @@ func (a *schemaImportCmd) importSchemas(ctx context.Context, stdout, stderr io.W
 		fmt.Fprintln(stderr, "schema import: --api is required without --dry-run")
 		return 2
 	}
-	minted, err := a.mintArgs.bearer(a.Bearer, time.Now().Add(importTimeout), stderr)
+	var origin func() (string, error)
+	if a.API != "" {
+		// GET / without credentials: the grant is minted for whatever
+		// deployment answers there (§7, §C.1).
+		origin = func() (string, error) {
+			c, err := client.New(a.API)
+			if err != nil {
+				return "", err
+			}
+			return c.Origin(ctx)
+		}
+	}
+	minted, err := a.mintArgs.bearer(a.Bearer, time.Now().Add(importTimeout), origin, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "schema import:", err)
 		return 2
