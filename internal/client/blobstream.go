@@ -54,5 +54,9 @@ func (c *Client) OpenBlob(ctx context.Context, ns, name, bid string, from int64)
 	if err != nil {
 		return nil, err
 	}
-	return nil, (&response{status: res.StatusCode, header: res.Header, body: b, method: "GET", path: path}).apiError()
+	r, err := c.checkPurge(ctx, &response{status: res.StatusCode, header: res.Header, body: b, method: "GET", path: path})
+	if err != nil {
+		return nil, err
+	}
+	return nil, r.apiError()
 }

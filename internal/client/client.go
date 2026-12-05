@@ -73,6 +73,9 @@ type Client struct {
 	// go through in public namespaces, per grant, shared with With copies.
 	unfilteredOnly bool
 	views          *viewTable
+	// origin is where a 410 purged from base is confirmed (WithOrigin,
+	// origin.go), "" where base is taken to be the origin.
+	origin string
 
 	rootMu sync.Mutex
 	root   *Root // GET /, once fetched
@@ -160,6 +163,7 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 	for _, o := range opts {
 		o(c)
 	}
+	c.normOrigin()
 	if c.levels == nil {
 		c.levels = &levelTable{}
 	}
@@ -174,7 +178,7 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 // different bearer grant. The copy shares the HTTP client.
 func (c *Client) With(opts ...Option) *Client {
 	n := &Client{base: c.base, hc: c.hc, bearer: c.bearer, author: c.author, keys: c.keys, sourceAuth: c.sourceAuth, signer: c.signer, levels: c.levels,
-		unfilteredOnly: c.unfilteredOnly, views: c.views,
+		unfilteredOnly: c.unfilteredOnly, views: c.views, origin: c.origin,
 		// Copied, so options appending to them don't write into c's.
 		senders: append([]*ecdh.PublicKey(nil), c.senders...), trusted: append([]*ecdh.PublicKey(nil), c.trusted...)}
 	c.rootMu.Lock()
@@ -183,6 +187,7 @@ func (c *Client) With(opts ...Option) *Client {
 	for _, o := range opts {
 		o(n)
 	}
+	n.normOrigin()
 	// The shared HTTP client already refuses redirects (New); setting that
 	// again would race with its requests in flight. Only a client an
 	// option swapped in needs it.
@@ -432,7 +437,9 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, rq *
 	if err != nil {
 		return nil, err
 	}
-	return &response{status: res.StatusCode, header: res.Header, body: b, method: method, path: path}, nil
+	// A 410 purged from a mirror counts once the origin confirms it
+	// (WithOrigin, origin.go).
+	return c.checkPurge(ctx, &response{status: res.StatusCode, header: res.Header, body: b, method: method, path: path})
 }
 
 // viewPrefixRe is a view's prefix /ns/{ns}/view/{view} (§7.9 URLs).

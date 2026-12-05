@@ -163,6 +163,7 @@ type Follower struct {
 }
 
 type options struct {
+	origin     string
 	sse        bool
 	branches   bool
 	snapshot   bool
@@ -177,6 +178,16 @@ type options struct {
 
 // Option configures a Follower.
 type Option func(*options)
+
+// WithOrigin names the URL of the origin behind the client's base URL,
+// where that is a mirror or CDN (client.WithOrigin): a 410 purged read
+// there, and a purge-ns entry its log delivers, are confirmed at the
+// origin, with the client's grant, before the purge-ns unit is applied
+// (TOOLS §G.2). Until then nothing is dropped: the follower reports the
+// disagreement, or the origin's failure, through WithOnError and tries
+// again with backoff. Without it the client's base URL is taken to be the
+// origin, which is safe only when it is.
+func WithOrigin(url string) Option { return func(o *options) { o.origin = url } }
 
 // WithSSE follows by server-sent events instead of long-poll.
 func WithSSE() Option { return func(o *options) { o.sse = true } }
@@ -235,6 +246,9 @@ func New(c *client.Client, ns string, cp Checkpoint, h Handler, opts ...Option) 
 	o := options{maxUnits: 1, minBackoff: 200 * time.Millisecond, maxBackoff: 30 * time.Second}
 	for _, f := range opts {
 		f(&o)
+	}
+	if o.origin != "" {
+		c = c.With(client.WithOrigin(o.origin))
 	}
 	return &Follower{c: c, ns: ns, cp: cp, h: h, opt: o, seen: map[string]bool{}}
 }
@@ -759,6 +773,13 @@ func (n *nsFollower) deliver(ctx context.Context, entries []client.NSEntry) erro
 	for _, e := range entries {
 		if e.Prev != n.cur && len(group) == 0 || len(group) > 0 && e.Prev != group[len(group)-1].Entry.ID {
 			return fmt.Errorf("follow: %s: entry %s does not follow %s (prev %s)", n.ns, e.ID, n.cur, e.Prev)
+		}
+		if e.Kind == "purge-ns" {
+			// From a mirror, its origin confirms it first (WithOrigin,
+			// TOOLS §G.2): until then nothing is dropped.
+			if _, err := n.f.retryValue(ctx, n.ns, func() (any, error) { return nil, n.f.c.ConfirmPurge(ctx, n.ns, e.ID) }); err != nil {
+				return err
+			}
 		}
 		u := Unit{Entry: e}
 		if err := n.attachConfig(ctx, &u); client.IsPurged(err) {

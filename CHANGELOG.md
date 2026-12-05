@@ -10,6 +10,13 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Fixes
+
+- `verify`, `index` and `janitor --origin URL` (`follow.WithOrigin`, `client.WithOrigin`) confirm a
+  mirror's or CDN's `410 purged` at the origin before dropping anything (TOOLS §G.2).
+
 ## v0.39.0
 
 ### schema import

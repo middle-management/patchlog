@@ -108,6 +108,14 @@ type Options struct {
 	// bases too; where it can't, readers judged by those keys are answered
 	// 502 and the log names the namespace (errGrantLacks).
 	Client *client.Client
+	// Origin is the URL of the origin behind Client's base URL, where that
+	// is a mirror or CDN (client.WithOrigin): a 410 purged read there, and
+	// a purge-ns entry its log delivers, are confirmed at the origin, with
+	// Client's grant, before the namespace's rows are dropped (TOOLS
+	// §G.2). One the origin disputes, or can't confirm for now, drops
+	// nothing: it is logged and tried again. "" takes Client's base URL to
+	// be the origin, which is safe only when it is.
+	Origin string
 	// Recipient is the service's X25519 private key: it unwraps keys
 	// POST /keys wraps to the grant's enc, and makes e2e namespaces
 	// readable when their keyring names its public key (§E.3.2).
@@ -290,6 +298,12 @@ func originValidationSteps(ctx context.Context, c *client.Client, nss []string, 
 func Open(ctx context.Context, opt Options) (*Index, error) {
 	if opt.Client == nil {
 		return nil, errors.New("index: no client")
+	}
+	if opt.Origin != "" {
+		if err := client.CheckOriginURL(opt.Origin); err != nil {
+			return nil, fmt.Errorf("index: %w", err)
+		}
+		opt.Client = opt.Client.With(client.WithOrigin(opt.Origin))
 	}
 	if opt.MinWait == 0 {
 		opt.MinWait = 2 * time.Second

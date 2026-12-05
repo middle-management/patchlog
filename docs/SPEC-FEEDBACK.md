@@ -148,13 +148,7 @@ close.
    nothing. Rebuilding would judge each stored grant under the namespace document in force at
    its entry; discarding the batches' content, the text's other choice, isn't offered either.
 
-3. **A `410` read through a mirror** (TOOLS §G.2 Verification, §10, FED-1, Grant scope scenario
-   112). "Such a consumer confirms a `410` (`purged`), which carries nothing to verify, at the
-   origin before dropping anything". The reference's consumers (`follow`, `verify`, the index,
-   the janitor) read from the URL they are given and have no notion of an origin behind it: one
-   pointed at a mirror or a CDN acts on its `410` alone.
-
-4. **Author and stored-grant rows a namespace purge leaves** (§5, §8.5 Shared storage, DEL-12;
+3. **Author and stored-grant rows a namespace purge leaves** (§5, §8.5 Shared storage, DEL-12;
    was v0.91 Open 1, which v0.92 answered). "Storage that keeps something of several namespaces
    once, such as identical entries, an author or a stored grant, removes this namespace's
    references, and then whatever no other namespace refers to." The reference deletes every row
@@ -174,12 +168,12 @@ v0.92 answers the 10 notes open from v0.91 and the six storage-bounds questions 
 reading the v0.92 text and CONFORMANCE against it, and where a clause or scenario settles a note,
 the bullet quotes it. "n" below means v0.91 Open n. By the reference's reading 5 notes and all six
 storage questions are settled; 4, 6, 7, 8 and 9 stay open, carried above as v0.92 Open 5 to 9.
-Note 1's answer leaves Reference gap 4, and v0.91's Reference gap 4 (a grant's request-shape
+Note 1's answer leaves Reference gap 3, and v0.91's Reference gap 4 (a grant's request-shape
 errors at a purged namespace) is closed.
 
 - **1** (what "authorship" a namespace purge removes): §8.5 Shared storage: "removes this
   namespace's references, and then whatever no other namespace refers to (§5)", "such as ...
-  an author or a stored grant"; DEL-12. The reference doesn't yet: Reference gap 4.
+  an author or a stored grant"; DEL-12. The reference doesn't yet: Reference gap 3.
 - **2** (a purged branch's base and position): §5: "A base's `branch` entry (§3.5), its name,
   `at` and `target` included, is the base's, kept while the base is"; STO-3, scenario 109. The
   reference stores that entry's body, so the base's log serves it and its chain verifies after

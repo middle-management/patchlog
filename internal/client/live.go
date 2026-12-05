@@ -462,6 +462,9 @@ func (c *Client) eventsAt(ctx context.Context, path, since string, redirected fu
 		if res.StatusCode == 302 && redirected != nil {
 			return redirected(r)
 		}
+		if r, err = c.checkPurge(ctx, r); err != nil {
+			return err
+		}
 		return r.apiError()
 	}
 	defer res.Body.Close()

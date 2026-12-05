@@ -1236,6 +1236,9 @@ patchlog search matches 'derby*' --facet /league=allsvenskan --sort -/kickoff --
 patchlog search matches --min matches:$NS_ID     # wait for your own write first
 ```
 
+When `--api` is a mirror or CDN, give the index `--origin URL`: it drops a namespace only once
+the origin confirms its purge (see "Through a mirror or CDN").
+
 `patchlog search` asks the index at `--index` (`$PATCHLOG_INDEX`, default `http://localhost:8081`)
 and prints one hit a line, facet counts after; `--json` prints the answer as served. A next page
 is printed on stderr as `--at AT --after TOKEN`, and `--all` follows the pages itself.
@@ -1459,6 +1462,8 @@ patchlog merge apply  --branch release-7 --freeze  # one batch into the base, th
 patchlog rebase --branch release-7 --new release-7-b --switch
 patchlog janitor --ns matches                     # purge merged/superseded/abandoned branches after `cleanup`
 ```
+
+Behind a mirror or CDN, give the janitor `--origin URL` (see "Through a mirror or CDN").
 
 - `rebase --onto` may name a namespace further up the branch's base chain (§7.4, §F.5), with
   `--switch` too: the core takes as `successor` a branch of the same base or of a namespace
@@ -3342,6 +3347,26 @@ namespace, looked up once (`/edge-grants`, or `/keys` where sealed) in a public 
 in one line on stderr (`note: namespace matches is filtered for this grant …`): a filtered log
 isn't chain-verifiable (§10), so `verify` refuses it and asks for a grant that reads the
 namespace unrestricted; in a public namespace it verifies the unfiltered log.
+
+**Through a mirror or CDN** (TOOLS §G.2). A `410 purged` carries nothing to verify. A consumer
+that reads through a mirror or CDN confirms it at the origin before it drops anything. Give the
+origin with `--origin URL`: the URL to reach the origin at, not `serve --origin`'s canonical
+name. The origin is asked `GET /ns/{ns}` with the same grant. Only its own `410 purged`, naming
+the same `purge-ns` entry, confirms the purge. If the origin serves the namespace, the
+disagreement is reported and nothing is dropped. If the origin can't be reached, the purge
+waits and is tried again; that is never taken as confirmation. The origin is not learnt from
+the mirror's `GET /`, since that is the mirror's word. Without `--origin`, `--api` is taken to be
+the origin, as before: that is safe only when it is.
+
+- `verify --origin URL`: a purge the origin disputes is a `MISMATCH` (exit 1). One it can't
+  confirm is an error.
+- `index --origin URL`: the namespace's rows and checkpoint stay until the origin confirms. The
+  disagreement is logged, and the follower tries again.
+- `janitor --origin URL`: a successor purged at the mirror counts (§F.6) only once the origin
+  confirms. Until then the branch is kept, and the next sweep tries again.
+- `follow` (the library): `follow.WithOrigin(URL)`, or a client made with
+  `client.WithOrigin(URL)`. The purge-ns unit is applied only once the origin confirms; until
+  then it is reported through `WithOnError` and retried.
 
 **Encrypted namespaces** (Addendum E). The same commands read and write them: they learn the
 namespace's level and take the encrypted path. `--identity KEY.jwk` (`$PATCHLOG_IDENTITY`) is

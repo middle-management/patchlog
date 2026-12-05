@@ -547,6 +547,7 @@ type janitorCmd struct {
 	DryRun   bool          `arg:"--dry-run" help:"only report what would be purged"`
 	Once     bool          `arg:"--once" help:"sweep once and exit instead of following the bases"`
 	Interval time.Duration `arg:"--interval" default:"1m" placeholder:"DURATION" help:"sweep interval while following"`
+	Origin   string        `arg:"--origin" placeholder:"URL" help:"URL to reach the deployment's origin at, where --api is a mirror or CDN in front of it: a 410 purged from --api counts only once the origin answers it too, and a branch it decides is kept meanwhile, with the same grant (TOOLS §G.2). Default: --api is taken to be the origin, which is safe only when it is"`
 	Release  []string      `arg:"--release,separate" placeholder:"/r/{ns}/{release}" help:"release document whose draft branches are purged after its other branches (§F.9); repeatable"`
 }
 
@@ -558,6 +559,12 @@ func (a *janitorCmd) run(string) {
 		os.Exit(2)
 	}
 	c := tf.client()
+	if a.Origin != "" {
+		if err := client.CheckOriginURL(a.Origin); err != nil {
+			fmt.Fprintln(os.Stderr, "janitor: --origin:", err)
+			os.Exit(2)
+		}
+	}
 	report := func(d janitor.Decision) {
 		if tf.JSON {
 			b, _ := json.Marshal(d)
@@ -566,7 +573,7 @@ func (a *janitorCmd) run(string) {
 		}
 		fmt.Printf("%-24s %-12s %s\n", d.NS, d.Action, d.Reason)
 	}
-	opt := janitor.Options{Bases: bases, DryRun: a.DryRun, Interval: a.Interval, Releases: a.Release,
+	opt := janitor.Options{Bases: bases, Origin: a.Origin, DryRun: a.DryRun, Interval: a.Interval, Releases: a.Release,
 		OnError: func(err error) { fmt.Fprintln(os.Stderr, "janitor:", err) }}
 	if a.Once {
 		ds, err := janitor.New(c, opt).Sweep(context.Background())
