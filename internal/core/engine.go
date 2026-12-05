@@ -256,6 +256,10 @@ type Engine struct {
 	// firsts: the schema has ns_grants and ns_config.first_seq in place
 	// of ns_log_by_grant and ns_log_ns_config (entrybody.go).
 	firsts bool
+	// collects: the schema records each namespace's authors (ns_authors),
+	// so a namespace purge removes the authors and grants no other
+	// namespace refers to (collectShared).
+	collects bool
 	// seals are the sealing counts this instance took (sealcount.go).
 	seals     sealCounter
 	db        *sql.DB
@@ -517,6 +521,12 @@ func Open(opt Options) (*Engine, error) {
 		rows.Close()
 		e.firsts = true
 	}
+	// ns_authors and ref_floors (nspurge.go collectShared) are migration
+	// 036's (SQLite), 038's (Postgres).
+	if rows, err := db.Query(`SELECT author FROM ns_authors WHERE 1 = 0`); err == nil {
+		rows.Close()
+		e.collects = e.refs && e.firsts
+	}
 	e.refsCache.MaxEntries = 65536
 	e.viewHeld.MaxEntries = 65536
 	e.rc.maxBytes = opt.ReadCacheBytes
@@ -768,6 +778,16 @@ type tx struct {
 	// began (cacheable).
 	trimmed bool
 	trimGen int64
+	// sharedAuthors and sharedGrants are the authors and grants the
+	// namespaces this transaction purged referred to (releaseShared), and
+	// removedShared marks a write that removed some of them, which no
+	// namespace refers to any more (collectShared).
+	sharedAuthors, sharedGrants []int64
+	removedShared               bool
+	// idGen is idCache.gen as the transaction began: a transaction older
+	// than the last time the cached author ids were forgotten caches none
+	// (learnAuthor).
+	idGen int64
 	// metaChanged marks a write that changes what reads may return beyond
 	// a namespace's log: its configuration, or a purge (readcache.go).
 	metaChanged bool
@@ -982,6 +1002,7 @@ func (e *Engine) read1(ctx context.Context, f func(t *tx) error) (err error) {
 		h()
 	}
 	gen := e.trims.Load() // before the snapshot (cacheable)
+	idGen := e.ids.gen.Load()
 	sqlTx, err := e.db.BeginTx(ctx, opts)
 	if err == nil && testStorageFault != nil {
 		if err = testStorageFault(); err != nil {
@@ -998,7 +1019,7 @@ func (e *Engine) read1(ctx context.Context, f func(t *tx) error) (err error) {
 		}
 		err = ctxErr(ctx, err)
 	}()
-	return f(&tx{Tx: sqlTx, ctx: ctx, e: e, now: e.now(), trimGen: gen})
+	return f(&tx{Tx: sqlTx, ctx: ctx, e: e, now: e.now(), trimGen: gen, idGen: idGen})
 }
 
 // ctxErr reports a failure after ctx ended as the context's error: database/sql
@@ -1039,11 +1060,19 @@ func (e *Engine) update1(ctx context.Context, f func(t *tx) error) (rotate []str
 		e.stmts.prepare(e.db)
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		return e.updateOnce(ctx, f, nil, nil)
+		rotate, err = e.updateOnce(ctx, f, nil, nil)
+		if err != nil && isRemoved(err) && ctx.Err() == nil {
+			// It named an author removed since it was cached (another
+			// process's purge): again, with the cache forgotten.
+			e.ids.forgetAuthors()
+			rotate, err = e.updateOnce(ctx, f, nil, nil)
+		}
+		return rotate, err
 	}
 	// Postgres: advisory locks instead of the mutex (pglock.go). A
 	// transaction that rolled back to take its locks in order, or on a
-	// deadlock or a shared row's unique violation, runs again.
+	// deadlock, a serialization failure (a removed author or grant
+	// included) or a shared row's unique violation, runs again.
 	var want map[int32]lockMode
 	var logs map[int32]bool
 	for attempt := 1; ; attempt++ {
@@ -1055,6 +1084,12 @@ func (e *Engine) update1(ctx context.Context, f func(t *tx) error) (rotate []str
 		if errors.As(err, &rl) {
 			want, logs = rl.want, rl.logs
 		}
+		if isRemoved(err) {
+			// It named an author or grant a purge removed meanwhile, or
+			// an author cached before (collectShared): again, with the
+			// cache forgotten.
+			e.ids.forgetAuthors()
+		}
 	}
 }
 
@@ -1063,6 +1098,7 @@ func (e *Engine) update1(ctx context.Context, f func(t *tx) error) (rotate []str
 func (e *Engine) updateOnce(ctx context.Context, f func(t *tx) error, want map[int32]lockMode, logs map[int32]bool) (rotate []string, err error) {
 	var sqlTx *sql.Tx
 	gen := e.trims.Load() // before the snapshot (cacheable)
+	idGen := e.ids.gen.Load()
 	if c := e.commits; c != nil && committingGroup(ctx) && c.take() {
 		// A group commit's transaction, on a connection no check queues
 		// for (commitPool); on the main pool if none opens (the server's
@@ -1079,7 +1115,7 @@ func (e *Engine) updateOnce(ctx context.Context, f func(t *tx) error, want map[i
 			return nil, err
 		}
 	}
-	t := &tx{Tx: sqlTx, ctx: ctx, e: e, now: e.now(), write: true, notify: map[string]bool{}, wake: map[string]map[string]bool{}, trimGen: gen}
+	t := &tx{Tx: sqlTx, ctx: ctx, e: e, now: e.now(), write: true, notify: map[string]bool{}, wake: map[string]map[string]bool{}, trimGen: gen, idGen: idGen}
 	committing := false
 	defer func() {
 		if p := recover(); p != nil {
@@ -1097,6 +1133,9 @@ func (e *Engine) updateOnce(ctx context.Context, f func(t *tx) error, want map[i
 		sqlTx.Rollback()
 		e.removeFiles(t.newFiles)
 		return nil, err
+	}
+	if len(t.sharedAuthors)+len(t.sharedGrants) > 0 {
+		t.collectShared()
 	}
 	if h := e.opt.BeforeCommit; h != nil {
 		h(ctx)
@@ -1149,6 +1188,14 @@ func (e *Engine) updateOnce(ctx context.Context, f func(t *tx) error, want map[i
 		e.cfgCache = map[int64]*Config{}
 		e.cfgMu.Unlock()
 		e.deks.flush()
+	}
+	if t.removedShared {
+		// Authors and grants are gone (collectShared): no cache keeps
+		// them, and no transaction older than this commit caches an
+		// author again (learnAuthor). On SQLite this runs before any
+		// other write, under e.mu.
+		e.ids.forgetAuthors()
+		e.grantRoots.reset()
 	}
 	// Caches, CDN purges and live readers learn of a write only once it has
 	// committed.

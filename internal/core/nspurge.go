@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -1283,9 +1284,11 @@ func (t *tx) purgeNSNow(n *nsRow, forced bool, author int64) string {
 // taking ns as its only argument; the namespace's row stays, with its name
 // and the purge-ns entry's id. Its log, document chain, resources and
 // revisions, their ids and authors, the grant references of its entries
-// and what derives from them all go. Migration
+// and what derives from them all go; then the authors and grants no other
+// namespace refers to (collectShared). Migration
 // 035_purged_namespaces_keep_name_and_purge_id (Postgres; 033_… on
-// SQLite) deletes the same for the namespaces purged before it.
+// SQLite) deletes the same for the namespaces purged before it, and
+// 038_… (036_… on SQLite) their authors and grants.
 var purgedNSTrim = []string{
 	`DELETE FROM head_history WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
 	`DELETE FROM blob_refs WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
@@ -1300,7 +1303,6 @@ var purgedNSTrim = []string{
 	`DELETE FROM rev_epochs WHERE seq IN (SELECT v.seq FROM revisions v JOIN resources r ON r.res = v.res WHERE r.ns = ?)`,
 	`DELETE FROM revisions WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
 	`DELETE FROM resources WHERE ns = ?`,
-	`DELETE FROM ns_grants WHERE ns = ?`,
 	`DELETE FROM ns_log WHERE ns = ?`,
 	`DELETE FROM ns_config WHERE ns = ?`,
 	`DELETE FROM epoch_keys WHERE ns = ?`,
@@ -1353,6 +1355,7 @@ func (t *tx) trimPurgedNS(n *nsRow, purge ids.ID) {
 		_, err := t.Exec(q, n.id)
 		t.must(err)
 	}
+	t.releaseShared(n.id)
 	var err error
 	if t.e.pg {
 		_, err = t.Exec(`UPDATE namespaces SET purged = 1, frozen = 1, head_id = ?, head_seq = NULL, config_seq = NULL, base_config_seq = NULL, purged_xid = pg_current_xact_id() WHERE ns = ?`, purge[:], n.id)
@@ -1366,4 +1369,133 @@ func (t *tx) trimPurgedNS(n *nsRow, purge ids.ID) {
 	// The second CDN purge is keyed on no entry: the purge-ns entry's
 	// seq is gone, and SQLite may give it to a later entry (repurge.go).
 	t.lastNS = 0
+}
+
+// releaseShared deletes namespace ns's records of the authors and grants
+// its rows referred to (ns_authors, ns_grants), its rows being deleted
+// (trimPurgedNS), and keeps them for collectShared, which runs as the
+// transaction commits: a transaction may write again by an author whose
+// last namespace it purged, as Open's purges at start do, one namespace
+// after another.
+func (t *tx) releaseShared(ns int64) {
+	t.wrote()
+	grants := t.int64s(`DELETE FROM ns_grants WHERE ns = ? RETURNING grant_ref`, ns)
+	if !t.e.collects {
+		return
+	}
+	t.sharedGrants = append(t.sharedGrants, grants...)
+	t.sharedAuthors = append(t.sharedAuthors, t.int64s(`DELETE FROM ns_authors WHERE ns = ? RETURNING author`, ns)...)
+}
+
+// collectShared removes the authors and grants that the namespaces this
+// transaction purged referred to (releaseShared) and no other namespace
+// does (§5, §8.5 Shared storage: "removes this namespace's references,
+// and then whatever no other namespace refers to"): their names, subject
+// identifiers and grants go. It reads no table but those records and the
+// rows it removes, by their keys. It runs last before the commit
+// (updateOnce).
+//
+// On Postgres a write of another namespace may reuse a row as it is
+// removed. Neither table has a foreign key to stop it (migration 038):
+// instead the trigger that records a namespace's first entry by an author
+// or under a grant locks that row FOR KEY SHARE, and refuses the entry if
+// the row is gone, as a serialization failure the write runs again on
+// (isRemoved). The purge locks the rows it may remove FOR UPDATE, in
+// order (grants, then authors, as the trigger does), and only then
+// decides, in a statement of its own and so on a snapshot taken after
+// the locks: a write that recorded the row first
+// has committed by then, and its record keeps the row; one that comes
+// after waits for the purge, finds the row gone and runs again. Other
+// writes of a namespace that already records the row lock nothing, and
+// need not: the purge keeps a row any namespace records. Numbers come
+// from identity columns, never given again.
+//
+// SQLite has one writer, so nothing reuses a row as it is removed, but an
+// engine may still hold an author's id cached from before (another
+// process's, or a transaction older than the purge): the trigger refuses
+// a namespace's first entry by an author removed (isRemoved), and the
+// engine forgets its cache (learnAuthor, removedShared). An author is
+// removed by blanking its row: its name becomes its number as a BLOB,
+// which no name a request gives equals; deleting it would search the
+// tables whose author columns are foreign keys, and free the number. A
+// grant's row is deleted, and its number recorded in ref_floors, above
+// which grants are numbered (nextGrantRef).
+func (t *tx) collectShared() {
+	authors, grants := t.sharedAuthors, t.sharedGrants
+	t.sharedAuthors, t.sharedGrants = nil, nil
+	slices.Sort(authors)
+	slices.Sort(grants)
+	authors, grants = slices.Compact(authors), slices.Compact(grants)
+	authorsArg, grantsArg := t.e.arrayArg(authors), t.e.arrayArg(grants)
+	if t.e.pg {
+		// Grants first, as the trigger locks them for an entry, so a purge
+		// and a write wait for each other in one order.
+		if len(grants) > 0 {
+			t.int64s(`SELECT ref FROM grants WHERE `+t.e.inArray("ref", "bigint")+` ORDER BY ref FOR UPDATE`, grantsArg)
+		}
+		if len(authors) > 0 {
+			t.int64s(`SELECT author FROM authors WHERE `+t.e.inArray("author", "bigint")+` ORDER BY author FOR UPDATE`, authorsArg)
+		}
+	}
+	var gone, goneGrants []int64
+	if len(grants) > 0 {
+		goneGrants = t.int64s(`DELETE FROM grants WHERE `+t.e.inArray("ref", "bigint")+`
+			AND NOT EXISTS (SELECT 1 FROM ns_grants n WHERE n.grant_ref = grants.ref) RETURNING ref`, grantsArg)
+		if !t.e.pg && len(goneGrants) > 0 {
+			_, err := t.Exec(`INSERT INTO ref_floors (name, hi) VALUES ('grants', ?) ON CONFLICT (name) DO UPDATE SET hi = MAX(hi, excluded.hi)`, slices.Max(goneGrants))
+			t.must(err)
+		}
+	}
+	if len(authors) > 0 {
+		if t.e.pg {
+			gone = t.int64s(`DELETE FROM authors WHERE `+t.e.inArray("author", "bigint")+`
+				AND NOT EXISTS (SELECT 1 FROM ns_authors n WHERE n.author = authors.author) RETURNING author`, authorsArg)
+		} else {
+			gone = t.int64s(`UPDATE authors SET name = CAST(author AS BLOB) WHERE `+t.e.inArray("author", "bigint")+`
+				AND typeof(name) = 'text' AND NOT EXISTS (SELECT 1 FROM ns_authors n WHERE n.author = authors.author) RETURNING author`, authorsArg)
+		}
+	}
+	if len(gone)+len(goneGrants) == 0 {
+		return
+	}
+	t.removedShared = true
+	if validateBoth {
+		t.checkCollected(gone, goneGrants)
+	}
+}
+
+// checkCollected is the PATCHLOG_TEST_VALIDATE_BOTH oracle of
+// collectShared: no row of any namespace refers to an author or grant it
+// removed, read by scanning the tables.
+func (t *tx) checkCollected(authors, grants []int64) {
+	t.asOracle(func() {
+		check := func(id int64, q string) {
+			var n int64
+			t.must(t.uncounted(q, id, id, id).Scan(&n))
+			if n != 0 {
+				panic(fmt.Sprintf("collectShared removed %d, to which %d rows still refer: %s", id, n, q))
+			}
+		}
+		for _, a := range authors {
+			check(a, `SELECT (SELECT COUNT(*) FROM revisions WHERE author = ?) + (SELECT COUNT(*) FROM ns_log WHERE author = ?) + (SELECT COUNT(*) FROM ns_config WHERE author = ?)`)
+		}
+		for _, g := range grants {
+			check(g, `SELECT (SELECT COUNT(*) FROM revisions WHERE grant_ref = ?) + (SELECT COUNT(*) FROM ns_log WHERE grant_ref = ?) + (SELECT COUNT(*) FROM ns_grants WHERE grant_ref = ?)`)
+		}
+	})
+}
+
+// int64s runs q and returns its rows' only column.
+func (t *tx) int64s(q string, args ...any) []int64 {
+	rows, err := t.Query(q, args...)
+	t.must(err)
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var v int64
+		t.must(rows.Scan(&v))
+		out = append(out, v)
+	}
+	t.must(rows.Err())
+	return out
 }

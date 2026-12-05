@@ -10,6 +10,18 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Fixes
+
+- A namespace purge also removes the authors and stored grants (subject ids, root grant metadata)
+  that no other namespace refers to (§8.5 Shared storage), and those earlier purges left.
+
+### Upgrading
+
+- The migration reads `ns_log`, `ns_config` and `revisions` once to record each namespace's
+  authors; writes wait for it.
+
 ## v0.39.0
 
 ### schema import

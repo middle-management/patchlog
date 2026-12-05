@@ -211,6 +211,20 @@ var conflictTables = []string{"revisions", "resources", "ns_log", "head_history"
 // by its unique constraints or by this check (pglock.go).
 var errChainRace = errors.New("a concurrent write moved the resource's head")
 
+// isRemoved reports a write refused for naming an author or grant a
+// namespace purge removed (collectShared): by the trigger that records a
+// namespace's first entry by an author or under a grant, as a
+// serialization failure on Postgres. The write runs again with the cached
+// author ids forgotten (update1).
+func isRemoved(err error) bool {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		return pe.Code == "40001" && strings.HasPrefix(pe.Message, "patchlog: removed ")
+	}
+	var se *sqlite.Error
+	return errors.As(err, &se) && strings.Contains(se.Error(), "patchlog: removed ")
+}
+
 // isConflict reports a UNIQUE violation of a resource chain or a namespace
 // chain, or errChainRace: a concurrent writer won the race (D.3). On SQLite
 // the re-check under the write lock makes it unreachable, and it remains

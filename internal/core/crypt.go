@@ -396,7 +396,7 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 			}
 		} else {
 			// SQLite has one writer: the next number is free.
-			err = t.QueryRow(`INSERT INTO grants (id, blocks, root_sub, root_kid, ref) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(ref), 0) + 1 FROM grants))
+			err = t.QueryRow(`INSERT INTO grants (id, blocks, root_sub, root_kid, ref) VALUES (?, ?, ?, ?, `+t.nextGrantRef()+`)
 				ON CONFLICT (id) DO UPDATE SET ref = grants.ref RETURNING ref`, id, t.e.blobArg(blocks), sub, kid).Scan(&ref)
 		}
 		t.must(err)
@@ -415,7 +415,7 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 	case errors.Is(err, sql.ErrNoRows) && !t.e.refs:
 		_, err = t.Exec(`INSERT INTO grants (id, blocks, root_sub, root_kid) VALUES (?, ?, ?, ?)`, id, sealRow(t.dek(grantsDEK, true), grantAAD(id), blocks), sub, kid)
 	case errors.Is(err, sql.ErrNoRows):
-		next := `(SELECT COALESCE(MAX(ref), 0) + 1 FROM grants)`
+		next := t.nextGrantRef()
 		if t.e.pg {
 			next = `DEFAULT`
 		}
@@ -433,6 +433,17 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 	}
 	t.must(err)
 	return ref
+}
+
+// nextGrantRef is the number of a grant SQLite stores next: above every
+// stored grant's and every removed one's (ref_floors, collectShared), so
+// a removed grant's number is never given again. Postgres numbers grants
+// by an identity column, which never does.
+func (t *tx) nextGrantRef() string {
+	if !t.e.collects {
+		return `(SELECT COALESCE(MAX(ref), 0) + 1 FROM grants)`
+	}
+	return `(SELECT MAX(x) + 1 FROM (SELECT COALESCE(MAX(ref), 0) AS x FROM grants UNION ALL SELECT hi FROM ref_floors WHERE name = 'grants'))`
 }
 
 // --- turning encryption on ----------------------------------------------------
