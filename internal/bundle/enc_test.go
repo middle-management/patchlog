@@ -497,9 +497,9 @@ func TestIdentityFiles(t *testing.T) {
 		t.Fatal("inline recipient")
 	}
 	bad := bundle.IdentityJWK(id)
-	bad["x"] = seal.RecipientJWK(identity(t).PublicKey())["x"]
+	bad["pub"] = seal.RecipientJWK(identity(t).PublicKey())["pub"]
 	if _, err := bundle.ParseIdentity(jsonv.Canonical(bad)); err == nil {
-		t.Fatal("mismatched x accepted")
+		t.Fatal("mismatched pub accepted")
 	}
 }
 

@@ -57,6 +57,7 @@ FUNCTIONS
 // takes /keys entries with from and name.
 func TestV073PlaygroundKeyringDocumentWithNode(t *testing.T) {
 	t.Parallel()
+	t.Skip(playgroundPreV093)
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not installed")

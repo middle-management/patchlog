@@ -60,7 +60,7 @@ func TestV073E2EKeyringAdmin(t *testing.T) {
 	must(v.ax.InitKeyring(ctx, "e", v.readerPriv.PublicKey()))
 	w := must(v.ax.CreateDocSealed(ctx, "e", "p", map[string]any{"n": 1.0}))
 	kr, _ := must2(v.ax.Keyring(ctx, "e"))
-	admin := seal.Thumbprint(v.adminPriv.PublicKey())
+	admin := xwingtest.AdminPub(v.adminPriv).Thumbprint()
 	if len(kr.Entries) != 2 || kr.Current("e") != 1 {
 		t.Fatalf("keyring %+v", kr)
 	}
@@ -109,7 +109,7 @@ func TestV073E2EKeyringAdmin(t *testing.T) {
 		}
 	}
 	// KeyringReaders: the keys the view knows that hold the newest epoch.
-	readers := v.ax.WithTrusted("", xwingtest.AdminPub(v.writerPriv), xwingtest.AdminPub(v.readerPriv)).KeyringReaders(kr)
+	readers := v.ax.WithReaders(v.writerPriv.PublicKey(), v.readerPriv.PublicKey()).KeyringReaders(kr)
 	if len(readers) != 2 {
 		t.Fatalf("readers of e#2: %d", len(readers))
 	}

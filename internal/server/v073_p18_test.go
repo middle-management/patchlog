@@ -111,7 +111,7 @@ func TestV073KeyringDocument(t *testing.T) {
 	badTo := entry(0)
 	badTo["to"] = "1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	for name, doc := range map[string]any{
-		"format before v0.63": legacy.Value(),
+		"format before v0.93": legacy.Value(),
 		"another member":      map[string]any{"keys": good["keys"], "ns": "e"},
 		"entry with a suite":  map[string]any{"keys": []any{withSuite}},
 		"entry without from":  map[string]any{"keys": []any{noFrom}},
@@ -128,7 +128,7 @@ func TestV073KeyringDocument(t *testing.T) {
 		if r.Code != 422 || r.Str("code") != "invalid" {
 			t.Errorf("%s: %d %s", name, r.Code, r.Body)
 		}
-		if name == "format before v0.63" && !strings.Contains(r.Str("message"), "before v0.63") {
+		if name == "format before v0.93" && !strings.Contains(r.Str("message"), "signed by an admin key") {
 			t.Errorf("legacy: %s", r.Body)
 		}
 	}
@@ -174,7 +174,7 @@ func TestV073KeysRelayByThumbprint(t *testing.T) {
 			t.Fatal(err)
 		}
 		want, _ := kr.Entry("e#1", seal.Thumbprint(c.priv.PublicKey()))
-		if w.From != xwingtest.AdminPub(admin).Thumbprint() || string(w.Wrapped) != string(want.Wrapped) || len(entries[0]) != 3 {
+		if w.From != xwingtest.AdminPub(admin).Thumbprint() || w.Alg != "Ed25519" || string(w.Sig) != string(want.Sig) || string(w.Wrapped) != string(want.Wrapped) || len(entries[0]) != 5 {
 			t.Fatalf("relayed entry %v", entries[0])
 		}
 		if k, err := seal.UnwrapRelayed(c.priv, w, []sig.PublicKey{xwingtest.AdminPub(admin)}); err != nil || string(k) != string(k1) {

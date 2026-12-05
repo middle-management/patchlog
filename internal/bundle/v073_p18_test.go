@@ -61,7 +61,7 @@ func e2eKeyringDocs(t *testing.T, ns, name string, keyrings []map[string]any, pa
 }
 
 // P18 review (ENC-11, §G.5.1): an e2e target's gate refuses every keyring
-// revision in the format before v0.63, a bundle's history included, so a
+// revision in a form before v0.93, a bundle's history included, so a
 // bundle whose keyring history holds one (migrated at the source or not)
 // is refused at step 1, before anything is written, with the reason, and
 // so is a keyring line that isn't a keyring document at all.
@@ -76,8 +76,8 @@ func TestV073LegacyKeyringHistoryAtStep1(t *testing.T) {
 		keyrings []map[string]any
 		want     string
 	}{
-		"legacy then migrated": {[]map[string]any{legacy, migrated}, "keyring in the format before v0.63"},
-		"legacy head":          {[]map[string]any{migrated, legacy}, "keyring in the format before v0.63"},
+		"legacy then migrated": {[]map[string]any{legacy, migrated}, "isn't a keyring document of §E.3.2"},
+		"legacy head":          {[]map[string]any{migrated, legacy}, "isn't a keyring document of §E.3.2"},
 		"not a keyring":        {[]map[string]any{{"keys": "none"}, migrated}, "isn't a keyring document"},
 	} {
 		t.Run(name, func(t *testing.T) {

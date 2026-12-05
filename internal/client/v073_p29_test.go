@@ -357,10 +357,12 @@ func TestV073P29BaseNSOnlyUpToFork(t *testing.T) {
 	}
 }
 
-// v0.73 §E.3.2 (ENC-12): a client seals only under a key whose keyring
-// entry's from it trusts to distribute keys; reads may still open keys
-// from other senders it knows. An entry wrapped by another key it knows,
-// not trusted, is refused for writes; once trusted, writes go through.
+// v0.93 §E.3.2 (ENC-12, CONFORMANCE 10 and 92): a client opens and seals
+// only under a key whose keyring entry's sig verifies under a signing key
+// it trusts to distribute keys for the entry's namespace. An entry signed
+// by another key is refused for reads and writes alike; trusted for the
+// namespace, or for every namespace of the deployment, it opens and seals;
+// trusted for another namespace only, it doesn't.
 func TestV073P29SealsOnlyUnderTrustedFrom(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -368,33 +370,43 @@ func TestV073P29SealsOnlyUnderTrustedFrom(t *testing.T) {
 	wJWK, wPriv, _ := seal.GenerateRecipient()
 	_, evil, _ := seal.GenerateRecipient()
 	w0 := must(v.x.CreateDocSealed(ctx, "e", "d", map[string]any{"n": 0.0}))
-	// The keyring gets an entry for the writer from another sender, wrapping
-	// a key of its choosing (anyone can wrap to a thumbprint).
+	// The keyring gets an entry for the writer signed by another key,
+	// wrapping a key of its choosing (anyone can wrap to a thumbprint).
 	kr, head := must2(v.x.Keyring(ctx, "e"))
 	if err := kr.Add(xwingtest.Admin(evil), wPriv.PublicKey(), "e#1", seal.NewKey()); err != nil {
 		t.Fatal(err)
 	}
 	must(v.c.Append(ctx, "e", client.KeyringName, head, []any{op("replace", "", kr.Value())}))
-	wc := v.s.Client(t, client.WithBearer(v.k.Grant(t, v.s.Now(), "user:w", []string{"e"}, []string{"read", "create", "append"}, map[string]any{"enc": wJWK})))
-	trusting := wc.E2E(wPriv).WithAdmin(xwingtest.Admin(wPriv)).WithTrusted("", xwingtest.AdminPub(evil)).WithTrusted("", xwingtest.AdminPub(v.priv))
-	if _, err := trusting.Key(ctx, "e#1"); err != nil {
-		t.Fatalf("reads open a key from a known sender: %v", err)
+	grant := func() client.Option {
+		return client.WithBearer(v.k.Grant(t, v.s.Now(), "user:w", []string{"e"}, []string{"read", "create", "append"}, map[string]any{"enc": wJWK}))
+	}
+	wc := v.s.Client(t, grant())
+	trusting := wc.E2E(wPriv).WithTrusted("", xwingtest.AdminPub(v.priv))
+	if _, err := trusting.Key(ctx, "e#1"); !errors.Is(err, client.ErrUntrustedKey) {
+		t.Fatalf("reads open a key signed by a key not trusted: %v", err)
 	}
 	if _, err := trusting.SealPatches(ctx, "e", "d", w0.ID, ops(op("replace", "/n", 1))); !errors.Is(err, client.ErrUntrustedKey) {
-		t.Fatalf("sealing under a key from an untrusted sender: %v", err)
+		t.Fatalf("sealing under a key signed by a key not trusted: %v", err)
 	}
 	if _, err := trusting.CreateDocSealed(ctx, "e", "f", map[string]any{"n": 1.0}); !errors.Is(err, client.ErrUntrustedKey) {
-		t.Fatalf("creating under a key from an untrusted sender: %v", err)
+		t.Fatalf("creating under a key signed by a key not trusted: %v", err)
 	}
-	// Trusted by the client: writes seal under it.
-	wc2 := v.s.Client(t, client.WithBearer(v.k.Grant(t, v.s.Now(), "user:w", []string{"e"}, []string{"read", "create", "append"}, map[string]any{"enc": wJWK})),
-		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(evil)))
-	if _, err := wc2.E2E(wPriv).WithAdmin(xwingtest.Admin(wPriv)).CreateDocSealed(ctx, "e", "f", map[string]any{"n": 1.0}); err != nil {
-		t.Fatalf("sealing under a key from a trusted sender: %v", err)
+	// Trusted for another namespace only: still refused.
+	if _, err := wc.E2E(wPriv).WithTrusted("other", xwingtest.AdminPub(evil)).Key(ctx, "e#1"); !errors.Is(err, client.ErrUntrustedKey) {
+		t.Fatalf("a signer trusted for another namespace: %v", err)
 	}
-	// Without any trust configured, every known sender is trusted.
-	if _, err := wc.E2E(wPriv).WithAdmin(xwingtest.Admin(wPriv)).WithTrusted("", xwingtest.AdminPub(evil)).CreateDocSealed(ctx, "e", "g", map[string]any{"n": 1.0}); err != nil {
-		t.Fatalf("sealing with no trust configured: %v", err)
+	// Trusted by the client for e: writes seal under it.
+	wc2 := v.s.Client(t, grant(), client.WithTrustedKeyringSigners("e", xwingtest.AdminPub(evil)))
+	if _, err := wc2.E2E(wPriv).CreateDocSealed(ctx, "e", "f", map[string]any{"n": 1.0}); err != nil {
+		t.Fatalf("sealing under a key signed by a trusted key: %v", err)
+	}
+	// Trusted by the view for every namespace: so too.
+	if _, err := wc.E2E(wPriv).WithTrusted("", xwingtest.AdminPub(evil)).CreateDocSealed(ctx, "e", "g", map[string]any{"n": 1.0}); err != nil {
+		t.Fatalf("sealing with the signer trusted for every namespace: %v", err)
+	}
+	// Trusting no signer at all, the view opens nothing.
+	if _, err := wc.E2E(wPriv).Key(ctx, "e#1"); !errors.Is(err, client.ErrUntrustedKey) {
+		t.Fatalf("a view trusting no signer: %v", err)
 	}
 }
 
@@ -502,7 +514,7 @@ func TestV073P29RelayedKeyWithoutFromNeverSeals(t *testing.T) {
 	// A key holder doesn't read with the injected key, nor pass it on:
 	// AddReader wraps the admin's key for the new reader.
 	ak := v.s.Client(t, client.WithBearer(grant), client.WithHTTPClient(&http.Client{Transport: p29Injecting("e", entries["base mode without from"], false)})).
-		E2E(wPriv).WithTrusted("", xwingtest.AdminPub(v.priv))
+		E2E(wPriv).WithAdmin(xwingtest.Admin(wPriv)).WithTrusted("", xwingtest.AdminPub(v.priv))
 	if k := must(ak.Key(ctx, "e#1")); !bytes.Equal(k, real) {
 		t.Fatal("the view reads with the relayed key")
 	}

@@ -58,11 +58,11 @@ type addendumI struct {
 		LastRendering string // the last rendering's bytes, printed since v0.85
 	} `json:"I.16"`
 	I17 struct {
-		Envelope, SHA256, SealedDigest string // the envelope is I.12's
-		KB, PlainDigest                string // K_b in hex; I.20's accepted bundle's digest
-		Headers, Lines                 []string
-		Bytes                          int
-		Padded                         struct {
+		EnvelopeSHA256, SHA256, SealedDigest string // the envelope is I.12's, whose wrapped the spec elides
+		KB, PlainDigest                      string // K_b in hex; I.20's accepted bundle's digest
+		Headers, Lines                       []string
+		Bytes                                int
+		Padded                               struct {
 			Buckets []int
 			Tags    []string
 			Bytes   int
@@ -308,10 +308,20 @@ func TestI17SealedBundle(t *testing.T) {
 	if len(p.Lines) != n || len(p.Headers) != n || len(p.Padded.Tags) != n || len(p.Padded.Buckets) != n {
 		t.Fatalf("%d lines, %d headers, %d padded tags and %d buckets in addendum_i.json, want %d of each", len(p.Lines), len(p.Headers), len(p.Padded.Tags), len(p.Padded.Buckets), n)
 	}
-	// The envelope line and the three lines, each followed by 0a.
-	sealed := []byte(p.Envelope + "\n" + strings.Join(p.Lines, "\n") + "\n")
+	// The envelope line, I.12's (v0.93: X-Wing, under I.12's eseed, which
+	// the writer takes through NewBundleWriterWith), and the three lines,
+	// each followed by 0a.
+	kbFixed, err := hex.DecodeString(p.KB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope := i12Envelope(t, kbFixed)
+	if got := sha256Hex([]byte(envelope)); got != p.EnvelopeSHA256 {
+		t.Errorf("the envelope line's sha-256 %s, want %s", got, p.EnvelopeSHA256)
+	}
+	sealed := []byte(envelope + "\n" + strings.Join(p.Lines, "\n") + "\n")
 	if len(sealed) != p.Bytes || sha256Hex(sealed) != p.SHA256 {
-		t.Fatalf("the sealed bundle of addendum_i.json: %d bytes, sha-256 %s; want %d, %s", len(sealed), sha256Hex(sealed), p.Bytes, p.SHA256)
+		t.Errorf("the sealed bundle: %d bytes, sha-256 %s; want %d, %s", len(sealed), sha256Hex(sealed), p.Bytes, p.SHA256)
 	}
 	recipient := x25519(t, seq(0x20))
 	open := func(b []byte) (string, error) {
@@ -353,7 +363,7 @@ func TestI17SealedBundle(t *testing.T) {
 	if hex.EncodeToString(kb) != p.KB {
 		t.Errorf("the envelope wraps K_b %x, want %s", kb, p.KB)
 	}
-	if kid := seal.Thumbprint(recipient.PublicKey()); !strings.Contains(p.Envelope, `"kid":"`+kid+`"`) {
+	if kid := seal.Thumbprint(recipient.PublicKey()); !strings.Contains(envelope, `"kid":"`+kid+`"`) {
 		t.Errorf("the envelope names no recipient %s", kid)
 	}
 	pts := strings.SplitAfter(strings.TrimSuffix(plain, "\n"), "\n")
@@ -364,7 +374,7 @@ func TestI17SealedBundle(t *testing.T) {
 		t.Fatalf("the bundle has %d lines, want %d", len(pts), n)
 	}
 	tag := func(jwe string) string { return jwe[strings.LastIndexByte(jwe, '.')+1:] }
-	padded := p.Envelope + "\n"
+	padded := envelope + "\n"
 	for i, h := range p.Headers {
 		if got := sealLineRaw(t, kb, h, []byte(pts[i])) + "\n"; got != lines[i+1] {
 			t.Errorf("line %d under %s is\n%s\nwant\n%s", i, h, got, lines[i+1])

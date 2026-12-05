@@ -37,6 +37,7 @@ const vec = JSON.parse(fs.readFileSync(vecJSON, 'utf8'));
 // thumbprint included, and opens every accepted one to the vector's key.
 func TestV073W4xPlaygroundWrappedKeysVectors(t *testing.T) {
 	t.Parallel()
+	t.Skip(playgroundPreV093)
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not installed")

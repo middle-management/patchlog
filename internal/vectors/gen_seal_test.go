@@ -82,7 +82,7 @@ func TestVectorKeyWraps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kv, err := seal.ViewKey(kr, "17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm")
+	kv, err := seal.FilterViewKey(epochKey, "demo", "17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestVectorWrappedKeys(t *testing.T) {
 			t.Fatalf("%s: %x, %v", c.name, got, err)
 		}
 		vs = append(vs, obj{{Key: "name", Value: c.name}, {Key: "fn", Value: "seal.WrappedKey.MarshalJSON (read by seal.ParseWrappedKey, opened by seal.UnwrapRelayed)"},
-			{Key: "entry sha-256", Value: sha256Hex(entry)}, {Key: "verdict", Value: "accept"}, {Key: "key", Value: golden.Hex(c.key)}})
+			{Key: "entry", Value: string(entry)}, {Key: "verdict", Value: "accept"}, {Key: "key", Value: golden.Hex(c.key)}})
 	}
 	sigB := b64u.EncodeToString(relayed.Sig)
 	for _, c := range []struct{ name, entry string }{
@@ -225,7 +225,7 @@ func TestVectorWrappedKeys(t *testing.T) {
 		{"no wrapped", `{"kid":"` + kid + `"}`},
 		{"no kid", `{"wrapped":"` + wrapped + `"}`},
 	} {
-		v := obj{{Key: "name", Value: c.name}, {Key: "fn", Value: "seal.ParseWrappedKey"}, {Key: "entry sha-256", Value: sha256Hex([]byte(c.entry))}}
+		v := obj{{Key: "name", Value: c.name}, {Key: "fn", Value: "seal.ParseWrappedKey"}, {Key: "entry", Value: c.entry}}
 		w, err := seal.ParseWrappedKey([]byte(c.entry))
 		if err != nil {
 			v = append(v, golden.Member{Key: "verdict", Value: "reject"})
@@ -242,7 +242,7 @@ func TestVectorWrappedKeys(t *testing.T) {
 	}
 	golden.Check(t, "wrappedkeys", obj{
 		{Key: "section", Value: "§E.2.3"},
-		{Key: "about", Value: "/keys entries {kid, name?, view?, from?, alg?, sig?, wrapped}: name for a K_r, from, alg and sig for a keyring entry relayed at E3; keys and wraps as in keywrap.json, the admin Ed25519 seq(0x40); entries hashed, as each is over 1.5 KB"},
+		{Key: "about", Value: "/keys entries {kid, name?, view?, from?, alg?, sig?, wrapped}: name for a K_r, from, alg and sig for a keyring entry relayed at E3; keys and wraps as in keywrap.json, the admin Ed25519 seq(0x40)"},
 		{Key: "vectors", Value: vs},
 	})
 }

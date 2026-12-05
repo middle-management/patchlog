@@ -26,7 +26,7 @@ func TestV073KeyringEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := keyringEntries(kr.Value(), reader.PublicKey(), []int{2})
-	if len(got) != 1 || got[0]["kid"] != "e#2" || got[0]["from"] != seal.Thumbprint(admin.PublicKey()) {
+	if len(got) != 1 || got[0]["kid"] != "e#2" || got[0]["from"] != xwingtest.AdminPub(admin).Thumbprint() || got[0]["alg"] != "Ed25519" || len(got[0]) != 5 {
 		t.Fatalf("relayed %v", got)
 	}
 	if got := keyringEntries(kr.Value(), reader.PublicKey(), []int{1, 2}); len(got) != 2 {

@@ -77,7 +77,7 @@ func TestV081LegacyKeyringWarnings(t *testing.T) {
 	if l := got["old"]; !strings.Contains(l, "before v0.76") || !strings.Contains(l, "v0.81 client") || !strings.Contains(l, "RotateEpoch") || strings.Contains(l, "migrate-keyring") {
 		t.Fatalf("warning for a pre-v0.76 $nonce: %q", l)
 	}
-	if l := got["legacy"]; !strings.Contains(l, "before v0.63") || !strings.Contains(l, "v0.26.1 client's patchlog e2e migrate-keyring") {
-		t.Fatalf("warning for a pre-v0.63 keyring: %q", l)
+	if l := got["legacy"]; !strings.Contains(l, "before v0.93") || !strings.Contains(l, "writes a new one") {
+		t.Fatalf("warning for a keyring of before v0.93: %q", l)
 	}
 }

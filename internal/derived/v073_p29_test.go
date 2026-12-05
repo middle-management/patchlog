@@ -14,11 +14,11 @@ import (
 	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
-// v0.73 §E.3.2 (ENC-12): a service seals views, and hands out K_r, only
-// under an e2e epoch key whose keyring entry is from a sender it trusts to
-// distribute keys. An entry for its key from another sender it knows, but
-// doesn't trust, skips the namespace for want of keys; with no trusted
-// senders configured, every known sender is trusted.
+// v0.93 §E.3.2, SERVICES §E.2.6 (ENC-12, CONFORMANCE 40): a service seals
+// views, and hands out K_r, only under an e2e epoch key whose keyring
+// entry's sig verifies under a signing key it trusts to distribute keys
+// for the namespace. An entry for its key signed by another key skips the
+// namespace for want of keys; once that key is trusted, it reads.
 func TestV073P29ServiceSealsOnlyUnderTrustedFrom(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -51,7 +51,7 @@ func TestV073P29ServiceSealsOnlyUnderTrustedFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trusting := derived.NewKeys(s.Client(t, client.WithAuthor("svc"), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(evil)), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(admin))), svc)
+	trusting := derived.NewKeys(s.Client(t, client.WithAuthor("svc"), client.WithTrustedKeyringSigners("e", xwingtest.AdminPub(admin))), svc)
 	if _, err := trusting.Info(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +63,6 @@ func TestV073P29ServiceSealsOnlyUnderTrustedFrom(t *testing.T) {
 	}
 	plain := derived.NewKeys(s.Client(t, client.WithAuthor("svc"), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(evil))), svc)
 	if reason, _, _ := plain.Check(ctx, "e", false); reason != "" {
-		t.Fatalf("with no trusted senders configured: %q", reason)
+		t.Fatalf("with the signer trusted: %q", reason)
 	}
 }

@@ -22,7 +22,7 @@ func TestV073ArchiveIdentityDerivation(t *testing.T) {
 		dek[i] = byte(i)
 	}
 	id := archiveIdentity(dek)
-	if got := seal.Thumbprint(id.PublicKey()); got != "im_d7GrwWBLzFVLpj7w4J6XIO_NA9mekuA717dd-XZA" {
+	if got := seal.Thumbprint(id.PublicKey()); got != "UPI-Z1I4wJf0ksy1fuJPu3k2gDsCmxIkdVmBr9M_Mr8" {
 		t.Fatalf("thumbprint of the archive key of 00…1f: %s", got)
 	}
 	if !id.Equal(archiveIdentity(dek)) {

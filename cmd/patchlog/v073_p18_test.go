@@ -9,8 +9,8 @@ import (
 	"github.com/middle-management/patchlog/internal/seal"
 )
 
-// P18 carry-over: public keys for -reader and -keyring-sender are read as
-// JWKs or bare base64url x. (The migrate-keyring readers by epoch it
+// P18 carry-over: readers' public keys (-reader, e2e READER.jwk) are read as
+// X-Wing JWKs or bare base64url pub. (The migrate-keyring readers by epoch it
 // pinned are gone with the tool, v0.78.)
 func TestV073ReadPublicKeys(t *testing.T) {
 	t.Parallel()
@@ -21,7 +21,7 @@ func TestV073ReadPublicKeys(t *testing.T) {
 	if err := os.WriteFile(fa, jsonv.Canonical(jwk), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(fb, []byte(seal.RecipientJWK(b.PublicKey())["x"].(string)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(fb, []byte(seal.RecipientJWK(b.PublicKey())["pub"].(string)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := readPublicKeys([]string{fa, fb})
