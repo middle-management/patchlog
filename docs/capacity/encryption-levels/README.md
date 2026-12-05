@@ -60,3 +60,93 @@ benchstat -col /level levels.txt > benchstat.txt
   (`PruneE2E`) resets the fold's start.
 - Flushing caches barely changes plaintext and at-rest reads: SQLite in memory is fast. On a
   real disk or Postgres the gap between warm and cold reads would be wider.
+
+# Scaling
+
+`BenchmarkLevelsScale` (`internal/client/levels_scale_bench_test.go`) takes the same setup along
+three axes, and reports `req/op` (requests per operation) and `server-µs/op` (time in the
+server's handler, queueing included) beside time and bytes. Taken on 2026-12-05 on the same
+container. The depth and size axes ran at `5cfdd2b` on the in-memory database. The clients axis
+ran at `116eb70` on a SQLite file (WAL, on the container's disk): the in-memory database has
+one connection, on which every read that reaches the database queues.
+
+```sh
+go test ./internal/client -run '^$' -bench 'LevelsScale/axis=(depth|size)' -benchtime 0.5s -count 5 > scale.txt
+go test ./internal/client -run '^$' -bench 'LevelsScale/axis=clients' -benchtime 0.5s -count 5 > clients.txt
+```
+
+`scale.txt` and `clients.txt` are the raw output, `*-benchstat.txt` the comparisons. Medians of
+five runs follow.
+
+## History depth
+
+The head of a resource N revisions deep: a 1 KiB document, then a small patch set per revision
+(each adds a member, so the document grows from 1.3 to 19 KiB at 1024). No prune.
+
+| Revisions | none | at-rest | sealed | e2e | e2e server time | e2e bytes served |
+|---|---|---|---|---|---|---|
+| 1 | 0.12 ms | 0.12 ms | 0.28 ms | 0.77 ms | 0.41 ms | 2.1 KiB |
+| 8 | 0.11 ms | 0.12 ms | 0.31 ms | 1.05 ms | 0.55 ms | 5.2 KiB |
+| 64 | 0.12 ms | 0.13 ms | 0.33 ms | 2.92 ms | 1.25 ms | 30 KiB |
+| 256 | 0.20 ms | 0.21 ms | 0.40 ms | 9.33 ms | 3.16 ms | 115 KiB |
+| 1024 | 0.50 ms | 0.53 ms | 0.69 ms | 60.7 ms | 11.7 ms | 458 KiB |
+| 1024, caches flushed | 0.58 ms | 0.56 ms | 2.28 ms | 69.3 ms | 13.8 ms | 458 KiB |
+
+## Document size
+
+| | none | at-rest | sealed | e2e |
+|---|---|---|---|---|
+| read, warm, 1 KiB | 0.11 ms | 0.11 ms | 0.35 ms | 0.90 ms |
+| read, warm, 16 KiB | 0.24 ms | 0.23 ms | 0.66 ms | 1.50 ms |
+| read, warm, 128 KiB | 0.92 ms | 0.92 ms | 2.18 ms | 5.01 ms |
+| read, warm, 512 KiB | 2.14 ms | 2.16 ms | 5.99 ms | 16.7 ms |
+| server time of that read | 0.15 ms | 0.15 ms | 1.98 ms | 8.54 ms |
+| first read, 512 KiB | 3.26 ms | 4.45 ms | 14.1 ms | 17.6 ms |
+| create, 128 KiB | 4.22 ms | 4.02 ms | 4.18 ms | 7.81 ms |
+| create, 512 KiB | 13.6 ms | 14.3 ms | 14.0 ms | 27.6 ms |
+
+## Concurrent clients
+
+Each client sends one request after another. Clients and server share the 4 vCPUs.
+
+| | none | at-rest | sealed | e2e |
+|---|---|---|---|---|
+| reads/s, 1 client | 7,880 | 7,570 | 2,420 | 1,030 |
+| reads/s, 4 clients | 30,200 | 31,000 | 9,640 | 3,050 |
+| reads/s, 16 clients | 37,400 | 38,700 | 11,400 | 4,040 |
+| reads/s, 64 clients | 44,400 | 44,700 | 12,300 | 4,090 |
+| server time per read, 64 clients | 16 µs | 15 µs | 4.0 ms | 14.3 ms |
+| creates/s, 1 client | 1,020 | 1,030 | 860 | 570 |
+| creates/s, 16 clients | 1,870 | 1,570 | 1,200 | 1,450 |
+| creates/s, 64 clients | 1,670 | 1,540 | 1,230 | 1,340 |
+
+## Requests per operation
+
+Plaintext, at-rest and sealed take one request per read or write. An e2e read takes two: the
+revision, which answers `404 not_offered`, then the log (three past 1,000 revisions, a log page
+being 1,000 entries). An e2e create takes four, and a client's first read of a resource five.
+Over a network, each is a round trip.
+
+## Reading them
+
+- **Depth only costs at e2e.** The other levels fold on the server from its snapshots and cache
+  the result; their growth to about 0.5 ms at 1,024 revisions is the document growing. At e2e the
+  client folds the whole log on every read: about 57 µs and 450 bytes per revision, 61 ms and
+  458 KiB at 1,024. The server pays too, 11.7 ms at 1,024, as it serves the log from storage,
+  decrypting each row at rest. Pruning with a sealed snapshot (`PruneE2E`) is what bounds it.
+- **Size is linear at every level.** Sealed reads take about 2.8× as long as plaintext at
+  512 KiB, and e2e reads 7.8×. On the server, plaintext is served from memory (0.15 ms), a sealed
+  read loads its stored JWE from the database (2 ms) and an e2e read loads and decrypts its log
+  (8.5 ms). A first sealed read of 512 KiB spends 9.4 ms on the server sealing and storing it.
+  Creates cost the same at the server-side levels. At e2e they take twice as long: the client
+  seals, uploads a third more (base64) and makes four requests.
+- **Plaintext and at-rest reads scale with CPU; sealed and e2e reads with the database.** Served
+  from memory, the first two reach about 44,000 reads/s at 64 clients, 5.6× one client, with the
+  server's time per read flat. Sealed levels off at about 12,000 and e2e at about 4,000, as each
+  read goes to the database, whose wait shows in their server time.
+- **Writes are bounded by the one SQLite writer at every level,** 1,200 to 1,900 creates/s. At 16
+  clients at-rest is 16% below plaintext, sealed 36% and e2e 22%. E2e writes outscale sealed
+  ones under concurrency because the server does less per e2e write (no validation, no fold) and
+  the clients seal in parallel.
+- **What this host can't show:** Postgres, several core instances, and a CDN in front of a sealed
+  namespace, where repeat reads of public ciphertext never reach the origin.
