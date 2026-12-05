@@ -133,9 +133,9 @@ that a vector fixes: `internal/seal/xwingtest` does X-Wing's `EncapsulateDerand`
 (`seal.UnwrapKey`, `seal.OpenBundle`). `TestI17SealedBundle` builds §I.17's file on that envelope
 (3031 bytes, padded 3240) and rebuilds the twelve refusals; `TestV093I4MLDSASignature`
 ([`v093_mldsa_test.go`](../internal/vectors/v093_mldsa_test.go)) signs §I.4's digest with the
-ML-DSA-65 key of seed `e0 e1 … ff` (circl, deterministic) and checks its 401 for a 43-character
+ML-DSA-65 key of seed `e0 e1 … ff` (`crypto/mldsa`, deterministic) and checks its 401 for a 43-character
 `pub`. All match the spec byte for byte. ML-DSA-65 itself is checked against NIST's ACVP vectors by
-circl's own `TestACVP` (`go test github.com/cloudflare/circl/sign/mldsa/mldsa65`).
+the standard library's own tests (`go test crypto/mldsa`, Wycheproof and ACVP).
 
 ## §I.22–§I.24 (v0.85)
 

@@ -14,7 +14,7 @@
 //   - `$nonce` helpers (§C.7, §E.2.5).
 //
 // The Go standard library does the cryptography (crypto/hpke for X-Wing);
-// keyring signatures go through internal/sig, whose ML-DSA-65 is circl's.
+// keyring signatures go through internal/sig, whose ML-DSA-65 is crypto/mldsa's.
 package seal
 
 import (

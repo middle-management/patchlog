@@ -6,9 +6,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"crypto/mldsa"
 	"fmt"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 
 	"github.com/middle-management/patchlog/internal/jsonv"
 )
@@ -34,7 +33,7 @@ type algInfo struct{ pubBytes, sigBytes, pubChars, sigChars int }
 
 var algs = map[string]algInfo{
 	AlgEd25519: {ed25519.PublicKeySize, ed25519.SignatureSize, 43, 86},
-	AlgMLDSA65: {mldsa65.PublicKeySize, mldsa65.SignatureSize, 2603, 4412},
+	AlgMLDSA65: {mldsa.MLDSA65PublicKeySize, mldsa.MLDSA65SignatureSize, 2603, 4412},
 }
 
 // Known reports whether alg is one of §12.10's signature algorithms.
@@ -97,11 +96,11 @@ func (p PublicKey) Verify(msg, s []byte) bool {
 	case AlgEd25519:
 		return ed25519.Verify(ed25519.PublicKey(p.Key), msg, s)
 	case AlgMLDSA65:
-		var pk mldsa65.PublicKey
-		if pk.UnmarshalBinary(p.Key) != nil {
+		pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), p.Key)
+		if err != nil {
 			return false
 		}
-		return mldsa65.Verify(&pk, msg, nil, s)
+		return mldsa.Verify(pk, msg, s, nil) == nil
 	}
 	return false
 }
@@ -189,7 +188,7 @@ func jwkObject(v any) (map[string]any, error) {
 // ---- Private keys ----
 
 // A private signing key is a crypto.Signer: ed25519.PrivateKey or
-// *mldsa65.PrivateKey. Both are made from a 32-byte seed (RFC 8032's,
+// *mldsa.PrivateKey (crypto/mldsa). Both are made from a 32-byte seed (RFC 8032's,
 // FIPS 204's ξ).
 
 // SeedSize is the size of both algs' seeds.
@@ -204,10 +203,7 @@ func NewPrivateKey(alg string, seed []byte) (crypto.Signer, error) {
 	case AlgEd25519:
 		return ed25519.NewKeyFromSeed(seed), nil
 	case AlgMLDSA65:
-		var s [mldsa65.SeedSize]byte
-		copy(s[:], seed)
-		_, sk := mldsa65.NewKeyFromSeed(&s)
-		return sk, nil
+		return mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
 	}
 	return nil, fmt.Errorf("alg %q is not one of §12.10's (%s, %s)", alg, AlgEd25519, AlgMLDSA65)
 }
@@ -221,11 +217,13 @@ func GenerateKey(alg string) (crypto.Signer, error) {
 
 // AlgOf is the alg of priv, "" for a key of no alg of §12.10.
 func AlgOf(priv crypto.Signer) string {
-	switch priv.(type) {
+	switch k := priv.(type) {
 	case ed25519.PrivateKey:
 		return AlgEd25519
-	case *mldsa65.PrivateKey:
-		return AlgMLDSA65
+	case *mldsa.PrivateKey:
+		if k.PublicKey().Parameters() == mldsa.MLDSA65() {
+			return AlgMLDSA65
+		}
 	}
 	return ""
 }
@@ -235,8 +233,10 @@ func PublicOf(priv crypto.Signer) (PublicKey, error) {
 	switch k := priv.(type) {
 	case ed25519.PrivateKey:
 		return PublicKey{Alg: AlgEd25519, Key: []byte(k.Public().(ed25519.PublicKey))}, nil
-	case *mldsa65.PrivateKey:
-		return PublicKey{Alg: AlgMLDSA65, Key: k.Public().(*mldsa65.PublicKey).Bytes()}, nil
+	case *mldsa.PrivateKey:
+		if k.PublicKey().Parameters() == mldsa.MLDSA65() {
+			return PublicKey{Alg: AlgMLDSA65, Key: k.PublicKey().Bytes()}, nil
+		}
 	}
 	return PublicKey{}, fmt.Errorf("a signing key is %s or %s", AlgEd25519, AlgMLDSA65)
 }
@@ -246,8 +246,8 @@ func seedOf(priv crypto.Signer) ([]byte, error) {
 	switch k := priv.(type) {
 	case ed25519.PrivateKey:
 		return k.Seed(), nil
-	case *mldsa65.PrivateKey:
-		if s := k.Seed(); len(s) == SeedSize {
+	case *mldsa.PrivateKey:
+		if s := k.Bytes(); len(s) == SeedSize {
 			return s, nil
 		}
 		return nil, errors.New("the ML-DSA-65 key has no seed")
@@ -272,12 +272,14 @@ func signMessage(priv crypto.Signer, msg []byte, hedged bool) ([]byte, error) {
 	switch k := priv.(type) {
 	case ed25519.PrivateKey:
 		return ed25519.Sign(k, msg), nil
-	case *mldsa65.PrivateKey:
-		out := make([]byte, mldsa65.SignatureSize)
-		if err := mldsa65.SignTo(k, msg, nil, hedged, out); err != nil {
-			return nil, err
+	case *mldsa.PrivateKey:
+		if AlgOf(k) != AlgMLDSA65 {
+			break
 		}
-		return out, nil
+		if hedged {
+			return k.Sign(nil, msg, nil)
+		}
+		return k.SignDeterministic(msg, nil)
 	}
 	return nil, fmt.Errorf("a signing key is %s or %s", AlgEd25519, AlgMLDSA65)
 }
