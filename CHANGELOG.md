@@ -28,21 +28,36 @@ How to write an entry (each version's section becomes its GitHub release notes):
 - Before rebasing, clients take a found revision as theirs only if their own principal wrote it.
 - The index answers a malformed or oversized grant `401`/`413` before a purged namespace's `410`.
 
-### Opt-in deviations from v0.93, for networks otherwise protected
+### Spec v0.94
 
-- `serve --trust-plain-http-from CIDR` keeps credentials sent over plain http from those peers,
-  and allows an `http` `--origin` (§7 Transport).
-- `--allow-insecure-credential-transport` (Go `client.WithInsecureCredentialTransport`, TypeScript
-  `allowInsecureCredentialTransport`) sends grants over plain http to any host (§7 Transport).
-- `--accept-grants-without-aud-until TIME` (`serve`, `index`, `dav`) accepts grants without `aud`
-  until TIME; another deployment's `aud` is still `401` (§C.1).
+- Declared networks: `serve --declared-network CIDR` keeps credentials over plain http from a
+  connection whose own peer is in a range, never by a forwarding header; `--origin` may be http.
+- Clients send credentials over plain http only to an origin configured with its declared
+  network's ranges, at an address in them: `--plain-http-origin ORIGIN=CIDR`, Go
+  `client.WithPlainHTTPOrigin`, TypeScript `plainHttpOrigins`.
+- Grants from before `aud`: `serve --accept-grants-without-aud-until TIME` accepts them, each
+  logged, if their key was in force at the upgrade with a `maxTtl`; the end is clamped to the
+  upgrade plus the longest `maxTtl`. `index --follow-aud-transition` follows the core.
+- Any present `aud` is an `aud`: an empty or non-origin one names another deployment (`401`).
+- A batch's `source.origin`, and an imported bundle's origin, must be https or loopback.
+- Grant key files (`--key-file`, `--grant-key-file`) also take an Ed25519 private JWK.
+- Sign-out clears a client's own caches: TypeScript `signOut()` and `clearCaches()`, Go
+  `Client.SignOut()`; a TypeScript token source returning another token clears them too.
+- `GET /` gives `"spec": "0.94"`.
 
 ### Upgrading
 
 - **Grants minted before this version stop working (`401`):** mint them again with `aud`.
-  `serve --accept-grants-without-aud-until TIME` keeps them working until TIME, for the switch.
+  `serve --accept-grants-without-aud-until TIME` keeps those of namespace keys with a `maxTtl`
+  working for at most that `maxTtl` after the upgrade, for the switch; the upgrade time is recorded
+  by the first start of this version (a migration).
 - **TLS to the core:** outside `--dev`, `serve` ignores grants that reach it over plain http from
-  another host or container, and refuses a plain-http `--origin` that isn't loopback.
+  another host or container, and refuses a plain-http `--origin` that isn't loopback, unless the
+  network is declared (`--declared-network`).
+- **Branch builds with the opt-ins:** `--trust-plain-http-from` is now `--declared-network`;
+  `--allow-insecure-credential-transport` is replaced by `--plain-http-origin ORIGIN=CIDR` (Go
+  `client.WithPlainHTTPOrigin`, TypeScript `plainHttpOrigins`); index and dav no longer take
+  `--accept-grants-without-aud-until` (use `index --follow-aud-transition`).
 - **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for
   readers; X25519 key files are refused.
 - **E2E namespaces:** make an admin signing key, give readers `--trusted-signer`, and replace each

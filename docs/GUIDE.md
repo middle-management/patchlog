@@ -351,8 +351,12 @@ Pages on another origin call it with `credentials: "include"`: list them with
 and makes the cookies `SameSite=None` (otherwise `Lax`). `DELETE /edge-grants?prefix=…` (v0.48;
 `prefix` repeatable, as `prefixes` returned them) withdraws them at sign-out: `204`, `no-store`,
 an expired cookie of the same name and attributes per prefix (a repeated one once), and
-`Clear-Site-Data: "cache"` (v0.93), so the browser also drops what it stored from the origin, no
-grant needed, and the same with authentication disabled, so sign-out works either way. The
+`Clear-Site-Data: "cache"` (v0.93), so a browser that applies it also drops what it stored from
+the origin, no grant needed, and the same with authentication disabled, so sign-out works either
+way. Clients don't rely on that header, which a browser may not apply to a response to another
+origin (§C.5.4, TOOLS §11, v0.94): they clear their own caches anyway (the TypeScript client's
+`signOut({ edgeGrantPrefixes })` calls this and then `clearCaches()`, as does a token source that
+returns another user's token; the Go client's `SignOut()` forgets the keys it holds). The
 index's own withdrawal answers the same. No `prefix`, or
 one of another form, is `400 bad_input`; `prefix` is the core's one repeatable parameter (§7).
 Only credentialed origins may preflight it, so another site can't sign a reader out. It clears
@@ -762,71 +766,80 @@ sealings' rows in `blob_epochs`, §E.2.2) stay in the database and decide which 
   (`file` is NULL) and are served, copied and collected from there; new bytes go to files. To
   move old bytes out, re-upload them, or leave them until they are collected.
 
-### TLS and plain http (§7 Transport, v0.93)
+### TLS, plain http and declared networks (§7 Transport)
 
-Credentials travel over TLS on every hop but loopback. `serve` refuses an `--origin` that isn't
-`https`, but for `http` on loopback (`localhost`, `127.0.0.0/8`, `[::1]`), for development; the
-default `http://localhost:8080` is one. Outside `--dev` it treats a credential that reaches it
-over plain http from a peer that isn't loopback as absent: `Authorization`,
-`Source-Authorization`, cookies and the verifying edge's headers are dropped (so a private read is
-`401`, never edge lifetimes), and the first such request is logged. End TLS on the same host (a
-reverse proxy on loopback), or in `serve` itself with `--tls-cert FILE --tls-key FILE` (HTTP/2
-and HTTP/1.1 over TLS) for a proxy, load balancer or edge on another host. The compose stacks run
-`--dev`, where no credential counts.
+Credentials travel over TLS on every hop but loopback, or a declared network. `serve` refuses an
+`--origin` that isn't `https`, but for `http` on loopback (`localhost`, `127.0.0.0/8`, `[::1]`),
+for development (the default `http://localhost:8080` is one), or for a declared network (below).
+Outside `--dev` it treats a credential that reaches it over plain http from a peer that isn't
+loopback, or in its declared network, as absent: `Authorization`, `Source-Authorization`, cookies
+and the verifying edge's headers are dropped (so a private read is `401`, never edge lifetimes),
+and the first such request is logged. End TLS on the same host (a reverse proxy on loopback), or
+in `serve` itself with `--tls-cert FILE --tls-key FILE` (HTTP/2 and HTTP/1.1 over TLS) for a
+proxy, load balancer or edge on another host. The compose stacks run `--dev`, where no credential
+counts.
 
 The Go client (`internal/client`, so every tool and service) and the TypeScript client refuse to
 send a grant (`Authorization`, `Source-Authorization`) or a cookie over plain http to a host that
-isn't loopback (`client.ErrPlainHTTP`, an `InputError` in TypeScript), and read operator keys
-(`GET /`, `jwks_uri`) only over https or loopback. Tests against `httptest` servers on
-`127.0.0.1` are unaffected.
+isn't loopback (`client.ErrPlainHTTP`, an `InputError` in TypeScript), but to an origin each is
+configured for (below), and read operator keys (`GET /`, `jwks_uri`) only over https, loopback or
+from such an origin. Tests against `httptest` servers on `127.0.0.1` are unaffected.
 
-#### Deviations for a network that is otherwise protected
+#### Declared networks
 
-Some deployments carry the core's traffic over a network the operator protects by other means:
-pods on a cluster network, a private network, or a service mesh that encrypts between nodes. For
-them there are three opt-ins. Each is **a deviation from spec v0.93** (§7 Transport, and §C.1
-for the last), off by default and logged at startup; nothing else changes, and nothing `--dev`
-relaxes is relaxed. A conforming deployment uses none of them.
+Some deployments carry the core's traffic over a network the operator protects by other means: an
+encrypting mesh, WireGuard between nodes, a private link. §7 Transport (v0.94) calls the address
+ranges of such a network a **declared network**: configuration, off by default, logged at
+startup.
 
-- **`serve --trust-plain-http-from CIDR`** (repeatable or comma-separated;
-  `$PATCHLOG_TRUST_PLAIN_HTTP_FROM`). Credentials over plain http from a TCP peer in one of the
-  ranges are kept, not dropped. The peer is the connection's address: `X-Forwarded-For`,
-  `Forwarded` and `X-Real-IP` are never consulted, so a proxy whose own address is in a range
-  makes everything it forwards trusted, whoever sent it. With a range given, `--origin` may be
-  an `http` origin on any host (still canonical: lowercase, no default port, no path). Ranges are
-  parsed strictly (`10.0.0.0/8`, `fd00::/8`; a bare address is a `/32` or `/128`); one with host
-  bits set or that isn't an address exits at startup. Only `serve` drops plain-http credentials
-  (the index and dav services keep them, and dav and streams refuse a plain-http listener
-  without `--insecure`), so it is the only server that takes the flag.
-- **`--allow-insecure-credential-transport`** (`$PATCHLOG_ALLOW_INSECURE_CREDENTIAL_TRANSPORT`)
-  on every command that takes `--bearer`: the client tools, `search`, `schema import`,
-  `export`, `import`, `bundle verify`, and the index, dav and streams services. It sends the grant
-  (and cookies) over plain http to any host, and reads the deployment's operator keys over it
-  (a `jwks_uri` on another host is still read over https or loopback only). In Go,
-  `client.WithInsecureCredentialTransport()`; in TypeScript, `new PatchlogClient({ …,
-  allowInsecureCredentialTransport: true })`.
-- **`--accept-grants-without-aud-until TIME`** (RFC 3339;
-  `$PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL`), of `serve`, `index` and `dav`: see
-  [Grants](#grants), `aud`.
+- **`serve --declared-network CIDR`** (repeatable or comma-separated;
+  `$PATCHLOG_DECLARED_NETWORK`). Credentials over plain http from a connection whose own TCP peer
+  is in a range are kept. The peer is the connection's address: `X-Forwarded-For`, `Forwarded`
+  and `X-Real-IP` never count. A range must hold no address that relays plain traffic from outside
+  it (a NAT gateway, a node port, a proxy listening outside it): a proxy whose own address is in a
+  range makes everything it forwards count as from inside. With a range given, `--origin` may be
+  an `http` origin on any host (canonical: lowercase, no default port, no path), for a deployment
+  every client reaches from within the network, its host a name no other deployment uses (`aud`
+  tells deployments apart by origin alone). Ranges are parsed strictly (`10.0.0.0/8`, `fd00::/8`; a
+  bare address is a `/32` or `/128`); one with host bits set or that isn't an address exits at
+  startup. Only `serve` drops plain-http credentials (the index and dav services keep them, and
+  dav and streams refuse a plain-http listener without `--insecure`), so it is the only server
+  that takes the flag.
+- **`--plain-http-origin ORIGIN=CIDR`** (repeatable, an origin once per range;
+  `$PATCHLOG_PLAIN_HTTP_ORIGIN`, comma-separated) on every command that takes `--bearer`: the
+  client tools, `search`, `schema import`, `export`, `import`, `bundle verify`, and the index, dav
+  and streams services. It sends the grant (and cookies) over plain http to that origin alone,
+  and only through a connection whose peer address is in its ranges: the client dials it
+  directly (no proxy) and drops a connection to an address outside them, so a name that resolves
+  elsewhere gets nothing. That origin's operator keys are read over it too; a `jwks_uri` outside
+  it still needs https or loopback. There is no option for every host. In Go,
+  `client.WithPlainHTTPOrigin(origin, ranges...)` (a client given `WithHTTPClient` sends to
+  loopback or https only); in TypeScript, `new PatchlogClient({ …, plainHttpOrigins: [{ origin,
+  ranges }] })`, which checks every address the host resolves to (Node's or Bun's `dns.lookup`,
+  or a `lookup` option) and, where it can't resolve names (a browser), sends only to an IP
+  address in the ranges.
 
-In Kubernetes, with the core at `http://patchlog:8080` and a pod network of `10.244.0.0/16`:
+In Kubernetes, with the core at `http://patchlog:8080` and a pod network of `10.244.0.0/16`
+protected by the mesh or the CNI's encryption:
 
 ```yaml
 # patchlog (core)
 args: [serve, --origin=http://patchlog:8080, --db=/data/patchlog.db,
-       --operator-key=<PUB>, --trust-plain-http-from=10.244.0.0/16,
+       --operator-key=<PUB>, --declared-network=10.244.0.0/16,
        --accept-grants-without-aud-until=2027-01-31T00:00:00Z]
 # a service holding a grant, e.g. the index
 env:
   - {name: PATCHLOG_API, value: http://patchlog:8080}
-  - {name: PATCHLOG_ALLOW_INSECURE_CREDENTIAL_TRANSPORT, value: "1"}
+  - {name: PATCHLOG_PLAIN_HTTP_ORIGIN, value: http://patchlog:8080=10.244.0.0/16}
 ```
 
 Grants are then minted for that origin (`grant mint --aud http://patchlog:8080`). A server in
-another pod using the TypeScript client passes `allowInsecureCredentialTransport: true`. Keep the
-range to the pods that call the core: a NetworkPolicy that admits only them, or a mesh that
-authenticates them, is what stands in for TLS here. A mesh that hands requests to the core over
-loopback (a sidecar) needs none of this.
+another pod using the TypeScript client passes `plainHttpOrigins: [{ origin:
+"http://patchlog:8080", ranges: ["10.244.0.0/16"] }]`. Keep the range to the pods that call the
+core: a NetworkPolicy that admits only them, or a mesh that authenticates them, is what stands in
+for TLS here. A mesh that hands requests to the core over loopback (a sidecar) needs none of this.
+Origins the core records, such as an import's `source.origin`, are https or loopback only
+(§3.5), so a bundle exported from an `http` origin like this one can't be imported elsewhere.
 
 ### HTTP/2
 
@@ -1061,7 +1074,7 @@ kept in the browser's localStorage. It has:
 - a **Keys** tab (Addendum E): an X25519 identity kept in localStorage (its public JWK goes in a
   grant's `enc`, or into an E3 keyring), the keys held, E3 keyring administration (init, add a
   reader, rotate), a JWE decrypter and a self-test of the page's crypto against vectors made by
-  the Go implementation (`selftest.json`). **Not yet on v0.93:** the server and the Go tools
+  the Go implementation (`selftest.json`). **Not yet on v0.93 and later:** the server and the Go tools
   wrap with X-Wing and sign keyring entries (§12.10, §E.3.2), which `seal.js` doesn't implement
   yet, so the Keys tab and the sealed and e2e paths below don't work against a v0.93 server; the
   tests of them skip, saying so.
@@ -3316,7 +3329,8 @@ The last row is the root: paste its path into a document's `$schema` (or another
   would take a chosen one gets the hash suffix. `--strict-names` refuses an import that leaves a
   resource without a chosen name.
 - **A grant from a key file.** `--grant-key-file FILE --grant-block JSON` mints the run's grant
-  in the process, signed by the 32-byte Ed25519 seed in the file (hex or base64url), so a
+  in the process, signed by the Ed25519 key in the file (a private JWK, OKP with `d`, the form
+  TOOLS §11 names for private key files; or its 32-byte seed in hex or base64url), so a
   deploy job holding only a key needs no shell and the grant never touches disk. The block is
   what `grant mint --block` takes; without `exp` the grant expires with the import's 10-minute
   timeout, and without `aud` it is for the deployment at `--api`, whose `GET /` origin it reads
@@ -3649,18 +3663,31 @@ signature scheme in `internal/grant` (no Biscuit library dependency):
   `patchlog grant mint` takes the origin as `--aud URL` or the block's `aud`, and refuses a block
   without either; `schema import --grant-key-file … --grant-block …` adds the `--api`'s origin
   where the block has none.
-- **Grants without `aud`, for a transition.** `serve --accept-grants-without-aud-until TIME` (RFC
-  3339; `$PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL`) accepts a bearer grant whose root block has
-  no `aud` until TIME, by the deployment's clock, so grants issued before v0.93 keep working
-  while they are minted again. It is **a deviation from spec §C.1**, which requires `aud`. A grant
-  whose `aud` names another deployment, an empty `aud`, and `aud` in a narrowing block are `401`
-  from the start. Each grant accepted without `aud` is logged, at most one line a minute (its
-  `kid` and `sub`, never the token). After TIME the flag has no effect: grants without `aud` are
-  `401` again, those already seen included, so it can't be forgotten; a TIME already past at
-  startup is logged as an error and ignored. The index (`grantcheck.WithMissingAudUntil`) and
-  the dav gateway take the same flag, to accept such grants as the core does; `grant check` and
-  the other tools don't. `patchlog grant inspect` shows a grant without `aud`, to find the ones to
-  mint again.
+- **Grants from before `aud`** (§C.1, v0.94). `serve --accept-grants-without-aud-until TIME`
+  (RFC 3339; `$PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL`) is the end of a transition in which a
+  bearer grant whose root block has no `aud` is accepted, so grants issued before v0.93 keep
+  working while they are minted again. Its bounds are the spec's:
+  - Only a deployment that held data from an earlier draft when it upgraded has one. The upgrade
+    time is recorded once, by the migration that adds the `upgrades` table (SQLite 036, Postgres
+    038), with whether the database then held a namespace; a database created at this version
+    accepts no grant without `aud`, and the flag logs that it has no effect.
+  - At startup TIME is clamped to the upgrade time plus the longest `maxTtl` of the namespace
+    keys then in force (the namespace documents in force at that time), and the log says what
+    it was clamped to. Operator keys have no `maxTtl`, so operator grants never qualify.
+  - A grant qualifies only if its key was in force at the upgrade, in its namespace or a base,
+    with the same `pub` and a `maxTtl`, and its `exp` is no later than the upgrade time plus that
+    `maxTtl`: a key added since, a mirrored namespace's included, never does.
+  - Every acceptance is logged (namespace, `kid`, `sub`, `exp`; never the token), on every path
+    that verifies a grant. An edge grant exchanged for such a grant expires by the end.
+  - A present `aud` that isn't the deployment's, an empty or non-origin one included (it names
+    another deployment), and `aud` in a narrowing block are `401` throughout. After the end the
+    flag has no effect, grants already seen included; a TIME already past at startup is logged
+    as an error and ignored.
+  - Services follow the deployment's end, none of their own: `index --follow-aud-transition`
+    accepts such a grant exactly while the core does, asking it (`GET /ns/{ns}/principal` with
+    the grant) for each, and exchanges no edge grant for one; the dav gateway passes such a
+    grant to the core, which decides. `grant check` and the other tools don't accept one.
+  `patchlog grant inspect` shows a grant without `aud`, to find the ones to mint again.
 - The authority block carries the root block and each appended block one narrowing block. Every
   block holds exactly one fact, `grant_block("<canonical JSON>")`; the string must be I-JSON and
   equal to its canonical form. Anything else in a block (other facts, rules, checks, scopes,
@@ -3761,7 +3788,7 @@ v0.92 has those no other namespace refers to go too (docs/SPEC-FEEDBACK.md, Refe
 # deployment whose GET / names https://cms.example…
 ./patchlog grant mint --key <SEED> --aud https://cms.example --block \
   '{"kid":"ops-2026","sub":"user:bob","ns":["matches"],"can":["read","append"],"exp":"2026-12-31T00:00:00Z"}'
-# --key-file FILE reads the seed (hex or base64url) from a file instead; "aud" may go in the block.
+# --key-file FILE reads the key from a file instead (a private JWK, or the seed in hex or base64url); "aud" may go in the block.
 # …narrowed for a translation service.
 ./patchlog grant narrow --grant <TOKEN> --block \
   '{"via":"svc:translator","can":["append"],"rules":[{"op":"writes","within":["/i18n"]}]}'

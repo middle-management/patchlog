@@ -26,8 +26,15 @@ grant, and the browser passes `await narrowGrant(grant, { via: "svc:widget", can
 grant mint --aud <origin>` does it: every grant names its deployment's origin (`GET /`'s
 `origin`) in `aud`, and is `401` anywhere else. The client refuses (`InputError`) to send a grant
 over plain `http` but to loopback, so use an `https` `baseUrl`. Only where the operator runs the
-core on a network that is otherwise protected (in-cluster, `serve --trust-plain-http-from`) pass
-`allowInsecureCredentialTransport: true`: a deviation from §7 Transport, off by default.
+core in a declared network (in-cluster, `serve --declared-network`, §7 Transport) name that one
+origin with its ranges: `plainHttpOrigins: [{ origin: "http://patchlog:8080", ranges:
+["10.244.0.0/16"] }]`; the client then sends only when every address the host resolves to is in
+them (in a browser, only to an IP address). There is no option for every host.
+
+At sign-out or an account switch, call `await pl.signOut({ edgeGrantPrefixes })` with the
+prefixes `POST /edge-grants` returned: it withdraws them and clears the client's own caches
+(`clearCaches()`), which a token source returning another token also does. Don't count on the
+`Clear-Site-Data` answer to empty the browser's cache from another origin.
 
 ## Pick the call
 
