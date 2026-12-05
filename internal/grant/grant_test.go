@@ -42,7 +42,7 @@ func (f *fixture) env() Env {
 }
 
 func rootBlock(extra map[string]any) map[string]any {
-	b := map[string]any{"kid": "k1", "sub": "user:bob", "groups": []string{"desk"},
+	b := map[string]any{"aud": "https://cms.example", "kid": "k1", "sub": "user:bob", "groups": []string{"desk"},
 		"ns": []string{"matches", "docs"}, "can": []string{"read", "append"},
 		"exp": ts(time.Hour), "attrs": map[string]any{"region": "se"}}
 	for k, v := range extra {
@@ -391,9 +391,9 @@ func TestBlockContent(t *testing.T) {
 		})
 	}
 	// The same rules hold for the authority block.
-	_, err := Decode(mintRaw(f.priv, mustEncode(`{"can":["read"],"exp":"2026-10-04T13:00:00Z","kid":"k1","ns":["matches"],"sub": "u"}`, nil)), 0)
+	_, err := Decode(mintRaw(f.priv, mustEncode(`{"aud":"https://cms.example","can":["read"],"exp":"2026-10-04T13:00:00Z","kid":"k1","ns":["matches"],"sub": "u"}`, nil)), 0)
 	wantStatus(t, err, 401)
-	root, _ := encodeBlockData(`{"can":["read"],"exp":"2026-10-04T13:00:00Z","kid":"k1","ns":["matches"],"sub":"u"}`, nil)
+	root, _ := encodeBlockData(`{"aud":"https://cms.example","can":["read"],"exp":"2026-10-04T13:00:00Z","kid":"k1","ns":["matches"],"sub":"u"}`, nil)
 	if _, err := Verify(decodeOK(t, mintRaw(f.priv, root)), f.env()); err != nil {
 		t.Fatal(err)
 	}

@@ -309,6 +309,8 @@ function newEntry(o) {
  * such writes before it required the header. authDisabled is what GET / reported (initConn). */
 const DEV_AUTHOR = 'anonymous';
 let authDisabled = false;
+// ORIGIN is the canonical origin GET / names, which a grant's root block names in aud (§C.1).
+let ORIGIN = '';
 function devAuthor() {
   const a = $('author').value.trim();
   if (a) return a;
@@ -402,6 +404,7 @@ function initConn() {
     // GET / (§7): { spec, auth: "grants" | "disabled", origin }.
     const j = r.ok && r.json;
     authDisabled = !!(j && j.auth === 'disabled');
+    if (j && j.origin) ORIGIN = j.origin;
     if (authDisabled) $('author').placeholder = `${DEV_AUTHOR} until set  (X-Author, serve --dev)`;
     $('origin').textContent = j && j.origin ? 'origin ' + j.origin + (j.auth === 'disabled' ? ' \u00b7 authentication disabled (development)' : '') : (r.neterr ? 'server unreachable' : 'HTTP ' + r.status);
     if (STANDALONE && !(j && j.spec)) showConnHelp(r);
@@ -2663,7 +2666,7 @@ function renderIdentity() {
   const jwk = Z.recipientJWK(ID.x);
   const rid = h('span', { class: 'muted' }, '…');
   Z.thumbprint(ID.x).then((v) => { rid.replaceWith(h('span', { class: 'mono small' }, v)); });
-  const block = { kid: '<key id>', sub: 'user:you', ns: [S.ns || 'ns'], can: ['read'], exp: '2026-12-31T00:00:00Z', enc: jwk };
+  const block = { aud: ORIGIN || '<origin>', kid: '<key id>', sub: 'user:you', ns: [S.ns || 'ns'], can: ['read'], exp: '2026-12-31T00:00:00Z', enc: jwk };
   box.replaceChildren(
     h('dl', { class: 'kv' }, h('dt', {}, 'public key'), h('dd', { class: 'mono' }, ID.x), h('dt', {}, 'thumbprint'), h('dd', {}, rid)),
     h('div', { class: 'row' }, h('button', { class: 'tiny', onclick: () => copy(JSON.stringify(jwk), 'public JWK') }, 'Copy public JWK'),

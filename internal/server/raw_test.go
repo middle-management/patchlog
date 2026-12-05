@@ -206,14 +206,14 @@ func TestRawNotOffered(t *testing.T) {
 	expectCode(t, e.get("/r/p/b/raw", one), 404, "not_found")
 	// Sealed namespaces are cached by read mode: s is read "grant", so
 	// private (v0.63 §E.2.5, §9).
-	for path, class := range map[string]string{"/r/s/a/raw": "private, max-age=0", "/r/s/a/rev/" + heads["s"] + "/raw": "private, max-age=300"} {
+	for path, class := range map[string]string{"/r/s/a/raw": "private, no-cache", "/r/s/a/rev/" + heads["s"] + "/raw": "private, no-cache"} {
 		r := e.get(path, one)
 		expectCode(t, r, 404, "not_offered")
 		if r.H.Get("Cache-Control") != class || r.H.Get("Cache-Tag") != "ns:s,r:s/a" {
 			t.Fatalf("%s: %v", path, r.H)
 		}
 	}
-	if r := e.get("/r/p/a/raw", one); r.Code != 302 || r.H.Get("Cache-Control") != "private, max-age=0" {
+	if r := e.get("/r/p/a/raw", one); r.Code != 302 || r.H.Get("Cache-Control") != "private, no-cache" {
 		t.Fatalf("private raw %d %v", r.Code, r.H)
 	}
 	sh := e.purgeNSAs("s", admin)

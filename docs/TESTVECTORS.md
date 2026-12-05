@@ -14,7 +14,7 @@ verifier's recomputation of them (I.2, I.3), grant minting and decoding and auth
 `b2d9864bdf7f562d58e3638e08ec2e97e553c74995edbcef110ee9adfed62b4c` since v0.81), subject sets and
 the tree service's combined checkpoint (I.8), the bundle Writer and Reader (I.9), file renderings
 (I.10) and the grant sealed under `K_n` (I.13: `seal.SealWithIV` under `NamespaceKey` with
-`seal.GrantPL`, tag `sAMGTdYa8kLrAP_ZfHvxCA`, v0.81; `TestI13GrantUnderKn`). I.1's `400`s and the
+`seal.GrantPL`, tag `-iz4RmjLwNzNFIIpEspLow` since v0.93's `aud`, `sAMGTdYa8kLrAP_ZfHvxCA` from v0.81; `TestI13GrantUnderKn`). I.1's `400`s and the
 ids a write answers are also checked against an in-process deployment. `internal/ids` and
 `internal/files` pin their own vectors in their package tests. §I.15–§I.21, which joined the
 addendum in v0.82, and §I.22–§I.24, which joined it in v0.85, have their own files and sections below.
@@ -75,8 +75,8 @@ go test ./internal/vectors/ ./internal/grant/ -run 'TestI1[5-9]|TestI2[01]|V081S
 | §I.17 Sealed bundles (§G.5.1.1), recomputed in v0.85 | `TestI17SealedBundle` | I.12's envelope and the three lines opened by `seal.OpenBundle` with recipient `20 21 … 3f`: the plaintext is I.20's accepted bundle (`"authors": false`), which the bundle Reader reads with I.20's digest `1wmmkh2s…`; `ids.Of` over the 1580 sealed bytes (`1mrkazwa…`); the envelope opened to `K_b` `dbe5882e…`; the lines rebuilt under it with the IV `c0 … cb` (AES-GCM in the test: bundle lines have no `kid`, which `seal.SealWithIV` needs), unpadded and, through `seal.Pad`, padded to 272, 256 and 256 bytes (the three tags, the 1789-byte file, which opens to the same bundle; `seal.BundleWriter` with `Pad` writes lines of the same lengths); each of the twelve rejection rows rebuilt, its file hash compared and refused by `OpenBundle` |
 | §I.18 Hostnames (§6.2 step 5) | `TestI18Hostnames` | the format assertions of the reference's dialect (`schema.V073`), four rows, five instances |
 | §I.19 Sealed log entries, namespace documents and ranges (§E.2.2) | `TestI19SealedPayloads`, `TestI19SealedServed` | every row's plaintext sealed under `seal.ResourceKey` or `seal.NamespaceKey` with the pl of `seal.ResourcePL`, `NamespaceDocPL` or `RangePL`, through `seal.SealWithIV`, padded through `seal.Pad`: all twelve tags, `entry_g`'s JWE and the 1247-byte range; and the forms a sealed deployment serves (below) |
-| §I.20 Full-history lines with `via` (§G.4.1) | `TestI20BundleVia` | `bundle.Writer` with I.4's grant line (I.14's authority block as `stored`) and the bundle Reader, which recomputes the line ids and, since v0.82, holds the grant line to its `root`; the signature under `key.pub` through `grant.ParseStoredBlock` and `SignedBy`, as a verifier checks it: the 1543-byte bundle (`1hywrrzi…`), the 631-byte one (`1wmmkh2s…`) and the three rejections |
-| §I.21 Biscuit tokens refused (§C.8) | `TestI21BiscuitRefusals` | `grant.DecodeLimited`, then `grant.Verify` in a namespace with keys `ops-2026` and `ops-2027`; I.14's token is the accepted control: `401` for all seventeen tokens (fifteen at decoding, `S + L` and the wrong `kid` at verification) |
+| §I.20 Full-history lines with `via` (§G.4.1) | `TestI20BundleVia` | `bundle.Writer` with I.4's grant line (I.14's authority block as `stored`) and the bundle Reader, which recomputes the line ids and, since v0.82, holds the grant line to its `root`; the signature under `key.pub` through `grant.ParseStoredBlock` and `SignedBy`, as a verifier checks it: the 1609-byte bundle (`1kst7ht6…`; 1543 bytes, `1hywrrzi…`, before v0.93's `aud`), the 631-byte one (`1wmmkh2s…`) and the three rejections |
+| §I.21 Biscuit tokens refused (§C.8) | `TestI21BiscuitRefusals` | `grant.DecodeLimited` at the canonical origin `https://cms.example`, then `grant.Verify` in a namespace with keys `ops-2026` and `ops-2027`; I.14's token is the accepted control, and equal to the one `internal/grant` mints with the fixed keys (`biscuit.json`), its revocation ids too: `401` for all nineteen tokens (seventeen at decoding, `S + L` and the wrong `kid` at verification); since v0.93 the two `aud` tokens (none, v0.92's I.14 token; `https://other.example`) are also byte for byte the reference's (`biscuit.json`) |
 
 §I.19's plaintexts are illustrative: no conforming deployment writes them as given. Their grant is
 I.4's, whose `ns` is `["matches"]`, not `demo`, and whose `can` (read, append) creates no resource
@@ -101,6 +101,22 @@ and the twelve rejection files, each refused). Until v0.85 it sealed I.9's two l
 reference refuses as a malformed JWE before it decrypts anything. v0.86 makes it `A`
 (`f69e76d7…`), which keeps the tag canonical and changes it: the test checks that the row is
 refused by decryption, as its rule says.
+
+## `aud` (v0.93)
+
+v0.93 puts `aud` (`https://cms.example`) in I.4's root block, which changes its grant id
+(`17yphznwrcb5vxbfnjvdeo77q5w5nakmy`) and every value over it. The spec recomputed them from the
+text alone; the reference reproduces each through the production code the tables here name,
+byte for byte: I.4's grant id (`ids.Of`, `grant.Mint`, `Decode`), I.13's grant row (tag
+`-iz4RmjLwNzNFIIpEspLow`), I.14's token and revocation ids (`internal/grant`'s
+`TestVectorBiscuit` with I.14's fixed keys, `biscuit.json`), I.19's entries, tags, JWE and range,
+I.20's bundle and both rejections, I.21's two new tokens and `ops-2027`'s grant id
+(`1gvqbp3ewqo2renj3kzciiqbmhyg2aipy`, through I.24), I.22's events, all five I.24 rows (the last
+two in `candidates.json`'s C.5) and I.27's filtered range. `testdata/addendum_i.json` and
+`candidates.json` carry the values as v0.93 prints them; `biscuit.json` and `sealed.json` are the
+reference's, regenerated with `-update`. The other seventeen I.21 tokens are the spec's own
+constructions, checked for the stage that refuses them, not rebuilt. I.12, I.17 and I.4's
+`ML-DSA-65` signature (X-Wing, ML-DSA-65) are confirmed separately.
 
 ## §I.22–§I.24 (v0.85)
 

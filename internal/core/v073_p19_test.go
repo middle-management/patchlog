@@ -28,7 +28,7 @@ func TestPGGroupCommitViaPerWrite(t *testing.T) {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	e, err := Open(Options{Path: pgtest.NewDB(t), BlobDir: t.TempDir(), OperatorKeys: ops, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.NewDB(t), BlobDir: t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		Limits: lim, TailInterval: tailEvery, Purger: discardPurger{}})
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestPGGroupCommitViaPerWrite(t *testing.T) {
 	exp := time.Now().Add(time.Hour).Format(time.RFC3339)
 	pub, priv := grant.GenerateKey()
 	can := []any{"read", "create", "append"}
-	opG, err := grant.Mint(map[string]any{"kid": "operator", "sub": "op:root", "ns": []any{"n"}, "can": []any{"config"}, "exp": exp}, opPriv)
+	opG, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "operator", "sub": "op:root", "ns": []any{"n"}, "can": []any{"config"}, "exp": exp}, opPriv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestPGGroupCommitViaPerWrite(t *testing.T) {
 	if _, err := e.WriteConfig(context.Background(), Request{NS: "n", Cred: Credentials{Bearer: opG.Encode()}}, ConfigChange{IfNoneMatch: true, Patches: []any{map[string]any{"op": "add", "path": "", "value": doc}}}); err != nil {
 		t.Fatal(err)
 	}
-	root, err := grant.Mint(map[string]any{"kid": "k", "sub": "svc:w", "ns": []any{"n"}, "can": can, "exp": exp}, priv)
+	root, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "k", "sub": "svc:w", "ns": []any{"n"}, "can": can, "exp": exp}, priv)
 	if err != nil {
 		t.Fatal(err)
 	}

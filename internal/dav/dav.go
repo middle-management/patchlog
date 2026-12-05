@@ -1049,6 +1049,12 @@ func (s *Server) authenticate(r *http.Request) (*token, *davError) {
 	if err != nil {
 		return nil, fail(http.StatusUnauthorized, "the password must be a grant (Addendum C)")
 	}
+	// For the deployment the gateway serves, as the core's GET / names it
+	// (§C.1, §C.6): the core refuses any other too, but a grant for
+	// another deployment is refused here without asking it.
+	if o, err := s.anon.Origin(r.Context()); err == nil && g.Blocks[0].Aud != o {
+		return nil, fail(http.StatusUnauthorized, "the grant is for another deployment (its aud isn't %s, §C.1)", o)
+	}
 	now := s.opt.Now()
 	for _, b := range g.Blocks {
 		if b.Exp != nil && !now.Before(*b.Exp) {

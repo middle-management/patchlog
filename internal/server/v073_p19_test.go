@@ -24,6 +24,7 @@ import (
 func delegated(t *testing.T, e *tenv, k keyPair, sub string, ns []string, can []string) string {
 	t.Helper()
 	root := map[string]any{"kid": k.kid, "sub": sub, "ns": strs(ns), "can": strs(can), "exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}
+	root["aud"] = "https://cms.example"
 	g, err := grant.Mint(root, k.priv)
 	if err != nil {
 		t.Fatal(err)
@@ -326,7 +327,7 @@ func TestV073BranchesOfPurgedNamespace(t *testing.T) {
 	if r.Str("head") != head {
 		t.Errorf("head %q, want the purge-ns entry %s", r.Str("head"), head)
 	}
-	if cc := r.H.Get("Cache-Control"); cc != "private, max-age=0" && cc != ccLong {
+	if cc := r.H.Get("Cache-Control"); cc != "private, no-cache" && cc != ccLong {
 		t.Errorf("Cache-Control %q", cc)
 	}
 	if r.H.Get("Cache-Tag") != "ns:sec" {

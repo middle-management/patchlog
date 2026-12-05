@@ -371,7 +371,7 @@ func TestV075FilteredHeads(t *testing.T) {
 				t.Fatalf("Cache-Tag %v lacks %s", tags, want)
 			}
 		}
-		if r.H.Get("Cache-Control") != "private, max-age=300" {
+		if r.H.Get("Cache-Control") != "private, no-cache" {
 			t.Fatalf("Cache-Control %q", r.H.Get("Cache-Control"))
 		}
 		if after = r.Str("next"); after == "" {
@@ -759,7 +759,7 @@ func TestV075BranchesPartial(t *testing.T) {
 	// Unrestricted: the head pointer class, as before.
 	r := w.get("/ns/matches/branches", w.admin)
 	expect(t, r, 200)
-	if r.H.Get("Cache-Control") != "private, max-age=0" || len(r.Branches()) != 1 {
+	if r.H.Get("Cache-Control") != "private, no-cache" || len(r.Branches()) != 1 {
 		t.Fatalf("admin %v %s", r.H, r.Body)
 	}
 }

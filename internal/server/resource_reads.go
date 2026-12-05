@@ -150,8 +150,9 @@ func (s *Server) resourceRev(w http.ResponseWriter, r *http.Request) {
 		// An e2e prune's sealed snapshot (§7.1, §8.6), served at the
 		// horizon or, at a tombstone horizon, at its parent, and never as
 		// a log entry: immutable, as it stays stored until a later prune
-		// or a purge makes the revision 410 for good.
-		s.cache(w, r, ccImmutable, rev.Public, resTags(ns, name)...)
+		// or a purge makes the revision 410 for good. Ciphertext only, the
+		// same for every reader (§9).
+		s.cacheCiphertext(w, r, ccImmutable, rev.Public, resTags(ns, name)...)
 		w.Header().Set("ETag", quote(id))
 		w.Header().Set("X-Revision", id)
 		if s.notModified(r, quote(id), rev) {
@@ -178,9 +179,13 @@ func (s *Server) resourceRev(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 404, body)
 	case rev.Status == 200:
-		if rev.Referrer {
+		switch {
+		case rev.Referrer:
 			referrerCache(w)
-		} else {
+		case rev.JWE != "":
+			// A sealed document, the same JWE for every reader (§9).
+			s.cacheCiphertext(w, r, ccImmutable, rev.Public, resTags(ns, name)...)
+		default:
 			s.cache(w, r, ccImmutable, rev.Public, resTags(ns, name)...)
 		}
 		// A sealed document's tag names its epoch (§E.2.2); an e2e

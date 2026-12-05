@@ -35,8 +35,10 @@ import (
 // v081NamespaceEventTag is the tag v0.81's candidate P.5 gave the
 // namespace event for ns_id₂ under the range form, pl
 // {"ns":"demo","range":[ns_id₁,ns_id₂]}, which v0.27.0 reproduced and
-// v0.82 no longer accepts (§E.2.2).
-const v081NamespaceEventTag = "yXiFzJA38ZWcmOAZrHWjWA"
+// v0.82 no longer accepts (§E.2.2): yXiFzJA38ZWcmOAZrHWjWA then, over
+// nsentry₂ naming I.4's grant id before v0.93; over v0.93's nsentry₂,
+// whose grant id is that of the root block with aud, the reference's.
+const v081NamespaceEventTag = "pN6ukg5xjKIcZAxoZp01Tw"
 
 // v82vecSSE answers GET path with the SSE events given, each "type", "id"
 // and data, and then ends the stream.
@@ -533,7 +535,7 @@ func TestI24BundlesRefused(t *testing.T) {
 
 	// Row 2: stored is another, validly signed authority block, whose
 	// grant_block string has the root's members with sub first.
-	stored := v82vecAuthority(t, token("The root block's string isn't canonical (`sub` first)"))
+	stored := v82vecAuthority(t, token("The root block's string isn't canonical (`sub` before `aud`)"))
 	old := i14Authority(t)
 	if strings.Count(ls[1], `"stored":"`+old+`"`) != 1 {
 		t.Fatal("§I.20's grant line doesn't carry I.14's authority block as stored")

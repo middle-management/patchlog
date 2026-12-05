@@ -3,7 +3,6 @@ package server
 import (
 	"crypto/ed25519"
 	"encoding/base64"
-	"strings"
 	"testing"
 	"time"
 
@@ -270,7 +269,7 @@ func TestV041Grants(t *testing.T) {
 
 	r := e.get("/ns/sec/grants/"+gid, f.adminG)
 	expect(t, r, 200)
-	if cc := r.H.Get("Cache-Control"); !strings.Contains(cc, "max-age") {
+	if cc := r.H.Get("Cache-Control"); cc != "private, no-cache" {
 		t.Fatalf("cache-control %q", cc)
 	}
 	m := r.Obj()

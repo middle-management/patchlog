@@ -43,7 +43,7 @@ func TestV086ReadCheckBudget(t *testing.T) {
 	expect(t, e.patchNS("sec", ops(op("add", "/roles/slow", map[string]any{"can": []any{"read"}, "rules": []any{slowP(30)}}),
 		op("add", "/roles/plain", map[string]any{"can": []any{"read"}})), f.adminG), 201)
 	withRoles := func(roles ...any) string {
-		g, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "roles": roles,
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "roles": roles,
 			"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 		if err != nil {
 			t.Fatal(err)

@@ -123,7 +123,7 @@ func v073Engine(t *testing.T, lim, max Limits, doc map[string]any) *v073Env {
 	for _, l := range []*Limits{&lim, &max} {
 		l.RatePerResource, l.RatePerPrincipal, l.RatePerNamespace = fast, fast, fast
 	}
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), OperatorKeys: ops, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		Limits: lim, Maximums: max, TailInterval: authTailEvery, Purger: discardPurger{}})
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +134,7 @@ func v073Engine(t *testing.T, lim, max Limits, doc map[string]any) *v073Env {
 		if _, ok := root["exp"]; !ok {
 			root["exp"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		}
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, priv)
 		if err != nil {
 			t.Fatal(err)

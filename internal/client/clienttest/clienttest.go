@@ -282,7 +282,8 @@ func (k Key) Entry(can ...string) map[string]any {
 }
 
 // Grant mints a root grant signed by k for sub on namespaces ns with verbs
-// can, valid for an hour from now; extra fields are merged into the block.
+// can, valid for an hour from now, for the test servers' deployment (aud
+// Origin, Mint); extra fields are merged into the block.
 func (k Key) Grant(t testing.TB, now time.Time, sub string, ns []string, can []string, extra ...map[string]any) string {
 	t.Helper()
 	root := map[string]any{"kid": k.Kid, "sub": sub, "ns": toAny(ns), "exp": now.Add(time.Hour).Format(time.RFC3339)}
@@ -297,9 +298,13 @@ func (k Key) Grant(t testing.TB, now time.Time, sub string, ns []string, can []s
 	return Mint(t, k.Priv, root)
 }
 
-// Mint signs a root block.
+// Mint signs a root block, for the test servers' deployment (aud Origin,
+// §C.1) unless it names another.
 func Mint(t testing.TB, priv ed25519.PrivateKey, root map[string]any) string {
 	t.Helper()
+	if _, ok := root["aud"]; !ok {
+		root["aud"] = Origin
+	}
 	g, err := grant.Mint(root, priv)
 	if err != nil {
 		t.Fatal(err)

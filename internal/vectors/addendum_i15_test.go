@@ -604,17 +604,19 @@ func i14Authority(t *testing.T) string {
 
 // i14Token is I.14's token (SPEC §I.14), as printed.
 const i14Token = `
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xB
-RUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpA8F--Z-0pJdeRlyhAqVvLMmB_GniPzob9JmjQ
-7YO0D3Q2C3CKHXITLKHBjp3DfkQNccX2F8XKmGJl-6o7fmuICSgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGfDm0ijnTumb2KD1exhdEnOUcOQ9e5O0Yxl_l30cGHKQIoARqfAQozCiN7ImNhbiI6
+WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QAD8n9XnadRAQgqFfnd9EBtXkK9TK3aSlADOFexo4qFDIv63pM2GAB1tweZmY5GQN7KB4UQgU3ZnvG1JarhXbQsoASIiCiBgYWJjZGVmZ2hp
+amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 `
 
 // I.21 (§C.8): Biscuit tokens each breaking one acceptance rule, refused
 // 401 by the reference's decoder (grant.DecodeLimited under a
-// deployment's default bounds) or, where they decode, by grant.Verify in a
+// deployment's default bounds, at the canonical origin
+// https://cms.example) or, where they decode, by grant.Verify in a
 // namespace whose keys are ops-2026 (I.14's root key) and ops-2027 (seed
 // 20 21 … 3f), at a time within I.4's window. I.14's token is the control,
 // accepted there, so a token that fails for an unrelated reason (a line
@@ -641,6 +643,10 @@ func TestI21BiscuitRefusals(t *testing.T) {
 		"The narrowing block is signed with P-256":            "decode",
 		"The authority signature has `S + L` in place of `S`": "verify",
 		"The root block names `kid` `ops-2027`":               "verify",
+		// v0.93: at a deployment whose canonical origin is
+		// https://cms.example (§C.1, §C.2 item 1).
+		"The root block has no `aud`":           "decode",
+		"Its `aud` is `https://other.example`.": "decode",
 	}
 	keys, err := grant.ParseKeys(jsonv.MustParse([]byte(`[{"kid":"ops-2026","alg":"Ed25519","pub":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg","can":["*"]},` +
 		`{"kid":"ops-2027","alg":"Ed25519","pub":"Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc","can":["*"]}]`)))
@@ -648,7 +654,7 @@ func TestI21BiscuitRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := grant.Env{Now: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC), NS: "matches", Keys: keys}
-	lim := grant.Limits{Size: 8192, Rules: 256}
+	lim := grant.Limits{Size: 8192, Rules: 256, Aud: "https://cms.example"}
 	judge := func(tok string) (string, error) {
 		g, err := grant.DecodeLimited(tok, lim)
 		if err != nil {
@@ -664,6 +670,46 @@ func TestI21BiscuitRefusals(t *testing.T) {
 	}
 	if len(toks) != len(stage) {
 		t.Fatalf("%d tokens in addendum_i.json, %d pinned", len(toks), len(stage))
+	}
+	// I.14's token and v0.93's two aud tokens are the reference's own, as
+	// internal/grant mints them with I.14's fixed keys (biscuit.json),
+	// byte for byte.
+	var bf struct {
+		Vectors []struct{ Name, Token string } `json:"vectors"`
+	}
+	if !golden.Load(t, "biscuit", &bf) {
+		t.Fatal("testdata/biscuit.json is missing")
+	}
+	ref := map[string]string{}
+	for _, v := range bf.Vectors {
+		ref[v.Name] = strings.TrimRight(v.Token, "=")
+	}
+	if ref["valid: root block and one narrowing block"] != strings.Join(strings.Fields(i14Token), "") {
+		t.Error("I.14's token isn't the one the reference mints")
+	}
+	// Its revocation ids (§C.4, §I.14): the grant id, and the narrowing
+	// block's.
+	if g14, err := grant.Decode(strings.Join(strings.Fields(i14Token), ""), 0); err != nil {
+		t.Error(err)
+	} else if r := g14.RevocationIDs(); len(r) != 2 || r[0] != i4GrantID || r[1] != "1zzz5eznxbb3ubat2ikg2cjowml37lpzw" {
+		t.Errorf("I.14's revocation ids %v", r)
+	}
+	for prefix, name := range map[string]string{
+		"The root block has no `aud`":           "a root block without aud (v0.92's token)",
+		"Its `aud` is `https://other.example`.": "aud https://other.example",
+	} {
+		found := false
+		for _, tk := range toks {
+			if strings.HasPrefix(tk.Change, prefix) {
+				found = true
+				if tk.Token != ref[name] {
+					t.Errorf("%s: §I.21's token isn't the reference's", prefix)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no token of §I.21 starts %q", prefix)
+		}
 	}
 	for _, tk := range toks {
 		want := ""

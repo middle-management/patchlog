@@ -1087,7 +1087,7 @@ func TestPGGroupCommitKidPerWrite(t *testing.T) {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	e, err := Open(Options{Path: pgtest.NewDB(t), BlobDir: t.TempDir(), OperatorKeys: ops, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.NewDB(t), BlobDir: t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		Limits: lim, TailInterval: tailEvery, Purger: discardPurger{}})
 	if err != nil {
 		t.Fatal(err)
@@ -1097,6 +1097,7 @@ func TestPGGroupCommitKidPerWrite(t *testing.T) {
 	e.opt.GroupCommitWait = 5 * time.Second
 	exp := time.Now().Add(time.Hour).Format(time.RFC3339)
 	mint := func(priv ed25519.PrivateKey, root map[string]any) string {
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, priv)
 		if err != nil {
 			t.Fatal(err)

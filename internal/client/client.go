@@ -423,7 +423,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, rq *
 			}
 		}
 	}
-	res, err := c.hc.Do(hr)
+	res, err := c.sendChecked(hr)
 	if err != nil {
 		return nil, err
 	}

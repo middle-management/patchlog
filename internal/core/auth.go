@@ -201,9 +201,10 @@ func (c *grantCache) put(token string, g *grant.Grant) {
 
 // grantLimits are the deployment's bounds on a bearer, grantSize and
 // rulesPerGrant, both deployment only (§12.2), which every decode of a
-// bearer checks before anything else (§C.8).
+// bearer checks before anything else (§C.8), and its canonical origin,
+// which the root block's aud must be (§C.1, §C.2 item 1).
 func (e *Engine) grantLimits() grant.Limits {
-	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant}
+	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant, Aud: e.opt.Origin}
 }
 
 // grantLimit is the 413 of a bearer over grantSize or rulesPerGrant (§C.8),

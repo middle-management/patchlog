@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readFileSync } from "node:fs";
 
 import {
-  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError, VERSION, SPEC, narrowGrant, sealGrant, inspectGrant,
+  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError, VERSION, SPEC, narrowGrant, sealGrant, inspectGrant, secureURL,
   applyPatch, compareVersions, blobId, canonicalize, collect, compactPatches, hashId, isId, isStale, newGesture,
   revisionId, tombstoneId, reprDigest, type Json, type PatchSet, type SessionEvent, type NSEntry, type LogEntry,
 } from "./patchlog.ts";
@@ -42,6 +42,31 @@ describe("versions", () => {
     const src = readFileSync(new URL("./patchlog.ts", import.meta.url), "utf8");
     assert.match(src, /^export const VERSION: string = "dev";$/m);
     assert.equal(VERSION, "dev");
+  });
+});
+
+describe("transport (§7 Transport, v0.93)", () => {
+  test("credentials go only over https, or plain http to loopback", async () => {
+    for (const [u, ok] of [["https://cms.example", true], ["http://localhost:8080", true], ["http://127.0.0.1", true], ["http://127.9.8.7:1", true],
+      ["http://[::1]:8080", true], ["http://cms.example", false], ["http://10.0.0.1", false], ["http://localhost.example", false]] as const) {
+      assert.equal(secureURL(u), ok, u);
+    }
+    let sent = 0;
+    // Counts the requests that carry a credential.
+    const fetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      if (h.has("Authorization") || h.has("Source-Authorization")) sent++;
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof globalThis.fetch;
+    for (const opts of [{ token: "t" }, { sourceAuthorization: ["t"] }]) {
+      const c = new PatchlogClient({ baseUrl: "http://cms.example", fetch, retry: { attempts: 1, baseDelayMs: 1, maxDelayMs: 1 }, ...opts });
+      await assert.rejects(c.createDoc("ns", "a", { x: 1 }), InputError);
+    }
+    assert.equal(sent, 0);
+    // To loopback, or over https, it is sent.
+    await new PatchlogClient({ baseUrl: "http://localhost:1", token: "t", fetch }).root().catch(() => undefined);
+    await new PatchlogClient({ baseUrl: "https://cms.example", token: "t", fetch }).root().catch(() => undefined);
+    assert.equal(sent, 2);
   });
 });
 
@@ -889,7 +914,7 @@ describe("grants (Biscuit tokens, §C.8)", () => {
   let root = "";
   before(() => {
     const k = keygen();
-    root = cli("grant", "mint", `--key=${k.priv}`, "--block",
+    root = cli("grant", "mint", `--key=${k.priv}`, "--aud=https://cms.example", "--block",
       JSON.stringify({ kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }));
   });
 
@@ -900,7 +925,7 @@ describe("grants (Biscuit tokens, §C.8)", () => {
     const go = goInspect(n);
     assert.equal(go.sealed, false);
     assert.deepEqual(go.blocks[1], { can: ["read"], via: "svc:reader" });
-    assert.deepEqual(inspectGrant(n), { sealed: false, blocks: [{ kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }, { can: ["read"], via: "svc:reader" }] });
+    assert.deepEqual(inspectGrant(n), { sealed: false, blocks: [{ aud: "https://cms.example", kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }, { can: ["read"], via: "svc:reader" }] });
 
     // Go narrows the TypeScript token, and TypeScript the Go one ("biscuit:" and no padding too).
     const gn = cli("grant", "narrow", `--grant=${n}`, "--block", '{"exp":"2029-01-01T00:00:00Z"}');
@@ -985,9 +1010,11 @@ describe("against a server with grants (--operator-key)", () => {
   let authBase = "";
   let ns = "";
   let rootGrant = "";
+  let nsPriv = "";
 
   before(async () => {
     const op = keygen(), nsKey = keygen();
+    nsPriv = nsKey.priv;
     const port = await freePort();
     authBase = `http://127.0.0.1:${port}`;
     auth = spawn(bin, ["serve", "--addr", `127.0.0.1:${port}`, "--db", join(dir, "auth.db"), "--origin", authBase, `--operator-key=${op.pub}`], {
@@ -995,12 +1022,12 @@ describe("against a server with grants (--operator-key)", () => {
     });
     await waitUp(authBase);
     ns = `g${process.pid}`;
-    const opGrant = cli("grant", "mint", `--key=${op.priv}`, "--block",
+    const opGrant = cli("grant", "mint", `--key=${op.priv}`, `--aud=${authBase}`, "--block",
       JSON.stringify({ kid: "operator", sub: "op:admin", ns: [ns], can: ["config"], exp: inHour() }));
     await new PatchlogClient({ baseUrl: authBase, token: opGrant }).createNamespace(ns, {
       read: "grant", keys: [{ kid: "ops", alg: "ed25519", pub: nsKey.pub, can: ["*"] }],
     });
-    rootGrant = cli("grant", "mint", `--key=${nsKey.priv}`, "--block",
+    rootGrant = cli("grant", "mint", `--key=${nsKey.priv}`, `--aud=${authBase}`, "--block",
       JSON.stringify({ kid: "ops", sub: "user:bob", ns: [ns], can: ["read", "create", "append"], exp: inHour() }));
   });
 
@@ -1045,6 +1072,16 @@ describe("against a server with grants (--operator-key)", () => {
     assert.equal(await status(as(go).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 1 }])), 0); // the Go block keeps append
     assert.equal(await status(as(ts).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 2 }])), 403);
     assert.equal(await status(as(goAgain).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 2 }])), 403);
+  });
+
+  test("a grant for another deployment is refused (401), before the ns check (v0.93)", async () => {
+    assert.equal(goInspect(rootGrant).blocks[0]!.aud, authBase);
+    // Signed by the namespace's key, for another deployment: 401 even naming another namespace.
+    for (const aud of ["https://other.example", "http://localhost:1"]) {
+      const g = cli("grant", "mint", `--key=${nsPriv}`, `--aud=${aud}`, "--block",
+        JSON.stringify({ kid: "ops", sub: "user:bob", ns: ["nowhere"], can: ["read"], exp: inHour() }));
+      assert.equal(await status(as(g).load(ns, "control")), 401, aud);
+    }
   });
 
   test("a narrowing block with a bad signature is refused (401)", async () => {

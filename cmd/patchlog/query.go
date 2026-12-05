@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/telemetry"
 )
 
@@ -52,6 +53,9 @@ func serviceGet(ctx context.Context, what, base, path string, q url.Values, bear
 	req.Header.Set("Accept", "application/json")
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	if err := client.CheckCredentials(req); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	r, err := serviceClient.Do(req)
 	if err != nil {

@@ -1898,7 +1898,7 @@ type purgedNS struct{ ns, head string }
 // refusal is 410 only where every namespace it names is purged and it
 // verifies in each (purgedOnly), naming the first; otherwise 403.
 func (ix *Index) exchangeGrant(ctx context.Context, token string, reached map[string]string, now time.Time) (*exchanged, *purgedNS, error) {
-	g, err := ix.checker.Decode(token)
+	g, err := ix.checker.Decode(ctx, token)
 	if err != nil {
 		var le *grantcheck.LimitError
 		var ae *grant.AuthError

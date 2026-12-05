@@ -589,7 +589,7 @@ func TestV050EdgeGrantsRateLimits(t *testing.T) {
 
 	// Buckets are keyed as write buckets are, by the root sub and the key
 	// that signed the root block: a narrowing block draws on the same.
-	root, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:ivy", "ns": []any{"sec"}, "can": []any{"read", "create"},
+	root, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:ivy", "ns": []any{"sec"}, "can": []any{"read", "create"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 	if err != nil {
 		t.Fatal(err)

@@ -53,7 +53,7 @@ func mint(t *testing.T, issuer ed25519.PrivateKey, kid, sub string, signers ...s
 // mintFor is mint for a grant naming namespace ns.
 func mintFor(t *testing.T, issuer ed25519.PrivateKey, kid, sub, ns string, signers ...sig.Key) *grant.Grant {
 	t.Helper()
-	root := map[string]any{"kid": kid, "sub": sub, "ns": []any{ns}, "can": []any{"create", "append", "delete", "read"},
+	root := map[string]any{"aud": "https://cms.example", "kid": kid, "sub": sub, "ns": []any{ns}, "can": []any{"create", "append", "delete", "read"},
 		"exp": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
 	if len(signers) > 0 {
 		var es []any
