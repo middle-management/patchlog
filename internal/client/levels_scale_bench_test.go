@@ -97,8 +97,9 @@ func benchScaleDepth(b *testing.B) {
 	}
 }
 
+// Each run has a server of its own: one database for every size and level
+// keeps every document of every run, which runs out of memory.
 func benchScaleSize(b *testing.B) {
-	lb := newLevelBench(b)
 	var seq atomic.Int64
 	fresh := func() string { return fmt.Sprint("z", seq.Add(1)) }
 	for _, sz := range []struct {
@@ -108,6 +109,7 @@ func benchScaleSize(b *testing.B) {
 		doc := benchDoc(sz.n)
 		for _, lv := range benchLevelList {
 			b.Run(fmt.Sprintf("op=create/size=%s/level=%s", sz.name, lv.name), func(b *testing.B) {
+				lb := newLevelBench(b)
 				lb.start(b)
 				for i := 0; i < b.N; i++ {
 					lb.create(b, lv.ns, fresh(), doc)
@@ -117,6 +119,7 @@ func benchScaleSize(b *testing.B) {
 		}
 		for _, lv := range benchLevelList {
 			b.Run(fmt.Sprintf("op=read-warm/size=%s/level=%s", sz.name, lv.name), func(b *testing.B) {
+				lb := newLevelBench(b)
 				name := fresh()
 				id := lb.create(b, lv.ns, name, doc)
 				lb.read(b, lv.ns, name, id)
@@ -129,6 +132,7 @@ func benchScaleSize(b *testing.B) {
 		}
 		for _, lv := range benchLevelList {
 			b.Run(fmt.Sprintf("op=read-first/size=%s/level=%s", sz.name, lv.name), func(b *testing.B) {
+				lb := newLevelBench(b)
 				lb.start(b)
 				for i := 0; i < b.N; i++ {
 					lb.pause(b)
