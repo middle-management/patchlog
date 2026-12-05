@@ -1368,6 +1368,12 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Called for each retried request, for logging. */
   onRetry?: (info: { method: string; path: string; attempt: number; delayMs: number; error: unknown }) => void;
+  /**
+   * Send credentials (`Authorization`, `Source-Authorization`, cookies) over plain http to a host
+   * that isn't loopback. A deviation from §7 Transport, for a network that is otherwise protected,
+   * such as a cluster network between pods. Default false: such a request is refused (`InputError`).
+   */
+  allowInsecureCredentialTransport?: boolean;
 }
 
 interface RequestSpec {
@@ -1443,6 +1449,7 @@ export class PatchlogClient {
   readonly #verify: boolean;
   readonly #headers: Record<string, string>;
   readonly #onRetry: ClientOptions["onRetry"];
+  readonly #insecureCredentials: boolean;
   #root: Promise<Root> | undefined;
   readonly #nonceRequired = new Map<string, { at: number; p: Promise<boolean> }>();
   /** Set once the runtime hides 302s (browsers): head pointers are then read by following them. */
@@ -1470,6 +1477,7 @@ export class PatchlogClient {
     this.#verify = opts.verify ?? true;
     this.#headers = opts.headers ?? {};
     this.#onRetry = opts.onRetry;
+    this.#insecureCredentials = opts.allowInsecureCredentialTransport === true;
   }
 
   // ── transport ──────────────────────────────────────────────────────────────
@@ -1508,8 +1516,9 @@ export class PatchlogClient {
         if (g) headers.append("Source-Authorization", `Bearer ${g}`);
       }
     }
-    if ((headers.has("Authorization") || headers.has("Source-Authorization") || headers.has("Cookie")) && !secureURL(url)) {
-      // A grant goes only over https, or to loopback (§7 Transport, TOOLS §11).
+    if ((headers.has("Authorization") || headers.has("Source-Authorization") || headers.has("Cookie")) && !this.#insecureCredentials && !secureURL(url)) {
+      // A grant goes only over https, or to loopback (§7 Transport, TOOLS §11), unless the caller
+      // opted out (allowInsecureCredentialTransport).
       throw new InputError(`refusing to send a credential over plain http to ${new URL(url).host}: credentials go only over https, or to loopback (§7 Transport)`);
     }
     const timeout = spec.timeoutMs ?? this.#timeoutMs;

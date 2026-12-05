@@ -240,7 +240,7 @@ type serveCmd struct {
 	Addr               string        `arg:"--addr" default:":8080" help:"listen address"`
 	DB                 string        `arg:"--db,env:PATCHLOG_DB" default:"patchlog.db" placeholder:"PATH|URL" help:"SQLite database path, or a Postgres URL (postgres://user:pass@host/db, Addendum D.8)"`
 	BlobDir            string        `arg:"--blob-dir,env:PATCHLOG_BLOB_DIR" placeholder:"DIR" help:"directory blob bytes are stored in; default <db>.blobs next to a SQLite file. On Postgres every instance must share it (a shared volume); without one, bytes are stored in the database"`
-	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1), which GET / publishes and every grant names in aud (§C.1): https, or http on loopback only, for development (§7 Transport)"`
+	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1), which GET / publishes and every grant names in aud (§C.1): https, or http on loopback only, for development (§7 Transport); with --trust-plain-http-from, http on any host"`
 	Dev                bool          `arg:"--dev" help:"disable authentication (development only); X-Author names the author"`
 	Playground         bool          `arg:"--playground" default:"true" help:"serve the web playground at /playground/ (--playground=false to turn it off)"`
 	InlinePDF          bool          `arg:"--inline-pdf" help:"serve application/pdf blobs for inline display, without the sandbox that blanks Chromium's viewer, instead of with Content-Disposition: attachment (§7.8)"`
@@ -289,6 +289,8 @@ type serveCmd struct {
 	corsArgs
 	shutdownArgs
 	tlsArgs
+	trustArgs
+	audGraceArgs
 }
 
 // validationSteps checks --max-validation-steps, of serve and of the
@@ -303,7 +305,22 @@ func validationSteps(n int) (int, error) {
 }
 
 func (a *serveCmd) run(string) {
-	if err := checkOrigin(a.Origin); err != nil {
+	trusted, err := a.trustArgs.prefixes()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := checkOrigin(a.Origin, len(trusted) > 0); err != nil {
+		log.Fatal(err)
+	}
+	if len(trusted) > 0 {
+		names := make([]string, len(trusted))
+		for i, p := range trusted {
+			names[i] = p.String()
+		}
+		log.Printf("warning: --trust-plain-http-from %s: credentials over plain http from these ranges are kept, a deviation from spec §7 Transport; only for a network that is otherwise protected", strings.Join(names, ", "))
+	}
+	noAudUntil, err := a.audGraceArgs.deadline(time.Now(), log.Printf)
+	if err != nil {
 		log.Fatal(err)
 	}
 	ev := edgeVerifier(a.EdgeSecret, a.EdgeHeader, a.EdgePrefixHeader)
@@ -419,7 +436,7 @@ func (a *serveCmd) run(string) {
 			log.Fatal(err)
 		}
 	}
-	opt := core.Options{Path: a.DB, BlobDir: a.BlobDir, Origin: a.Origin, AuthDisabled: a.Dev, OperatorKeys: keys, OperatorKeyHistory: history, JWKSURI: a.JWKSURI,
+	opt := core.Options{Path: a.DB, BlobDir: a.BlobDir, Origin: a.Origin, AuthDisabled: a.Dev, AcceptGrantsWithoutAudUntil: noAudUntil, OperatorKeys: keys, OperatorKeyHistory: history, JWKSURI: a.JWKSURI,
 		Limits: limits, Maximums: max, GrantCacheEntries: a.GrantCache, DocCacheBytes: sizeOr(a.DocCacheSize, 0), ReadCacheBytes: sizeOr(a.ReadCacheSize, 0), Archiver: arch, RetentionInterval: retention, KeyStore: ks,
 		RotateEpochs: a.RotateEpochs, RotateOnRevoke: a.RotateOnRevoke, PurgeRaisedE2E: a.PurgeRaisedE2E, GroupCommit: a.GroupCommit, GroupCommitWait: a.GroupCommitWait, LocalRateBuckets: a.LocalRateBuckets, StoreCompression: a.StoreCompression}
 	if opt.GroupCommit < 1 {
@@ -449,7 +466,7 @@ func (a *serveCmd) run(string) {
 	}
 	h := a.corsArgs.wrap(handler(server.New(e, sopts...), a.Playground, indexProxy, playground.Options{SchemaFetch: a.SchemaFetch, SchemaFetchHosts: splitList(a.SchemaFetchHosts)}))
 	if !a.Dev {
-		h = plainCredentials(h, a.EdgeHeader, a.EdgePrefixHeader)
+		h = plainCredentials(h, trusted, a.EdgeHeader, a.EdgePrefixHeader)
 	}
 	srv := &http.Server{Addr: a.Addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	ls := a.shutdownArgs.server("patchlog", srv, e.Ping)

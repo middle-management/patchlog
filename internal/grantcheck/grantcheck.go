@@ -61,6 +61,8 @@ type Checker struct {
 	maxGrant int
 	maxRules int
 	steps    int // validationSteps for each check; 0: the default
+	// noAudUntil accepts grants without aud until then (WithMissingAudUntil).
+	noAudUntil time.Time
 
 	// origin is the canonical origin of the deployment served (WithOrigin),
 	// "" until the client's GET / gives it (Origin).
@@ -114,6 +116,14 @@ func WithValidationSteps(n int) Option { return func(ch *Checker) { ch.steps = n
 // serves, which every grant's aud must be (§C.1, §C.6), instead of the one
 // the client's GET / gives.
 func WithOrigin(origin string) Option { return func(ch *Checker) { ch.origin = origin } }
+
+// WithMissingAudUntil accepts a grant whose root block has no aud, as
+// minted before v0.93, until t by the checker's clock (WithClock), as the
+// origin does under serve --accept-grants-without-aud-until; after t such
+// a grant is 401 again. A grant whose aud names another deployment is 401
+// throughout. A deviation from §C.1, for an operator's transition; zero t
+// (the default) accepts none.
+func WithMissingAudUntil(t time.Time) Option { return func(ch *Checker) { ch.noAudUntil = t } }
 
 // Origin is the canonical origin of the deployment the checker serves:
 // WithOrigin's, or else the origin GET / of the client's API gives, read
@@ -468,7 +478,8 @@ func (ch *Checker) Decode(ctx context.Context, token string) (*grant.Grant, erro
 	if err != nil {
 		return nil, err
 	}
-	g, err := grant.DecodeLimited(token, grant.Limits{Size: ch.maxGrant, Rules: ch.maxRules, Aud: origin})
+	g, err := grant.DecodeLimited(token, grant.Limits{Size: ch.maxGrant, Rules: ch.maxRules, Aud: origin,
+		AcceptMissingAud: !ch.noAudUntil.IsZero() && ch.now().Before(ch.noAudUntil)})
 	var tl *grant.TooLargeError
 	var tr *grant.TooManyRulesError
 	switch {

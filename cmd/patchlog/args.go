@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/middle-management/patchlog/internal/bundle"
 	"github.com/middle-management/patchlog/internal/core"
 )
 
@@ -89,6 +90,37 @@ type keyringArgs struct {
 	ExpectLevel   []string `arg:"--expect-level,separate" placeholder:"NS=LEVEL" help:"the encryption level namespace ns is known to have (at-rest, sealed or e2e). The tool holds it from its first request, so a server or cache that claims a lower one is refused, and with sealed or e2e a document served in the clear is too; a branch of ns is held at least at that level, so the tool reads a namespace's document once before trusting a first document in the clear from it (§7.1, Levels); without it a level is only held once learnt, in this process; repeatable"`
 }
 
+// credTransportArgs is --allow-insecure-credential-transport, of every
+// command that sends a grant: the tools (toolArgs), search, schema
+// import, export, import and bundle verify, and the index, dav and streams
+// services. It is defined with the bundle commands, which take it too.
+type credTransportArgs = bundle.CredTransportArgs
+
+// audGraceArgs is --accept-grants-without-aud-until, of serve, index and
+// dav: a transition for grants minted before v0.93, a deviation from §C.1.
+type audGraceArgs struct {
+	AcceptGrantsWithoutAudUntil string `arg:"--accept-grants-without-aud-until,env:PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL" placeholder:"TIME" help:"until this RFC 3339 time, accept a bearer grant whose root block has no aud, as minted before v0.93 (logged at most once a minute); one whose aud names another deployment is refused all the same, and after TIME the flag has no effect. A deviation from spec §C.1, for the time it takes to mint grants again"`
+}
+
+// deadline parses --accept-grants-without-aud-until: zero without it. One
+// already past at now is logged as an error and ignored (zero), so a
+// forgotten flag changes nothing; otherwise a warning names it.
+func (a audGraceArgs) deadline(now time.Time, logf func(string, ...any)) (time.Time, error) {
+	if a.AcceptGrantsWithoutAudUntil == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, a.AcceptGrantsWithoutAudUntil)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--accept-grants-without-aud-until %q: not an RFC 3339 time, e.g. 2027-01-31T00:00:00Z", a.AcceptGrantsWithoutAudUntil)
+	}
+	if !now.Before(t) {
+		logf("error: --accept-grants-without-aud-until %s is past: ignored, grants without aud are refused (§C.1)", t.UTC().Format(time.RFC3339))
+		return time.Time{}, nil
+	}
+	logf("warning: --accept-grants-without-aud-until %s: grants without aud (minted before v0.93) are accepted until then, a deviation from spec §C.1; those whose aud names another deployment are refused", t.UTC().Format(time.RFC3339))
+	return t, nil
+}
+
 // toolArgs are the connection flags of the client tools (merge, rebase,
 // janitor, e2e).
 type toolArgs struct {
@@ -101,6 +133,7 @@ type toolArgs struct {
 	SignKeyFile string `arg:"--sign-key-file,env:PATCHLOG_SIGN_KEY_FILE" placeholder:"FILE" help:"file holding --sign-key (exclusive with it, as --bearer-file is with --bearer)"`
 	Dev         bool   `arg:"--dev" help:"ignored, kept for scripts: whether the deployment runs with authentication disabled is read from GET / (§1, §7)"`
 	keyringArgs
+	credTransportArgs
 }
 
 // identityArgs is --identity and --admin-key, of merge and rebase.

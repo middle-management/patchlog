@@ -62,7 +62,7 @@ func TestV093TLSListener(t *testing.T) {
 			return
 		}
 		io.WriteString(w, r.Proto)
-	}))}
+	}), nil)}
 	allowH2C(srv)
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })

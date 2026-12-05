@@ -172,6 +172,11 @@ type Options struct {
 	// MaxRetryWait is the longest Retry-After of a 429 a write waits for
 	// before answering 503 (default 2s).
 	MaxRetryWait time.Duration
+	// AcceptGrantsWithoutAudUntil lets a gateway take a grant without aud
+	// as a password until then, by Now, as the core does under serve
+	// --accept-grants-without-aud-until (a deviation from §C.1); the core
+	// decides whether it is accepted.
+	AcceptGrantsWithoutAudUntil time.Time
 
 	Now  func() time.Time
 	Logf func(format string, args ...any)
@@ -1045,14 +1050,15 @@ func (s *Server) authenticate(r *http.Request) (*token, *davError) {
 		}
 		return tk, de
 	}
-	g, err := grant.Decode(pw, 64<<10)
+	until := s.opt.AcceptGrantsWithoutAudUntil
+	g, err := grant.DecodeLimited(pw, grant.Limits{Size: 64 << 10, AcceptMissingAud: !until.IsZero() && s.opt.Now().Before(until)})
 	if err != nil {
 		return nil, fail(http.StatusUnauthorized, "the password must be a grant (Addendum C)")
 	}
 	// For the deployment the gateway serves, as the core's GET / names it
 	// (§C.1, §C.6): the core refuses any other too, but a grant for
 	// another deployment is refused here without asking it.
-	if o, err := s.anon.Origin(r.Context()); err == nil && g.Blocks[0].Aud != o {
+	if o, err := s.anon.Origin(r.Context()); err == nil && g.Blocks[0].Aud != o && g.Blocks[0].Aud != "" {
 		return nil, fail(http.StatusUnauthorized, "the grant is for another deployment (its aud isn't %s, §C.1)", o)
 	}
 	now := s.opt.Now()

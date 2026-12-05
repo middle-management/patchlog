@@ -113,7 +113,7 @@ func (t *tx) authenticate(nsName string, n *nsRow, cfg *Config, cred Credentials
 	if err != nil {
 		return nil, err
 	}
-	t.e.bearers.put(cred.Bearer, g)
+	t.e.keepGrant(cred.Bearer, g)
 	return a, nil
 }
 
@@ -127,9 +127,11 @@ func (t *tx) decodeGrant(nsName string, cred Credentials) (*grant.Grant, *Error)
 	if cred.Bearer == "" {
 		return nil, apiErr(401, "unauthenticated", "message", "missing grant")
 	}
-	g := t.e.bearers.get(cred.Bearer)
+	g := t.e.cachedGrant(cred.Bearer)
 	if g == nil {
-		g = t.decoded[cred.Bearer]
+		if d := t.decoded[cred.Bearer]; d != nil && t.e.audAccepted(d) {
+			g = d
+		}
 	}
 	if g == nil {
 		var err error
@@ -183,10 +185,11 @@ func (c *grantCache) get(token string) *grant.Grant {
 	return g
 }
 
-// put keeps g, decoded from token, if its signature chain has verified.
-func (c *grantCache) put(token string, g *grant.Grant) {
+// put keeps g, decoded from token, if its signature chain has verified,
+// and reports whether it was newly kept.
+func (c *grantCache) put(token string, g *grant.Grant) bool {
 	if !g.ChainVerified() {
-		return
+		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -194,9 +197,10 @@ func (c *grantCache) put(token string, g *grant.Grant) {
 		c.lru.MaxEntries, c.lru.MaxBytes = defaultGrantCacheEntries, maxGrantCacheBytes
 	}
 	if _, ok := c.lru.Get(token); ok {
-		return
+		return false
 	}
 	c.lru.Put(token, g, len(token))
+	return true
 }
 
 // grantLimits are the deployment's bounds on a bearer, grantSize and
@@ -204,7 +208,62 @@ func (c *grantCache) put(token string, g *grant.Grant) {
 // bearer checks before anything else (§C.8), and its canonical origin,
 // which the root block's aud must be (§C.1, §C.2 item 1).
 func (e *Engine) grantLimits() grant.Limits {
-	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant, Aud: e.opt.Origin}
+	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant, Aud: e.opt.Origin, AcceptMissingAud: e.audGraceOn()}
+}
+
+// audGraceOn reports whether a bearer without aud is accepted now
+// (Options.AcceptGrantsWithoutAudUntil, by the engine's clock).
+func (e *Engine) audGraceOn() bool {
+	d := e.opt.AcceptGrantsWithoutAudUntil
+	return !d.IsZero() && e.now().Before(d)
+}
+
+// audAccepted reports whether g, decoded earlier, may still be used for
+// its aud: it carries one, or the grace for grants without one is on.
+func (e *Engine) audAccepted(g *grant.Grant) bool {
+	return len(g.Blocks) == 0 || g.Blocks[0].Aud != "" || e.audGraceOn()
+}
+
+// cachedGrant is the verified grant kept for token, nil for none, or for
+// one without aud once the grace for such grants is over: it is decoded
+// again, and refused (§C.1).
+func (e *Engine) cachedGrant(token string) *grant.Grant {
+	g := e.bearers.get(token)
+	if g == nil || !e.audAccepted(g) {
+		return nil
+	}
+	return g
+}
+
+// keepGrant keeps g, verified, for token (grantCache.put); a grant without
+// aud newly kept is logged, at most once a minute (audGraceLog).
+func (e *Engine) keepGrant(token string, g *grant.Grant) {
+	if e.bearers.put(token, g) && len(g.Blocks) > 0 && g.Blocks[0].Aud == "" {
+		e.audGrace.note(e.now(), g.Blocks[0], e.opt.AcceptGrantsWithoutAudUntil)
+	}
+}
+
+// audGraceLog logs the grants accepted without aud, at most once a
+// minute, with the count of those not logged since.
+type audGraceLog struct {
+	mu      sync.Mutex
+	last    time.Time
+	skipped int
+}
+
+func (l *audGraceLog) note(now time.Time, root grant.Block, until time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.last.IsZero() && now.Sub(l.last) < time.Minute {
+		l.skipped++
+		return
+	}
+	more := ""
+	if l.skipped > 0 {
+		more = fmt.Sprintf(" (and %d more since the last such line)", l.skipped)
+	}
+	l.last, l.skipped = now, 0
+	log.Printf("warning: accepted a grant without aud (kid %s, sub %s)%s: --accept-grants-without-aud-until %s, a deviation from §C.1; mint it again with aud before then", root.Kid, root.Sub, more, until.UTC().Format(time.RFC3339))
 }
 
 // grantLimit is the 413 of a bearer over grantSize or rulesPerGrant (§C.8),
@@ -303,7 +362,7 @@ func (t *tx) absentNSOp(nsName string, cred Credentials, operator bool) *Error {
 	if _, err := t.verifyGrant(g, nsName, nil, nil, t.operatorKeys()); err != nil {
 		return err
 	}
-	t.e.bearers.put(cred.Bearer, g)
+	t.e.keepGrant(cred.Bearer, g)
 	return notFound()
 }
 
@@ -752,7 +811,7 @@ func (t *tx) readerCheckURL(n *nsRow, cred Credentials, may func(*actor) bool, k
 		}
 		switch {
 		case err == nil:
-			t.e.bearers.put(cred.Bearer, g)
+			t.e.keepGrant(cred.Bearer, g)
 		case !takesGrant(cfg, kind):
 			// Public content doesn't need the grant: one that is unusable,
 			// or doesn't name the namespace, is ignored (§7).

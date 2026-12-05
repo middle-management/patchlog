@@ -15,7 +15,7 @@ func TestV093CheckOrigin(t *testing.T) {
 		"http://localhost:8080": true, "http://127.0.0.1": true, "http://[::1]:8080": true,
 		"http://cms.example": false, "http://10.0.0.1:8080": false, "http://patchlog:8080": false,
 	} {
-		if err := checkOrigin(origin); (err == nil) != ok {
+		if err := checkOrigin(origin, false); (err == nil) != ok {
 			t.Errorf("checkOrigin(%s) = %v", origin, err)
 		}
 	}
@@ -27,7 +27,7 @@ func TestV093CheckOrigin(t *testing.T) {
 // dropped. Over TLS, or from loopback, they reach the handler.
 func TestV093PlainCredentials(t *testing.T) {
 	var seen http.Header
-	h := plainCredentials(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen = r.Header.Clone() }), "X-Edge-Verified", "X-Edge-Prefix")
+	h := plainCredentials(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen = r.Header.Clone() }), nil, "X-Edge-Verified", "X-Edge-Prefix")
 	creds := map[string]string{"Authorization": "Bearer t", "Source-Authorization": "Bearer s", "Cookie": "a=b", "X-Edge-Verified": "secret", "X-Edge-Prefix": "/r/a"}
 	for _, c := range []struct {
 		remote string

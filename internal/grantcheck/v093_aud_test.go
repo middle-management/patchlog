@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -110,5 +111,42 @@ func TestV093AudOriginFetchedOnce(t *testing.T) {
 	ch2 := grantcheck.New(down, grantcheck.WithClock(f.s.Now))
 	if _, err := ch2.Verify(ctx, "sec", tok); err == nil || authStatus(err) != 0 {
 		t.Fatalf("GET / failing: %v, want a fetch failure", err)
+	}
+}
+
+// WithMissingAudUntil (index --accept-grants-without-aud-until, a
+// deviation from §C.1): until the deadline, by the checker's clock, a
+// grant without aud verifies; one for another deployment never does; after
+// it, one without aud is 401 again.
+func TestMissingAudUntil(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	var mu sync.Mutex
+	now := f.s.Now()
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	svc := f.s.Client(t, client.WithBearer(f.grant(f.admin, "svc:indexer", []string{"sec"}, []string{"read"})))
+	ch := grantcheck.New(svc, grantcheck.WithClock(clock), grantcheck.WithTTL(0), grantcheck.WithMissingAudUntil(now.Add(5*time.Minute)))
+	g, err := grant.MintUnvalidated(map[string]any{"kid": f.issuer.Kid, "sub": "user:bob", "ns": []any{"sec"}, "can": []any{"read"},
+		"exp": now.Add(time.Hour).Format(time.RFC3339)}, f.issuer.Priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noAud := g.Encode()
+	other := f.grant(f.issuer, "user:bob", []string{"sec"}, []string{"read"}, map[string]any{"aud": "https://other.example"})
+	if _, err := ch.Verify(ctx, "sec", noAud); err != nil {
+		t.Errorf("no aud before the deadline: %v", err)
+	}
+	if _, err := ch.Verify(ctx, "sec", other); authStatus(err) != 401 {
+		t.Errorf("another deployment before the deadline: %v", err)
+	}
+	mu.Lock()
+	now = now.Add(10 * time.Minute)
+	mu.Unlock()
+	if _, err := ch.Verify(ctx, "sec", noAud); authStatus(err) != 401 {
+		t.Errorf("no aud after the deadline: %v", err)
+	}
+	// Without the option, never.
+	if _, err := grantcheck.New(svc, grantcheck.WithClock(f.s.Now)).Verify(ctx, "sec", noAud); authStatus(err) != 401 {
+		t.Errorf("no aud without the option: %v", err)
 	}
 }

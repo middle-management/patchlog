@@ -63,3 +63,44 @@ func TestV093Aud(t *testing.T) {
 		t.Fatal("the stored v0.92 grant doesn't verify")
 	}
 }
+
+// Limits.AcceptMissingAud (serve --accept-grants-without-aud-until, a
+// deviation from §C.1): a root block without aud decodes; one whose aud is
+// another deployment's, an empty or non-string aud, and aud in a narrowing
+// block are 401 all the same.
+func TestAcceptMissingAud(t *testing.T) {
+	f := newFixture(t, nil)
+	lim := Limits{Aud: "https://cms.example", AcceptMissingAud: true}
+	root := rootBlock(nil)
+	delete(root, "aud")
+	old, err := MintUnvalidated(root, f.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = DecodeLimited(old.Encode(), Limits{Aud: "https://cms.example"})
+	wantStatus(t, err, 401)
+	g, err := DecodeLimited(old.Encode(), lim)
+	if err != nil || g.Blocks[0].Aud != "" {
+		t.Fatalf("without aud: %v", err)
+	}
+	if _, err := DecodeLimited(mustMint(t, f, nil).Encode(), lim); err != nil {
+		t.Errorf("own aud: %v", err)
+	}
+	_, err = DecodeLimited(mustMint(t, f, map[string]any{"aud": "https://other.example"}).Encode(), lim)
+	wantStatus(t, err, 401)
+	for _, bad := range []any{"", 1.0} {
+		r := rootBlock(map[string]any{"aud": bad})
+		b, err := MintUnvalidated(r, f.priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = DecodeLimited(b.Encode(), lim)
+		wantStatus(t, err, 401)
+	}
+	n, err := old.NarrowUnvalidated(map[string]any{"aud": "https://cms.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = DecodeLimited(n.Encode(), lim)
+	wantStatus(t, err, 401)
+}

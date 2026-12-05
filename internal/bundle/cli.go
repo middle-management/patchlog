@@ -47,6 +47,20 @@ func splitList(s string) []string {
 	return out
 }
 
+// CredTransportArgs is --allow-insecure-credential-transport, of every
+// command that sends a grant (these, and patchlog's tools and services).
+type CredTransportArgs struct {
+	AllowInsecureCredentialTransport bool `arg:"--allow-insecure-credential-transport,env:PATCHLOG_ALLOW_INSECURE_CREDENTIAL_TRANSPORT" help:"send the grant (and cookies) over plain http to a host that isn't loopback, and read the deployment's operator keys so: a deviation from spec §7 Transport, for a network that is otherwise protected, such as a cluster network between pods; off by default"`
+}
+
+// Options are the client options of the flag.
+func (a CredTransportArgs) Options() []client.Option {
+	if !a.AllowInsecureCredentialTransport {
+		return nil
+	}
+	return []client.Option{client.WithInsecureCredentialTransport()}
+}
+
 // connect makes a client; identity unwraps the keys of sealed namespaces
 // (§E.2.3) that the grant's enc names.
 func connect(api, bearer, author string, identity *seal.PrivateKey, more ...client.Option) (*client.Client, error) {
@@ -143,6 +157,7 @@ type ExportCmd struct {
 	Plaintext      bool     `arg:"--plaintext" help:"write private or sealed content unsealed (§G.5.1: it should be sealed to its recipient)"`
 	Pad            bool     `arg:"--pad" help:"with --recipient: pad each sealed line to its size bucket (§E.2.2, §G.5.1.1)"`
 	Identity       string   `arg:"--identity" help:"private key (JWK) that unwraps the keys of sealed source namespaces, when the grant's enc names it (§E.2.3)"`
+	CredTransportArgs
 }
 
 // Description is the command's help text.
@@ -194,7 +209,7 @@ func (c *ExportCmd) Run(ctx context.Context, stdout, stderr io.Writer) error {
 	} else {
 		opt.Select = nss
 	}
-	cl, err := connect(c.API, c.Bearer, c.Author, identity)
+	cl, err := connect(c.API, c.Bearer, c.Author, identity, c.Options()...)
 	if err != nil {
 		return err
 	}
@@ -387,6 +402,7 @@ type ImportCmd struct {
 	AllowLessProtected bool     `arg:"--allow-less-protected" help:"operator override: import private or sealed namespaces into public targets (§G.5.1)"`
 	Concurrency        int      `arg:"--concurrency" default:"4" help:"backfill under an allowance: batches submitted at once, in dependency order all the same, or fewer: as many as the allowance's burst holds the draws of; 1 submits one at a time"`
 	SignKey            string   `arg:"--sign-key,env:PATCHLOG_SIGN_KEY" help:"kid:seed (the seed 32 bytes in base64url; default $PATCHLOG_SIGN_KEY): sign every step this import writes with this key (§C.3.1). The kid must be listed in the signers of the grant (--bearer). The bundle's own signatures are never re-sent"`
+	CredTransportArgs
 }
 
 // Description is the command's help text.
@@ -443,7 +459,7 @@ func (c *ImportCmd) Run(ctx context.Context, stdout, stderr io.Writer) error {
 	if opt.NSMap, err = namespaceMap(h, func() (map[string]bool, error) { return schemaNamespaces(open) }, c.NS); err != nil {
 		return err
 	}
-	cl, err := connect(c.API, c.Bearer, c.Author, identity, client.WithIdleConns(opt.Concurrency))
+	cl, err := connect(c.API, c.Bearer, c.Author, identity, append(c.Options(), client.WithIdleConns(opt.Concurrency))...)
 	if err != nil {
 		return err
 	}
@@ -552,6 +568,7 @@ type VerifyCmd struct {
 	BearerFile string `arg:"--bearer-file,env:PATCHLOG_BEARER_FILE" placeholder:"FILE" help:"file holding --bearer (exclusive with it)"`
 	Author     string `arg:"--author,env:PATCHLOG_AUTHOR" help:"--source: X-Author (development servers only)"`
 	Signatures bool   `arg:"--signatures" help:"list the signature status of every revision"`
+	CredTransportArgs
 }
 
 // Description is the command's help text.
@@ -579,7 +596,7 @@ func (c *VerifyCmd) Run(ctx context.Context, stdout, stderr io.Writer) error {
 	}
 	var vo VerifyOptions
 	if c.Source != "" {
-		sc, err := connect(c.Source, c.Bearer, c.Author, identity)
+		sc, err := connect(c.Source, c.Bearer, c.Author, identity, c.Options()...)
 		if err != nil {
 			return err
 		}

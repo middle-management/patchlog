@@ -58,10 +58,35 @@ func CheckCredentials(req *http.Request) error {
 	return nil
 }
 
+// WithInsecureCredentialTransport lets the client send credentials
+// (Authorization, Source-Authorization, cookies) over plain http to a
+// host that isn't loopback, and read the operator keys of its base URL so
+// (OperatorKeys): a deviation from §7 Transport, for a deployment whose
+// network is otherwise protected, such as a cluster network between pods
+// (docs/GUIDE.md, TLS and plain http). A jwks_uri on another host is
+// still read over https or loopback only. Off by default.
+func WithInsecureCredentialTransport() Option {
+	return func(c *Client) { c.insecureCreds = true }
+}
+
+// InsecureCredentialTransport reports whether WithInsecureCredentialTransport
+// was given.
+func (c *Client) InsecureCredentialTransport() bool { return c.insecureCreds }
+
+// CheckCredentials is the package's CheckCredentials, unless the client
+// was given WithInsecureCredentialTransport: for requests a consumer sends
+// itself with the client's grant, such as to a derived service.
+func (c *Client) CheckCredentials(req *http.Request) error {
+	if c.insecureCreds {
+		return nil
+	}
+	return CheckCredentials(req)
+}
+
 // sendChecked sends hr through the client's HTTP client after
 // CheckCredentials.
 func (c *Client) sendChecked(hr *http.Request) (*http.Response, error) {
-	if err := CheckCredentials(hr); err != nil {
+	if err := c.CheckCredentials(hr); err != nil {
 		return nil, err
 	}
 	return c.hc.Do(hr)

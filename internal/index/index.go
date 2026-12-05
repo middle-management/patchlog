@@ -169,6 +169,10 @@ type Options struct {
 	// CheckerTTL is how long namespace documents are cached for grant
 	// checks before head pointers are re-read (default 30s).
 	CheckerTTL time.Duration
+	// AcceptGrantsWithoutAudUntil accepts grants without aud until then,
+	// by Now (grantcheck.WithMissingAudUntil; index
+	// --accept-grants-without-aud-until, a deviation from §C.1).
+	AcceptGrantsWithoutAudUntil time.Time
 	// ValidationSteps is the validation steps each read check and each
 	// item filtered by a grant may take in its rules' schema tests (§6.6
 	// Validation work, §12.2 validationSteps): a check that needs more
@@ -332,7 +336,8 @@ func Open(ctx context.Context, opt Options) (*Index, error) {
 		keys: derived.NewKeys(opt.Client, opt.Recipient), sealed: derived.NewCache(0, db),
 		kept: kept.New(opt.Now, keepBytes), refs: kept.New(opt.Now, refsKeepBytes),
 		opt: opt, c: opt.Client, db: db, cps: follow.SQLCheckpoints{DB: db}, origin: origin,
-		checker: grantcheck.New(opt.Client, grantcheck.WithClock(opt.Now), grantcheck.WithTTL(opt.CheckerTTL), grantcheck.WithValidationSteps(opt.ValidationSteps)),
+		checker: grantcheck.New(opt.Client, grantcheck.WithClock(opt.Now), grantcheck.WithTTL(opt.CheckerTTL), grantcheck.WithValidationSteps(opt.ValidationSteps),
+			grantcheck.WithMissingAudUntil(opt.AcceptGrantsWithoutAudUntil)),
 		schemas: NewSchemaCache(opt.Client),
 		fetches: semaphore.NewWeighted(int64(opt.FetchConcurrency)),
 		roots:   map[string]bool{}, cur: map[string]string{}, purged: map[string]bool{}, stopped: map[string]string{}, changed: make(chan struct{}),

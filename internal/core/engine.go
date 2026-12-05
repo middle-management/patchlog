@@ -60,6 +60,13 @@ type Options struct {
 	// AuthDisabled accepts every request (development only). The author is
 	// taken from X-Author.
 	AuthDisabled bool
+	// AcceptGrantsWithoutAudUntil, if set, accepts a bearer grant whose
+	// root block has no aud, as minted before v0.93, until then by the
+	// engine's clock (Now), logged at most once a minute; after it, such a
+	// grant is 401 again, cached ones included. A grant whose aud names
+	// another deployment is 401 throughout. A deviation from §C.1, for an
+	// operator's transition (serve --accept-grants-without-aud-until).
+	AcceptGrantsWithoutAudUntil time.Time
 	// OperatorKeys may create namespaces (§C.4 bootstrapping). They act as
 	// keys with can ["*"] for namespace creation only.
 	OperatorKeys []grant.Key
@@ -307,6 +314,9 @@ type Engine struct {
 	stmts   stmtCache
 	rc      readCache
 	bearers grantCache
+	// audGrace rate-limits the log of grants accepted without aud
+	// (Options.AcceptGrantsWithoutAudUntil, auth.go).
+	audGrace audGraceLog
 	// liveReads shares long-poll reads of a namespace log among their
 	// waiters (live.go), and liveDone keeps their recent answers;
 	// liveJoins counts the reads asked of them, and liveShared those made.

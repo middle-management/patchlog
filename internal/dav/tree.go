@@ -397,7 +397,7 @@ func (st *reqState) indexGet(ctx context.Context, u string, v any) (*url.URL, er
 	if b := st.tk.c.Bearer(); b != "" {
 		req.Header.Set("Authorization", "Bearer "+b)
 	}
-	if err := client.CheckCredentials(req); err != nil {
+	if err := st.tk.c.CheckCredentials(req); err != nil {
 		return nil, err
 	}
 	res, err := st.s.ixc.Do(req)

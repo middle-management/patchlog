@@ -94,9 +94,16 @@ func (e *TooManyRulesError) Is(target error) bool { return target == ErrTooManyR
 // exactly it is invalid (401), checked with the block forms, before
 // rulesPerGrant (§C.2 item 1). "" checks only that aud is there, as for a
 // tool reading its own grant.
+//
+// AcceptMissingAud accepts a root block without aud, as minted before
+// v0.93: an operator's time-bounded transition (serve
+// --accept-grants-without-aud-until), a deviation from §C.1, which
+// requires it. An aud that is there must still be Aud, and must still be a
+// non-empty string.
 type Limits struct {
-	Size, Rules int
-	Aud         string
+	Size, Rules      int
+	Aud              string
+	AcceptMissingAud bool
 }
 
 // AuthError is an authentication (401) or authorisation (403) failure.
@@ -435,13 +442,14 @@ func DecodeLimited(token string, lim Limits) (*Grant, error) {
 	if maxSize > 0 && len(data) > maxSize {
 		return nil, &TooLargeError{Size: len(data), Max: maxSize}
 	}
-	g, err := decode(data, true)
+	g, err := decode(data, true, !lim.AcceptMissingAud)
 	if err != nil {
 		return nil, err
 	}
 	// The deployment's own: a grant for another is no usable grant here,
-	// whoever signed it (§C.1, §C.2 item 1), checked with the forms.
-	if lim.Aud != "" && g.Blocks[0].Aud != lim.Aud {
+	// whoever signed it (§C.1, §C.2 item 1), checked with the forms. One
+	// without aud got here only under AcceptMissingAud.
+	if lim.Aud != "" && g.Blocks[0].Aud != lim.Aud && g.Blocks[0].Aud != "" {
 		return nil, unauth("the grant is for another deployment: its aud is %q, this deployment's origin %q (§C.1)", g.Blocks[0].Aud, lim.Aud)
 	}
 	g.size = len(data)
@@ -546,23 +554,26 @@ func ParseStored(data []byte) (*Grant, error) {
 	return decodeContainer(c)
 }
 
-func decode(data []byte, bearer bool) (*Grant, error) {
+// decode reads a token; needAud requires the root block's aud, as of a
+// bearer's (§C.1) unless Limits.AcceptMissingAud.
+func decode(data []byte, bearer, needAud bool) (*Grant, error) {
 	c, err := parseContainer(data, bearer)
 	if err != nil {
 		return nil, unauth("malformed grant: %v", err)
 	}
-	return decodeContainerIn(c, bearer)
+	return decodeContainerIn(c, bearer, needAud)
 }
 
 // decodeContainer reads the JSON blocks of a parsed stored container
 // (§C.8): decodeContainerIn as stored.
-func decodeContainer(c *container) (*Grant, error) { return decodeContainerIn(c, false) }
+func decodeContainer(c *container) (*Grant, error) { return decodeContainerIn(c, false, false) }
 
 // decodeContainerIn reads the JSON blocks of a parsed container (§C.8). A
 // bearer's grant_block strings are input, I-JSON without noncharacters
 // (§3.1, jsonv.ParseInput), so one holding a noncharacter is invalid
 // (401); a stored grant's are read as they were stored (jsonv.Parse).
-func decodeContainerIn(c *container, bearer bool) (*Grant, error) {
+// needAud requires a root block's aud.
+func decodeContainerIn(c *container, bearer, needAud bool) (*Grant, error) {
 	strs, symbols, err := c.blockStrings()
 	if err != nil {
 		return nil, unauth("malformed grant: %v", err)
@@ -586,7 +597,7 @@ func decodeContainerIn(c *container, bearer bool) (*Grant, error) {
 		}
 		// A bearer's root block carries aud (§C.1); a stored one may
 		// predate v0.93, and verifiers don't check it (§C.3.1).
-		blk, err := parseBlock(raw, i == 0, bearer)
+		blk, err := parseBlock(raw, i == 0, needAud)
 		if err != nil {
 			return nil, unauth("block %d: %v", i, err)
 		}

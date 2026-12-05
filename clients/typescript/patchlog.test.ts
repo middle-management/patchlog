@@ -68,6 +68,26 @@ describe("transport (§7 Transport, v0.93)", () => {
     await new PatchlogClient({ baseUrl: "https://cms.example", token: "t", fetch }).root().catch(() => undefined);
     assert.equal(sent, 2);
   });
+
+  test("allowInsecureCredentialTransport sends credentials over plain http to any host", async () => {
+    let sent = 0;
+    const fetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      if (h.get("Authorization") === "Bearer t" || h.get("Source-Authorization") === "Bearer t") sent++;
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof globalThis.fetch;
+    const retry = { attempts: 1, baseDelayMs: 1, maxDelayMs: 1 };
+    // Off by default, and only true turns it on.
+    for (const allow of [undefined, false]) {
+      const c = new PatchlogClient({ baseUrl: "http://patchlog:8080", token: "t", fetch, retry, allowInsecureCredentialTransport: allow });
+      await assert.rejects(c.root(), InputError);
+    }
+    assert.equal(sent, 0);
+    await new PatchlogClient({ baseUrl: "http://patchlog:8080", token: "t", fetch, retry, allowInsecureCredentialTransport: true }).root().catch(() => undefined);
+    await new PatchlogClient({ baseUrl: "http://10.0.0.1", sourceAuthorization: ["t"], fetch, retry, allowInsecureCredentialTransport: true })
+      .createDoc("ns", "a", { x: 1 }).catch(() => undefined);
+    assert.equal(sent, 2);
+  });
 });
 
 describe("ids (vectors from internal/ids/ids_test.go)", () => {

@@ -52,6 +52,8 @@ type davCmd struct {
 	CacheSize        byteSize `arg:"--cache-size" default:"64 MiB" placeholder:"SIZE" help:"rendered documents kept in memory by revision id"`
 	MaxFileSize      byteSize `arg:"--max-file-size" default:"16 MiB" placeholder:"SIZE" help:"largest JSON file written (buffered whole) or file kept as a temporary file"`
 	MaxRawSize       byteSize `arg:"--max-raw-size" default:"64 MiB" placeholder:"SIZE" help:"largest raw file written (buffered whole): the deployment's blobSize, 64 MiB by default"`
+	credTransportArgs
+	audGraceArgs
 	shutdownArgs
 }
 
@@ -64,10 +66,13 @@ func (a *davCmd) run(string) {
 		log.Fatal("dav: --tls-cert and --tls-key go together")
 	}
 	tls := a.TLSCert != ""
-	var err error
-	opt := dav.Options{Namespaces: flat, InlinePDF: a.InlinePDF, CaseSensitive: a.CaseSensitive, Gateway: a.Gateway, FetchConcurrency: a.FetchConcurrency,
+	noAudUntil, err := a.audGraceArgs.deadline(time.Now(), log.Printf)
+	if err != nil {
+		log.Fatal(err)
+	}
+	opt := dav.Options{AcceptGrantsWithoutAudUntil: noAudUntil, Namespaces: flat, InlinePDF: a.InlinePDF, CaseSensitive: a.CaseSensitive, Gateway: a.Gateway, FetchConcurrency: a.FetchConcurrency,
 		CacheBytes: int(a.CacheSize), MaxFileSize: int(a.MaxFileSize), MaxRawSize: int(a.MaxRawSize), Logf: log.Printf}
-	copts := []client.Option{client.WithIdleConns(a.FetchConcurrency)}
+	copts := append([]client.Option{client.WithIdleConns(a.FetchConcurrency)}, a.credTransportArgs.Options()...)
 	if a.Gateway {
 		if a.Bearer != "" || a.BearerFile != "" || a.PasswordFile != "" || a.Author != "" {
 			log.Fatal("dav: --gateway takes each request's grant; --bearer, --bearer-file, --password-file and --author are for local mode (unset $PATCHLOG_BEARER, $PATCHLOG_BEARER_FILE and $PATCHLOG_AUTHOR too, and give no --profile with them)")

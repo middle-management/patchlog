@@ -58,7 +58,7 @@ func (e *Engine) Principal(ctx context.Context, ns string, cred Credentials) (*P
 					return err
 				}
 			}
-			t.e.bearers.put(cred.Bearer, g)
+			t.e.keepGrant(cred.Bearer, g)
 			if a != nil && a.attrsOver {
 				// Verification alone decides here: attrs whose check
 				// ran out don't match (§C.4, §6.6).

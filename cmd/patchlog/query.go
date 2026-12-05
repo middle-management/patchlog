@@ -32,6 +32,7 @@ type serviceArgs struct {
 	BearerFile string   `arg:"--bearer-file,env:PATCHLOG_BEARER_FILE" placeholder:"FILE" help:"file holding --bearer, so the grant is not in the process arguments or the shell history (exclusive with --bearer)"`
 	Min        []string `arg:"--min,separate" placeholder:"NS:NS_ID" help:"wait until the service has reached this namespace entry (the id a write printed), for reading your own writes; repeatable"`
 	JSON       bool     `arg:"--json" help:"print the answer as served"`
+	credTransportArgs
 }
 
 // serviceClient is the HTTP client of the derived services: redirects are
@@ -41,7 +42,9 @@ var serviceClient = &http.Client{Transport: telemetry.Transport(nil)}
 
 // serviceGet reads path?query at the service at base, following redirects,
 // and returns the answer's body. what names the service in errors.
-func serviceGet(ctx context.Context, what, base, path string, q url.Values, bearer string) ([]byte, error) {
+// insecure sends the grant over plain http to any host
+// (--allow-insecure-credential-transport).
+func serviceGet(ctx context.Context, what, base, path string, q url.Values, bearer string, insecure bool) ([]byte, error) {
 	u := strings.TrimRight(base, "/") + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
@@ -54,8 +57,10 @@ func serviceGet(ctx context.Context, what, base, path string, q url.Values, bear
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	if err := client.CheckCredentials(req); err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
+	if !insecure {
+		if err := client.CheckCredentials(req); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
 	}
 	r, err := serviceClient.Do(req)
 	if err != nil {
@@ -182,7 +187,7 @@ func (a *searchCmd) exec(ctx context.Context, out, errw io.Writer) error {
 		if at != "" {
 			path += "/at/" + at
 		}
-		b, err := serviceGet(ctx, "index", serviceURL(a.Index), path, q, a.Bearer)
+		b, err := serviceGet(ctx, "index", serviceURL(a.Index), path, q, a.Bearer, a.AllowInsecureCredentialTransport)
 		if err != nil {
 			return err
 		}

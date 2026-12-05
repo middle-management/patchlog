@@ -47,6 +47,7 @@ func (tf *toolArgs) client() *client.Client {
 	if err != nil {
 		toolFatal(err)
 	}
+	opts = append(opts, tf.credTransportArgs.Options()...)
 	c, err := client.New(tf.API, append(opts, kopts...)...)
 	if err != nil {
 		toolFatal(err)

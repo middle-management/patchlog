@@ -71,6 +71,9 @@ type Client struct {
 	// go through in public namespaces, per grant, shared with With copies.
 	unfilteredOnly bool
 	views          *viewTable
+	// insecureCreds sends credentials over plain http to any host
+	// (WithInsecureCredentialTransport, a deviation from §7 Transport).
+	insecureCreds bool
 
 	rootMu sync.Mutex
 	root   *Root // GET /, once fetched
@@ -172,7 +175,7 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 // different bearer grant. The copy shares the HTTP client.
 func (c *Client) With(opts ...Option) *Client {
 	n := &Client{base: c.base, hc: c.hc, bearer: c.bearer, author: c.author, keys: c.keys, sourceAuth: c.sourceAuth, signer: c.signer, levels: c.levels,
-		unfilteredOnly: c.unfilteredOnly, views: c.views,
+		unfilteredOnly: c.unfilteredOnly, views: c.views, insecureCreds: c.insecureCreds,
 		// Copied, so options appending to them don't write into c's.
 		keyringSigners: c.keyringSigners.with("", nil)}
 	c.rootMu.Lock()
@@ -275,7 +278,10 @@ func (c *Client) Principal(ctx context.Context) (sub, kid string, err error) {
 	case c.bearer == "":
 		return "", "", nil
 	}
-	g, err := grant.Decode(c.bearer, 0)
+	// The client's own grant, read for its sub and kid only: one without
+	// aud, as minted before v0.93, is the deployment's to refuse (or to
+	// accept under serve --accept-grants-without-aud-until).
+	g, err := grant.DecodeLimited(c.bearer, grant.Limits{AcceptMissingAud: true})
 	if err != nil {
 		return "", "", fmt.Errorf("client: the bearer grant: %w", err)
 	}

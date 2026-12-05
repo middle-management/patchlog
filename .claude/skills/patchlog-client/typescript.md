@@ -25,7 +25,9 @@ grant, and the browser passes `await narrowGrant(grant, { via: "svc:widget", can
 `sealGrant(grant)` stops further narrowing. Minting needs a key, so the backend or `patchlog
 grant mint --aud <origin>` does it: every grant names its deployment's origin (`GET /`'s
 `origin`) in `aud`, and is `401` anywhere else. The client refuses (`InputError`) to send a grant
-over plain `http` but to loopback, so use an `https` `baseUrl`.
+over plain `http` but to loopback, so use an `https` `baseUrl`. Only where the operator runs the
+core on a network that is otherwise protected (in-cluster, `serve --trust-plain-http-from`) pass
+`allowInsecureCredentialTransport: true`: a deviation from §7 Transport, off by default.
 
 ## Pick the call
 

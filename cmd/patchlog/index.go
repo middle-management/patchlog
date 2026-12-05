@@ -74,6 +74,8 @@ type indexCmd struct {
 	FetchConcurrency   int           `arg:"--fetch-concurrency" default:"8" placeholder:"N" help:"how many documents the index fetches at once while applying the log, across all namespaces"`
 	encKeyArgs
 	keyringArgs
+	credTransportArgs
+	audGraceArgs
 	purgeArgs
 	edgeArgs
 	EdgeGrantKey       []string `arg:"--edge-grant-key,separate" placeholder:"[KID=]FILE" help:"a file holding a key the index signs its own edge-grant cookies with (§A.4, §C.5), named KID (a plain FILE takes --edge-grant-kid): a key of its own that the origin never holds, so neither one of the origin's --edge-grant-key files nor the key derived from --edge-secret (at least 16 bytes); repeatable, to rotate keys as the origin's rotate: cookies under any are accepted, and the last given signs new ones. Without it, a random one per process, so cookies don't survive a restart or reach another instance"`
@@ -92,7 +94,7 @@ func (a *indexCmd) run(string) {
 	if a.FetchConcurrency < 1 {
 		log.Fatal("index: --fetch-concurrency must be at least 1")
 	}
-	var copts []client.Option
+	copts := a.credTransportArgs.Options()
 	if a.Bearer != "" {
 		copts = append(copts, client.WithBearer(a.Bearer))
 	}
@@ -121,7 +123,11 @@ func (a *indexCmd) run(string) {
 			log.Fatal(err)
 		}
 	}
-	opt := index.Options{ValidationSteps: steps, Client: c, DB: a.DB, Namespaces: nss, Branches: a.Branches, Rebuild: a.Rebuild,
+	noAudUntil, err := a.audGraceArgs.deadline(time.Now(), log.Printf)
+	if err != nil {
+		log.Fatal(err)
+	}
+	opt := index.Options{AcceptGrantsWithoutAudUntil: noAudUntil, ValidationSteps: steps, Client: c, DB: a.DB, Namespaces: nss, Branches: a.Branches, Rebuild: a.Rebuild,
 		UntypedListing: a.UntypedListing, MinWait: a.MinWait, Recipient: recipient, FetchConcurrency: a.FetchConcurrency}
 	if a.SSE {
 		opt.FollowOptions = append(opt.FollowOptions, followSSE())

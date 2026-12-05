@@ -96,6 +96,7 @@ type schemaImportCmd struct {
 	DeclareSchema bool          `arg:"--declare-schema" help:"add a $schema property to schemas that are closed at the document root, for servers before spec v0.36 (patchlog before v0.7.0), which validated it"`
 	Sources       []string      `arg:"positional,required" placeholder:"URL|FILE" help:"the schemas to import"`
 	mintArgs
+	credTransportArgs
 }
 
 func (a *schemaImportCmd) run(string) {
@@ -134,7 +135,7 @@ func (a *schemaImportCmd) importSchemas(ctx context.Context, stdout, stderr io.W
 	}
 	var c *client.Client
 	if a.API != "" {
-		var opts []client.Option
+		opts := a.credTransportArgs.Options()
 		if a.Bearer != "" {
 			opts = append(opts, client.WithBearer(a.Bearer))
 		}

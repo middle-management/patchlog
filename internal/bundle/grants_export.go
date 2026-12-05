@@ -229,7 +229,7 @@ func (g *grantExporter) fetchSealed(ctx context.Context, ns, gid string) (*clien
 	if hc == nil {
 		hc = telemetry.DefaultClient
 	}
-	if err := client.CheckCredentials(req); err != nil {
+	if err := g.p.c.CheckCredentials(req); err != nil {
 		return nil, err
 	}
 	res, err := hc.Do(req)

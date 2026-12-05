@@ -140,7 +140,9 @@ func (a *grantInspectCmd) exec(stdin io.Reader, out io.Writer, now time.Time) er
 	if err != nil {
 		return err
 	}
-	g, err := grant.Decode(tok, 0)
+	// Offline, so a grant without aud (minted before v0.93) is shown too,
+	// for an operator finding the grants to mint again.
+	g, err := grant.DecodeLimited(tok, grant.Limits{AcceptMissingAud: true})
 	if err != nil {
 		return fmt.Errorf("not a grant: %w", err)
 	}
