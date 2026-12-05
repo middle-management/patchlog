@@ -1,6 +1,6 @@
 # Patch Log — Tools
 
-Status: draft v0.92 · 2026-12-02. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
+Status: draft v0.93 · 2026-12-05. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
 
 **Scope.** Clients and tools that use the protocol's public API. A server needs nothing from this document.
 
@@ -18,17 +18,20 @@ Status: draft v0.92 · 2026-12-02. A companion to the [Patch Log specification](
 
 - **load:** `GET /r/{ns}/{name}`, following the redirect; the head is `X-Revision`. At E3 it is the redirect's `ETag`, and the `404` (`not_offered`) at the target names the snapshot to fold the log from, or none for genesis (§7.1). At E2 a partial reader takes the revision's key from a filtered answer that names it, such as the resource's log (§7.9, §E.2.2).
 - **sync(to):** `GET …/rev/{to}/log?since={head}`, following pages until `to` arrives (§7.1); apply the entries in order.
-- **submit(patches):** `PATCH` with `If-Match: "{head}"`, then apply the returned revision. On `412`, `sync(body.head)`; if the log now holds the id the set would have produced on the head it sent (§3.3), that send was written, past the retry lookup's reach (§7.2): apply it and stop. Otherwise resend the same patches, re-sealed at E3 (§E.3.1) and re-signed if signed (§C.3.1): this is the rebase. Surface `422` and `403` errors; retry a bounded number of times.
+- **submit(patches):** `PATCH` with `If-Match: "{head}"`, then apply the returned revision. On `412`, `sync(body.head)`; if the log now holds the id the set would have produced on the head it sent (§3.3), written by its own principal (the entry's `grant` `sub` and `kid`, or its `author` while authentication is disabled, as §7.2's lookup judges it), that send was written, past the retry lookup's reach: apply it and stop. Another principal's identical set has the same id. Otherwise resend the same patches, re-sealed at E3 (§E.3.1) and re-signed if signed (§C.3.1): this is the rebase. Surface `422` and `403` errors; retry a bounded number of times.
 - **Conflict safety:** prefix a set that must not land on changed data with `test` ops of the values seen. A retry on changed data then fails with `422`. At E3, where the server applies nothing (§6.2), it fails instead when the client applies it to the new head before re-sealing.
 - **watch:** SSE from `since={head}`, or long-poll (§7.7). De-duplicate by entry id: the client's own writes echo back.
 - **Filtered logs:** a client library hands a filtered log (§7.9) only to a caller that asked for one.
+- **Post-quantum primitives** (§12.10): a browser client feature-detects them, e.g. `SubtleCrypto.supports("encapsulateBits", "MLKEM768-X25519")` and `SubtleCrypto.supports("verify", "ML-DSA-65")`, a missing `supports` counting as no, and otherwise uses a reviewed library. HPKE's key schedule over the KEM's secret takes HMAC-SHA256 and AES-GCM. An `enc` it exports keeps only `kty`, `alg` and `pub` (§E.2.3), without WebCrypto's `key_ops` and `ext`.
 - **Deleted resources:** a `410` on the head means deleted.
   - A `successor` (§8.1) means the resource moved: offer it as a link. Follow it automatically only into a namespace the client already trusts.
   - In sealed and end-to-end namespaces read `$successor` from the document at `last` instead.
   - At E3 read the verified document, ignoring any `successor` on a `410`. A sealed-namespace client that doesn't trust caches does the same before following one automatically.
 - **Frozen namespaces:** on `409 frozen` with a `successor`, load the resource there and replay the pending patch sets as on `412`.
-- **Combining changes under a rate limit:** while a save is in flight, collect edits into one pending patch set, the diff from the last saved revision, and send it when the response arrives. If that response is lost, first resend the in-flight set **unchanged** (§7.2). Past the retry window, a `412` to it may still mean it landed: it did if `sync(body.head)` meets the id it would have produced (§3.3), and it is then not resent. On `429`, wait for `Retry-After`. A combined set carries one `Gesture`, so its actions undo together (§11.2).
+- **Combining changes under a rate limit:** while a save is in flight, collect edits into one pending patch set, the diff from the last saved revision, and send it when the response arrives. If that response is lost, first resend the in-flight set **unchanged** (§7.2). Past the retry window, a `412` to it may still mean it landed: it did if `sync(body.head)` meets the id it would have produced (§3.3), written by its own principal (submit, above), and it is then not resent. On `429`, wait for `Retry-After`. A combined set carries one `Gesture`, so its actions undo together (§11.2).
 - **Presence is out of scope** for the log (`ratePerResource`, §6.6). Use a side channel that admits a client with the same read decision as the resource (§C.5), stamps each message with the verified principal, and keeps nothing.
+- **Credentials** go only over `https`, or to loopback (§7 Transport): a client refuses to send a grant or cookie over plain `http` to any other host.
+- **Sign-out and account switch:** call `DELETE /edge-grants` for every prefix held, at the origin or service that issued it, whose answer also clears the browser's cache of that origin (`Clear-Site-Data: "cache"`, §C.5.4). Forget held grants and keys, and clear any cache of the client's own. Private responses revalidate anyway (§9); this removes them.
 
 ### 11.1 Designing documents
 

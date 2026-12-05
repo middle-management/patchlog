@@ -1,6 +1,6 @@
 # Patch Log — Services
 
-Status: draft v0.92 · 2026-12-02. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
+Status: draft v0.93 · 2026-12-05. A companion to the [Patch Log specification](SPEC.md), versioned with it. Changes are listed there and in [CHANGELOG.md](CHANGELOG.md).
 
 **Scope.** Services that follow namespaces through the protocol's public API and answer queries over them:
 
@@ -69,7 +69,7 @@ Served on the indexing service's own origin, e.g. `https://search.example/`.
 
 - **Unavailable namespaces.** A query of a namespace that is:
   - unfollowed, a branch whose bases' namespace logs it doesn't all follow (§C.4 Keys follow the base), or a sealed or end-to-end one whose keys the service lacks (§E.2.6: `/keys` answers it a `4xx` other than `408` and `429`, or gives none it can unwrap): `404`, at its exchange too, which mints no cookie and answers `404` only where no other refusal is `401` or `403` (§C.5.2 All or nothing), also where the service learns this only during the read check;
-  - purged: `410` (`purged`), whatever the grant, as at the origin (§8.5), `no-store` or cached as long (§9);
+  - purged: `410` (`purged`), after a grant's request-shape errors (§C.2 item 1) and otherwise whatever the grant, as at the origin (§8.5), `no-store` or cached as long (§9);
   - followed, without a checkpoint yet: once the reader's grant verifies, `503`, `no-store`, with `code: "behind"` and `Retry-After` (§A.5).
 
 - `schema` filters by an exact `$schema` reference, or by a schema's resource path `/r/{ns}/{name}` to match all its revisions.
@@ -130,7 +130,7 @@ Served on the indexing service's own origin, e.g. `https://search.example/`.
 
 - **Public namespaces:** a query of one ignores any grant and is answered as one without it (§7 step 1).
 
-- **Private namespaces:** results are served at `/{ns}/view/{view}/at/{ns_id}?…`.
+- **Private namespaces:** results are served at `/{ns}/view/{view}/at/{ns_id}?…`, cached as a private namespace's responses are (§9, §E.2.6).
   - **`view`** is the reader's `view` in `{ns}` as §7.9 computes it, at every level and whether or not the origin serves §7.9. A reader whose grant doesn't allow `read` in `{ns}`, or whose block or key-scope rules refer to `/now`, has none, and gets `401` or `403`.
   - **Hits are filtered per revision.** A hit is shown only where its head revision as of `at` is visible to the reader's `view`, judged as §7.9 judges it, `doc` being `null` in end-to-end namespaces (§6.4.1). A document of `{ns}` the reader "may see" anywhere in §A.4 is one shown so. Each judgement gets the origin's `validationSteps` (§6.6), which `GET /ns/{ns}/principal` gives the service's own grant in `writer.limits` (§7.4). The service SHOULD judge each revision once per `view` (§7.9 Cost).
   - **Cookies.** The service mints cookies for the prefix `/{ns}/view/{view}` with a key of its own, at an exchange of its own that follows §C.5.2's issuance rules as §7.9 changes them for a `view` prefix, and applies `exchangeRate` (§6.6) to it. A cookie is `403` where §7.9's `view` cookie would be; another reader's exchange revives none. The service judges it by every namespace-document entry after the checkpoint it judged the exchange at, in a branch by its bases' entries after their checkpoints then too (§C.4 Keys follow the base). A cookie it can't judge so, such as one minted before it restarted from a snapshot or one past an entry whose document it can't read, is `403`. The service keeps, per `view`, the rules and values it digests, and judges a request under a cookie from those, never from a grant the request doesn't carry. Services needn't compute the same `view` as the origin or each other.
@@ -154,7 +154,7 @@ Served on the indexing service's own origin, e.g. `https://search.example/`.
 ## A.6 Operations
 
 - **Rebuild:** delete the index and replay from `""` (§10); a new schema revision needs none.
-- **Access control:** the service MUST enforce the namespace's read permissions by verifying the reader's grant locally (§C.6).
+- **Access control:** the service MUST enforce the namespace's read permissions by verifying the reader's grant locally, its `aud` included (§C.6).
 
 ---
 
@@ -166,7 +166,7 @@ The rest of Addendum E is in [SPEC.md](SPEC.md). This section binds a service th
 
 For services serving views derived from sealed and end-to-end namespaces, such as search results (Addendum A):
 
-- **Getting keys.** A service fetches epoch keys like any reader (§E.2.3), with its own key pair and a grant with `read`. At E3, one whose public key isn't a recipient in the namespace's `keyring` can derive nothing: it skips the namespace, says so in its status, and MUST NOT index ciphertext as if it were content. A `keyring` entry whose `from` it doesn't trust (§E.3.2) counts as no key.
+- **Getting keys.** A service fetches epoch keys like any reader (§E.2.3), with its own key pair and a grant with `read`. At E3, one whose public key isn't a recipient in the namespace's `keyring` can derive nothing: it skips the namespace, says so in its status, and MUST NOT index ciphertext as if it were content. A `keyring` entry whose `sig` doesn't verify under a signing key it trusts for that namespace (§E.3.2) counts as no key.
 - **What gets sealed.** Every value a view derives from such a namespace's content is sealed, such as facets, scores, snippets and fields. What §E.2.2 leaves in the clear stays so: names, ids, URLs and heads, and the view's own structure, `at`, `ns`, result order and pagination cursors. A cursor never encodes a sealed value, such as a sort key. Each plaintext sealed here is canonical JSON (§3.1), before any padding (§E.2.2).
 - **Whole-response sealing.** The service MAY serve the whole response as one JWE in the §E.2.2 format when all of these hold:
   - every sealed value in the response comes from one namespace that isn't public;
