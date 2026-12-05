@@ -402,7 +402,7 @@ func jwk(k clienttest.Key, from, until string) map[string]any {
 		pl["until"] = until
 	}
 	pub, _ := b64u.DecodeString(k.Pub)
-	return map[string]any{"kty": "OKP", "crv": "Ed25519", "x": b64u.EncodeToString(pub), "kid": k.Kid, "use": "sig", "patchlog": pl}
+	return map[string]any{"kty": "OKP", "crv": "Ed25519", "x": b64u.EncodeToString(pub), "kid": k.Kid, "use": "sig", "alg": "Ed25519", "patchlog": pl}
 }
 
 func TestExportGrantLinesAndSourceVerification(t *testing.T) {
