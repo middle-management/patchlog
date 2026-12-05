@@ -157,4 +157,16 @@ func TestVerifyOrigin(t *testing.T) {
 	if _, err := run("--origin", "not a url"); err == nil || !strings.Contains(err.Error(), "--origin") {
 		t.Errorf("bad --origin: %v", err)
 	}
+	// Purged at the origin too: confirmed, a purged namespace as before.
+	way.SetDown(false)
+	mirror.Unpurge("docs")
+	for _, args := range [][]string{{"ns", "config", "docs", `[{"op":"add","path":"/frozen","value":true}]`}, {"ns", "purge", "docs", "--yes"}} {
+		if _, errw, err := clientRun(t, ctx, s.URL, args...); err != nil {
+			t.Fatalf("%q: %v\n%s", args, err, errw)
+		}
+	}
+	out, err = run("--origin", way.URL)
+	if err == nil || !strings.Contains(err.Error(), "410 purged") || strings.Contains(out, "MISMATCH") {
+		t.Errorf("confirmed: %v\n%s", err, out)
+	}
 }

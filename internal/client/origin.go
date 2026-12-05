@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -157,31 +158,49 @@ func (c *Client) confirmPurge(ctx context.Context, ns, head, method, path string
 		OriginStatus: r.status, OriginCode: ae.Code, OriginHead: oh, Method: method, Path: path}
 }
 
-// checkPurge confirms r at the origin (WithOrigin) if it is a read's 410
-// purged (a write's refusal drops nothing):
-// it returns r with the origin's body, which names the purge-ns entry,
-// once confirmed, and the error otherwise. Any other answer, and every
-// answer without an origin, is returned as it is.
+// checkPurge confirms r at the origin (WithOrigin) if it is a 410 purged:
+// it returns r once confirmed, naming the origin's purge-ns entry where r
+// named none, and the error otherwise. Any other answer, and every answer
+// without an origin, is returned as it is.
+//
+// The namespace confirmed is the one the request's path names, never one
+// the mirror's body names instead, or a mirror could have a live
+// namespace dropped on another's purge. Only a write that names other
+// namespaces (a batch's local source, §7.5), or a path naming none (an
+// exchange, §C.5.2), is confirmed for the namespace its body names. A
+// sealed read's POST /ns/{ns}/keys is a read.
 func (c *Client) checkPurge(ctx context.Context, r *response) (*response, error) {
-	if c.origin == "" || r.status != 410 || r.method != "GET" && r.method != "HEAD" {
+	if c.origin == "" || r.status != 410 {
 		return r, nil
 	}
 	m := r.obj()
 	if str(m, "code") != "purged" {
 		return r, nil
 	}
-	ns := str(m, "ns")
-	if ns == "" {
-		ns = nsOfPath(r.path)
+	ns := nsOfPath(r.path)
+	read := r.method == "GET" || r.method == "HEAD" || strings.HasSuffix(r.path, "/keys")
+	if b := str(m, "ns"); b != "" && (ns == "" || !read) {
+		ns = b
 	}
-	o, err := c.confirmPurge(ctx, ns, str(m, "head"), r.method, r.path)
+	head := str(m, "head")
+	o, err := c.confirmPurge(ctx, ns, head, r.method, r.path)
 	if err != nil {
 		return nil, err
 	}
-	if str(o.obj(), "head") == "" {
+	oh := str(o.obj(), "head")
+	if head != "" || oh == "" {
 		return r, nil
 	}
-	return &response{status: r.status, header: r.header, body: o.body, method: r.method, path: r.path}, nil
+	body := map[string]any{}
+	for k, v := range m {
+		body[k] = v
+	}
+	body["head"] = oh
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return &response{status: r.status, header: r.header, body: b, method: r.method, path: r.path}, nil
 }
 
 // nsOfPath is the namespace a core URL path names: /ns/{ns}… or

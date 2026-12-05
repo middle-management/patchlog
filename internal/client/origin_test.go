@@ -81,6 +81,16 @@ func TestOriginConfirmsPurge(t *testing.T) {
 	if _, err := c.NSHead(ctx, "main"); !client.IsPurgeDisputed(err) {
 		t.Fatalf("another purge-ns entry: %v", err)
 	}
+	// A mirror naming the purged namespace in its 410 for a live one: the
+	// live one is the one confirmed, and disputed.
+	must(admin.CreateNamespace(ctx, "other", map[string]any{"read": "public"}))
+	mirror.PurgeNaming("other", pid, "main")
+	if _, err := c.NSHead(ctx, "other"); !client.IsPurgeDisputed(err) || client.IsPurged(err) {
+		t.Fatalf("410 for other naming main: %v", err)
+	}
+	if _, _, err := c.Unfiltered().NSLog(ctx, "other", live, ""); !client.IsPurgeDisputed(err) {
+		t.Fatalf("log of other naming main: %v", err)
+	}
 	for _, head := range []string{pid, ""} {
 		mirror.Purge("main", head)
 		_, err = c.NSHead(ctx, "main")

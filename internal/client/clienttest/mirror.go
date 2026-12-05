@@ -22,7 +22,7 @@ type Mirror struct {
 	srv *httptest.Server
 
 	mu       sync.Mutex
-	purged   map[string]string // ns → the head its 410 names
+	purged   map[string]mirrored // ns → what its 410 names
 	down     bool
 	requests map[string]int // path → requests seen
 }
@@ -38,12 +38,12 @@ func (s *Server) Mirror(t testing.TB) *Mirror {
 	// The server's own pool, as AuthProxy's.
 	rp.Transport = s.HTTP.Client().Transport
 	rp.FlushInterval = -1 // stream events as they come
-	m := &Mirror{purged: map[string]string{}, requests: map[string]int{}}
+	m := &Mirror{purged: map[string]mirrored{}, requests: map[string]int{}}
 	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
 		m.requests[r.URL.Path]++
 		down := m.down
-		head, purged := m.purged[nsOf(r.URL.Path)]
+		mr, purged := m.purged[nsOf(r.URL.Path)]
 		m.mu.Unlock()
 		switch {
 		case down:
@@ -53,8 +53,11 @@ func (s *Server) Mirror(t testing.TB) *Mirror {
 			w.Write([]byte(`{"code":"unavailable","message":"the mirror is down"}`))
 		case purged:
 			body := map[string]any{"code": "purged", "message": "the namespace is purged (as the mirror has it)"}
-			if head != "" {
-				body["head"] = head
+			if mr.head != "" {
+				body["head"] = mr.head
+			}
+			if mr.ns != "" {
+				body["ns"] = mr.ns
 			}
 			b, _ := json.Marshal(body)
 			w.Header().Set("Content-Type", "application/json")
@@ -74,11 +77,20 @@ func (s *Server) Mirror(t testing.TB) *Mirror {
 
 // Purge makes the mirror answer every request to ns 410 purged, naming
 // head ("" for none) as its purge-ns entry.
-func (m *Mirror) Purge(ns, head string) {
+func (m *Mirror) Purge(ns, head string) { m.PurgeNaming(ns, head, "") }
+
+// PurgeNaming is Purge with a 410 whose body names another namespace,
+// named, as a batch's refusal for its source does (§7.5, §12.1): what a
+// lying mirror could answer to have ns dropped on named's purge.
+func (m *Mirror) PurgeNaming(ns, head, named string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.purged[ns] = head
+	m.purged[ns] = mirrored{head, named}
 }
+
+// mirrored is what a mirror's 410 purged names: a purge-ns entry, and the
+// namespace where it names one.
+type mirrored struct{ head, ns string }
 
 // Disconnect closes the connections open to the mirror, such as event
 // streams, which their clients then open again.
