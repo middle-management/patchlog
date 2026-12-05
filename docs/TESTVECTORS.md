@@ -21,7 +21,7 @@ addendum in v0.82, and §I.22–§I.24, which joined it in v0.85, have their own
 
 Since v0.81 services seal views under view keys, `HKDF-SHA256(K_n or K_r, "patchlog-view", view)`
 (SERVICES §E.2.6, `seal.ViewKey`); `internal/derived` checks that its views open under them and
-under no other key. A view-key vector is §I.23, and one for a response sealed whole is candidate C.4 below.
+under no other key. A view-key vector is §I.23, and one for a response sealed whole is §I.26 below.
 
 ```
 go test ./internal/vectors/ ./internal/ids/ ./internal/files/
@@ -112,11 +112,13 @@ byte for byte: I.4's grant id (`ids.Of`, `grant.Mint`, `Decode`), I.13's grant r
 `TestVectorBiscuit` with I.14's fixed keys, `biscuit.json`), I.19's entries, tags, JWE and range,
 I.20's bundle and both rejections, I.21's two new tokens and `ops-2027`'s grant id
 (`1gvqbp3ewqo2renj3kzciiqbmhyg2aipy`, through I.24), I.22's events, all five I.24 rows (the last
-two in `candidates.json`'s C.5) and I.27's filtered range. `testdata/addendum_i.json` and
-`candidates.json` carry the values as v0.93 prints them; `biscuit.json` and `sealed.json` are the
+two in `addendum_i26.json`) and I.27's filtered range. `testdata/addendum_i.json` and
+`addendum_i26.json` carry the values as v0.93 prints them (unchanged in v0.94); `biscuit.json` and `sealed.json` are the
 reference's, regenerated with `-update`. The other seventeen I.21 tokens are the spec's own
 constructions, checked for the stage that refuses them, not rebuilt. I.12, I.17 and I.4's
-`ML-DSA-65` signature (X-Wing, ML-DSA-65) are confirmed separately.
+`ML-DSA-65` signature (X-Wing, ML-DSA-65) are confirmed separately. With that confirmation v0.94's
+§I.28 no longer lists them: every value of Addendum I is the reference's, but those seventeen I.21
+tokens, which it calls constructions from the text.
 
 ## §I.12, §I.17 and §I.4's ML-DSA-65 signature (v0.93)
 
@@ -168,16 +170,17 @@ go test ./internal/vectors/ -run 'TestI25'
 |---|---|---|
 | §I.25 Long-poll phases (§7.7) | `TestI25LongPollPhases`, `TestI25LongPollPhasesServed` | `server.LongPollPhase`, which every log's long-poll clock takes its phase from, for the four paths at 20 s: the four phases (and the first 8 bytes of each path's SHA-256); `server.LongPollCursor` changing at epoch + phase + n × interval; the last path's `gs` is I.8's (`grantcheck.SubjectSetID`); a deployment at the 20 s interval answering a long-poll of each of the first three paths with the `X-Cursor` of the interval the answer falls in, counted from the spec's phase |
 
-## Candidate vectors (VECTORS-PROPOSED.md, v0.85)
+## §I.26 and §I.24's grant-line rows (proposed as C.4 and C.5 in v0.85)
 
-[VECTORS-PROPOSED.md](VECTORS-PROPOSED.md) holds candidates for "Still to come" (§I.26's list since v0.86; the document itself still says §I.25), computed
-independently from the v0.85 text. They are kept as the document gives them in
-[`testdata/candidates.json`](../internal/vectors/testdata/candidates.json) (extracted, never
+§I.26 (whole responses sealed at an index `view`) and §I.24's two rows whose grant line's `key`
+doesn't match were proposed in v0.85's VECTORS-PROPOSED.md as C.4 and C.5, computed
+independently from the text, and are Addendum I's since. They are kept as the spec gives them in
+[`testdata/addendum_i26.json`](../internal/vectors/testdata/addendum_i26.json) (extracted, never
 computed) and checked through production code in
-[`internal/vectors/v085_candidates_test.go`](../internal/vectors/v085_candidates_test.go) (the
+[`internal/vectors/addendum_i26_test.go`](../internal/vectors/addendum_i26_test.go) (the
 computed values) and
-[`internal/vectors/v085_pending_test.go`](../internal/vectors/v085_pending_test.go) (what a
-deployment answers with them):
+[`internal/vectors/addendum_i26_served_test.go`](../internal/vectors/addendum_i26_served_test.go)
+(what a deployment answers with them):
 
 ```
 go test ./internal/vectors/ -run 'V085C'
@@ -185,8 +188,8 @@ go test ./internal/vectors/ -run 'V085C'
 
 | | What the reference computes it with | Verdict |
 |---|---|---|
-| C.4 Whole-response sealing at an index `gs` (§E.2.6, §A.4) | the `key:` string of `ops-2026` with I.14's `pub` through `catvis.KeySubject`, the function the origin and the index bind a `gs` to a key with; the `gs` over the one marker `reads:demo:key:…` through `grantcheck.SubjectSetID`; the view with `derived.CanonicalQuery`; `seal.ViewKey` over `K_n`; both JWEs through `seal.SealWithIV` with the pl of `derived.View`, the padded one over `seal.Pad` (204 bytes to 256); `derived.SealView` (own IV) for the same header and plaintext, and `derived.OpenView` opening both candidates at that view and not at §I.23's | confirmed: the `key:` string, the marker, the `gs`, the view, the view key and both JWEs in full. `canonical([kid, pub])` is read with `pub` the key entry's base64url string, as "Underdetermined" supposes: that is the reference's reading too. An index answering a namespace-wide reader at this `gs` is checked in `TestV085C4IndexServesWhole` |
-| C.5 Grant lines whose `key` doesn't match (§G.4.1) | each bundle built from §I.20's by changing the grant line's `key.kid`, or its `key.pub` to the key of seed `20 21 … 3f` (`ed25519.NewKeyFromSeed`), and matched to the candidate's sha-256 (`TestV085C5GrantLineKey`); then read by the bundle Reader (`TestV085C5GrantLineKeyRejected`) | confirmed: both sha-256 values; each bundle is rejected whole at the grant line (line 2) by the check §G.4.1 gained in v0.85 |
+| §I.26 Whole-response sealing at an index `gs` (§E.2.6, §A.4; C.4) | the `key:` string of `ops-2026` with I.14's `pub` through `catvis.KeySubject`, the function the origin and the index bind a `gs` to a key with; the `gs` over the one marker `reads:demo:key:…` through `grantcheck.SubjectSetID`; the view with `derived.CanonicalQuery`; `seal.ViewKey` over `K_n`; both JWEs through `seal.SealWithIV` with the pl of `derived.View`, the padded one over `seal.Pad` (204 bytes to 256); `derived.SealView` (own IV) for the same header and plaintext, and `derived.OpenView` opening both JWEs at that view and not at §I.23's | confirmed: the `key:` string, the marker, the `gs`, the view, the view key and both JWEs in full. `canonical([kid, pub])` is read with `pub` the key entry's base64url string, as "Underdetermined" supposes: that is the reference's reading too. An index answering a namespace-wide reader at this `gs` is checked in `TestV085C4IndexServesWhole` |
+| §I.24's grant lines whose `key` doesn't match (§G.4.1; C.5) | each bundle built from §I.20's by changing the grant line's `key.kid`, or its `key.pub` to the key of seed `20 21 … 3f` (`ed25519.NewKeyFromSeed`), and matched to the row's sha-256 (`TestV085C5GrantLineKey`); then read by the bundle Reader (`TestV085C5GrantLineKeyRejected`) | confirmed: both sha-256 values; each bundle is rejected whole at the grant line (line 2) by the check §G.4.1 gained in v0.85 |
 
 §I.22's plaintexts, like §I.19's, are illustrative; the served forms are checked against the same
 sealed deployment (`TestI22SealedEventsServed`): after a prune at `c` and a purge, the namespace

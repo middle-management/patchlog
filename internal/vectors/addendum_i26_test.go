@@ -1,17 +1,17 @@
 package vectors_test
 
-// The candidate vectors of docs/VECTORS-PROPOSED.md for "Still to come"
-// (§I.26's list since v0.86; §I.25's in the document, as v0.85 numbered it)
-// (C.4 and C.5, computed independently from the v0.85 text), each computed
-// here through the reference's production code and compared with the
-// candidate. testdata/candidates.json holds the candidates as the document
+// Addendum I's §I.26 (whole responses sealed at an index view) and §I.24's
+// two grant-line rows whose key doesn't match, proposed in v0.85 as C.4
+// and C.5 (computed independently from the text) and Addendum I's since,
+// each computed here through the reference's production code and compared
+// with the spec's value. testdata/addendum_i26.json holds them as the spec
 // gives them (extracted, never computed, and never rewritten by -update);
 // a value the reference computes otherwise is a failure here, reported to
-// the writer as contested, never a candidate overwritten with ours.
+// the writer as contested, never the spec's value overwritten with ours.
 //
 // These are the computed values. What a deployment answers with them, the
-// bundle Reader's verdict on C.5's rows and an index serving C.4's view, is
-// in v085_pending_test.go.
+// bundle Reader's verdict on §I.24's rows and an index serving §I.26's
+// view, is in addendum_i26_served_test.go.
 
 import (
 	"bytes"
@@ -29,27 +29,27 @@ import (
 	"github.com/middle-management/patchlog/internal/vectors/golden"
 )
 
-// candidatesFile is testdata/candidates.json.
-type candidatesFile struct {
+// i26File is testdata/addendum_i26.json.
+type i26File struct {
 	C4 struct {
 		Kid, Pub, KeySubject, ViewID string
 		View, ViewKeyKn              string
 		Header, Plaintext, JWE       string
 		PaddedJWE                    string
 		PlaintextBytes, PaddedBytes  int
-	} `json:"C.4"`
+	} `json:"I.26"`
 	C5 struct {
 		Rows []struct{ Change, SHA256, Rule string }
-	} `json:"C.5"`
+	} `json:"I.24"`
 }
 
-// loadCandidates reads testdata/candidates.json. It only reads: the file
-// is the candidates' text, and no run of the reference writes it.
-func loadCandidates(t *testing.T) candidatesFile {
+// loadI26 reads testdata/addendum_i26.json. It only reads: the file is
+// the spec's text, and no run of the reference writes it.
+func loadI26(t *testing.T) i26File {
 	t.Helper()
-	var f candidatesFile
-	if !golden.Load(t, "candidates", &f) {
-		t.Fatal("testdata/candidates.json is missing")
+	var f i26File
+	if !golden.Load(t, "addendum_i26", &f) {
+		t.Fatal("testdata/addendum_i26.json is missing")
 	}
 	return f
 }
@@ -57,19 +57,19 @@ func loadCandidates(t *testing.T) candidatesFile {
 // C.4 (SERVICES §E.2.6 Whole-response sealing, §A.4, §7.9 view): the
 // key: string of demo's key ops-2026 with I.14's pub, as the reference
 // binds a view to a key (grantcheck.KeySubject: canonical([kid, pub]), pub the
-// key entry's base64url string, the reading the candidates call
+// key entry's base64url string, the reading the spec calls
 // underdetermined); the view of that one subject (grantcheck.ViewID,
 // v0.87: no scope: subject for unrestricted read); §I.23's query at ns_id₂
 // under that view; the view key of K_n (seal.ViewKey); and the whole
 // response sealed under it with the pl of derived.View, kid demo#3 and the
 // IV c0 … cb, unpadded and padded, each JWE in full. derived.SealView,
 // which draws its own IV, gives the same header and plaintext, and
-// derived.OpenView opens the candidates at the URL fetched and at no
+// derived.OpenView opens both JWEs at the URL fetched and at no
 // other. The hit's members are §I.23's: those it serves in the clear and
 // those its per-entry JWE seals.
 func TestV085C4WholeResponse(t *testing.T) {
 	t.Parallel()
-	p := loadCandidates(t).C4
+	p := loadI26(t).C4
 	i23 := loadAddendumI(t).I23
 	ks := grantcheck.KeySubject(p.Kid, p.Pub)
 	if ks != p.KeySubject {
@@ -150,7 +150,7 @@ func TestV085C4WholeResponse(t *testing.T) {
 	for what, c := range map[string]struct {
 		jwe  string
 		want []byte
-	}{"the candidate": {p.JWE, pt}, "the padded candidate": {p.PaddedJWE, pp}} {
+	}{"the JWE": {p.JWE, pt}, "the padded JWE": {p.PaddedJWE, pp}} {
 		if got, err := derived.OpenView(c.jwe, keyOf, v); err != nil || !bytes.Equal(got, c.want) {
 			t.Errorf("%s opens to %s %v", what, got, err)
 		}
@@ -199,15 +199,15 @@ func c5Rows(t *testing.T) [2]string {
 const i21Ops2027Pub = "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc"
 
 // C.5 (§G.4.1, v0.85), the computed values: the two bundles have the
-// candidate's sha-256, and the second's key.pub is the key the reference
+// row's sha-256, and the second's key.pub is the key the reference
 // derives from the seed 20 21 … 3f. That a reader rejects them whole is
 // TestV085C5GrantLineKeyRejected (v085_pending_test.go).
 func TestV085C5GrantLineKey(t *testing.T) {
 	t.Parallel()
-	p := loadCandidates(t).C5
+	p := loadI26(t).C5
 	rows := c5Rows(t)
 	if len(p.Rows) != len(rows) {
-		t.Fatalf("%d rows in candidates.json, want %d", len(p.Rows), len(rows))
+		t.Fatalf("%d rows in addendum_i26.json, want %d", len(p.Rows), len(rows))
 	}
 	rules := [2]string{"a grant line whose `key` has a `kid` other than `root.kid`", "a grant line whose `key` doesn't verify the `stored` block"}
 	for i, b := range rows {

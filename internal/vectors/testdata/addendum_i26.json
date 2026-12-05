@@ -1,6 +1,6 @@
 {
- "source": "docs/VECTORS-PROPOSED.md (v0.85 candidates C.4 and C.5, unconfirmed); the expected values are copied from it, never computed",
- "C.4": {
+ "source": "docs/SPEC.md Addendum I, §I.26 (\"I.26\", proposed as C.4 in v0.85) and §I.24's two grant-line rows whose key doesn't match (\"I.24\", proposed as C.5); the expected values are copied from it, never computed",
+ "I.26": {
   "kid": "ops-2026",
   "pub": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
   "keySubject": "key:1gorsoawpfk76fdd6bdqtgqkial3qgvl4",
@@ -14,7 +14,7 @@
   "paddedBytes": 256,
   "viewID": "1h3svqdgo2zzbsi4ue4judyzylpexfd6q"
  },
- "C.5": {
+ "I.24": {
   "rows": [
    {
     "change": "the grant line's `key.kid` is `ops-2027`",
