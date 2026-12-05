@@ -10,6 +10,36 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Spec v0.93
+
+- Grants name their deployment: a root block's `aud` must be the origin `GET /` gives, or the
+  grant is `401`. `grant mint --aud URL`; `schema import --grant-block` takes `aud` from `--api`.
+- Private plaintext is `private, no-cache` in browsers, revalidated against the current grant;
+  sealed ciphertext keeps its lifetime. `DELETE /edge-grants` answers `Clear-Site-Data: "cache"`.
+- Clients and tools send a grant over plain http to loopback only; `serve --tls-cert/--tls-key`
+  serves HTTPS.
+- Keys are wrapped with X-Wing (ML-KEM-768 + X25519) everywhere: `/keys`, e2e keyrings, sealed
+  bundles and archives. A grant's `enc` is an X-Wing key (`kty: "AKP"`).
+- E2E keyring entries are signed by an admin key; clients open only entries signed by a key they
+  trust (`--trusted-signer`, replacing `--keyring-sender` and `--trusted-sender`).
+- Author signatures and grant signers may use ML-DSA-65; `bundle keygen --alg` makes such keys.
+- Before rebasing, clients take a found revision as theirs only if their own principal wrote it.
+- The index answers a malformed or oversized grant `401`/`413` before a purged namespace's `410`.
+
+### Upgrading
+
+- **Grants minted before this version stop working (`401`):** mint them again with `aud`.
+- **TLS to the core:** outside `--dev`, `serve` ignores grants that reach it over plain http from
+  another host or container, and refuses a plain-http `--origin` that isn't loopback.
+- **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for
+  readers; X25519 key files are refused.
+- **E2E namespaces:** make an admin signing key, give readers `--trusted-signer`, and replace each
+  keyring with `e2e rotate NS readers… --yes`. Export old epoch keys with the old binary first if
+  you need old content.
+- **Sealed bundles and encrypted archives written before this version can't be read.**
+
 ## v0.39.0
 
 ### schema import
