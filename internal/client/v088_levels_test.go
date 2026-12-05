@@ -12,6 +12,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v0.88 §7.1 End-to-end namespaces ("A document its grant may not read
@@ -77,7 +78,7 @@ func TestV088UnreadableBaseDocumentFlagsWhatLiesBehind(t *testing.T) {
 	v := newP29Env(t, nil)
 	grant := v.k.Grant(t, v.s.Now(), "user:a", []string{"e", "eb", "ec"}, p29Verbs, map[string]any{"enc": seal.RecipientJWK(v.priv.PublicKey())})
 	c := v.s.Client(t, client.WithBearer(grant))
-	x := c.E2E(v.priv)
+	x := c.E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	w1 := must(x.CreateDocSealed(ctx, "e", "d", map[string]any{"n": 1.0}))
 	must(c.CreateBranch(ctx, "e", client.BranchRequest{Name: "eb"}))
 	must(x.InitKeyring(ctx, "eb"))
@@ -98,7 +99,7 @@ func TestV088UnreadableBaseDocumentFlagsWhatLiesBehind(t *testing.T) {
 		}
 		return http.DefaultTransport.RoundTrip(req)
 	})
-	x2 := v.s.Client(t, client.WithBearer(grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x2 := v.s.Client(t, client.WithBearer(grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	d, err := x2.DocE2E(ctx, "ec", "d", w2.ID)
 	if err != nil {
 		t.Fatalf("eb's document unreadable: %v, want the read to go on", err)

@@ -7,6 +7,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // Moves (§8.1, §11): Head.Successor is what a plain namespace's 410 names,
@@ -55,7 +56,7 @@ func TestSuccessor(t *testing.T) {
 
 	// End to end, under a closed schema.
 	_, priv, _ := seal.GenerateRecipient()
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(c.CreateNamespace(ctx, "schemas", map[string]any{"read": "public"}))
 	sch := must(c.CreateDoc(ctx, "schemas", "closed", map[string]any{"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object", "properties": map[string]any{"n": map[string]any{"type": "number"}}, "additionalProperties": false}))

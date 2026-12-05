@@ -2,7 +2,6 @@ package bundle_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,6 +19,8 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/schema"
+	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v86Paths records the URL path of every request a client sends.
@@ -245,16 +246,16 @@ type v86Pins struct {
 	data, pin1, pin3 []byte
 }
 
-func newV86Pins(t *testing.T, e2e bool) (*v86Pins, *client.E2E, *ecdh.PrivateKey) {
+func newV86Pins(t *testing.T, e2e bool) (*v86Pins, *client.E2E, *seal.PrivateKey) {
 	t.Helper()
 	var d *deployment
 	var x *client.E2E
-	var id *ecdh.PrivateKey
+	var id *seal.PrivateKey
 	p := &v86Pins{}
 	if e2e {
 		d = newEncDeployment(t, stagingOrigin)
 		id = identity(t)
-		x = d.c.E2E(id)
+		x = d.c.E2E(id).WithAdmin(xwingtest.Admin(id))
 		d.ns("p-data", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 		must(x.InitKeyring(ctx, "p-data"))
 		p.x[0] = must(x.CreateDocSealed(ctx, "p-data", "x", map[string]any{"n": 1})).ID
@@ -373,7 +374,7 @@ func TestV086PrunedPinNotInE2ETarget(t *testing.T) {
 		dst := newEncDeployment(t, cmsOrigin, opt)
 		importB(t, dst, p.data, bundle.ImportOptions{})
 		advance(time.Hour)
-		if res, err := dst.c.E2E(id).PruneE2E(ctx, "p-data", "x", p.x[2]); err != nil || res.Horizon != p.x[2] {
+		if res, err := dst.c.E2E(id).WithAdmin(xwingtest.Admin(id)).PruneE2E(ctx, "p-data", "x", p.x[2]); err != nil || res.Horizon != p.x[2] {
 			t.Fatalf("PruneE2E: %+v %v", res, err)
 		}
 		v86Refused(t, dst, p.pin1, p.x[0])

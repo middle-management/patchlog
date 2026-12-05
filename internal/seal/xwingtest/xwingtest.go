@@ -15,16 +15,21 @@
 package xwingtest
 
 import (
+	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
+	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/mlkem/mlkemtest"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha3"
+	"encoding/base64"
 	"errors"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // ESeedSize is EncapsulateDerand's randomness: ML-KEM-768's m (32 bytes),
@@ -133,3 +138,51 @@ func Wrapper(eseed []byte) seal.Wrapper {
 		return Seal(pk, eseed, info, pt)
 	}
 }
+
+// Admin is a keyring admin's signing key for tests, an Ed25519 key derived
+// from priv's seed, so a test that holds an X-Wing key holds its admin
+// key too; nil for a nil priv. Nothing outside tests derives one so.
+func Admin(priv *seal.PrivateKey) crypto.Signer {
+	if priv == nil {
+		return nil
+	}
+	s := sha256.Sum256(append([]byte("patchlog-test-admin\n"), priv.Bytes()...))
+	return ed25519.NewKeyFromSeed(s[:])
+}
+
+// AdminPub is Admin(priv)'s public key, as a reader trusts it.
+func AdminPub(priv *seal.PrivateKey) sig.PublicKey {
+	pub, err := sig.PublicOf(Admin(priv))
+	if err != nil {
+		panic(err)
+	}
+	return pub
+}
+
+// LegacyKeyring is a keyring document in the form before v0.93, which no
+// reader opens and no server relays or takes (§E.3.2), for tests that
+// check so.
+type LegacyKeyring struct{ v map[string]any }
+
+// Value is the document.
+func (l *LegacyKeyring) Value() map[string]any { return l.v }
+
+// BuildLegacyKeyring makes the keyring of ns as v0.92 wrote it: entries of
+// only kid, to, from and wrapped, unsigned, each wrapped (here, 80 random
+// bytes: DHKEM(X25519)'s enc and the key's ciphertext) in HPKE auth mode
+// under an X25519 admin key. key and readers name the epoch's key and
+// readers it stands for; it holds no key.
+func BuildLegacyKeyring(ns string, epoch int, key []byte, readers []*seal.PublicKey) (*LegacyKeyring, error) {
+	keys := []any{}
+	for _, r := range readers {
+		w := make([]byte, 80)
+		rand.Read(w)
+		from := make([]byte, 32)
+		rand.Read(from)
+		keys = append(keys, map[string]any{"kid": seal.Kid(ns, epoch), "to": seal.Thumbprint(r),
+			"from": b64.EncodeToString(from), "wrapped": b64.EncodeToString(w)})
+	}
+	return &LegacyKeyring{v: map[string]any{"keys": keys}}, nil
+}
+
+var b64 = base64.RawURLEncoding

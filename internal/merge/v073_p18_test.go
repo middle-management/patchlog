@@ -2,7 +2,6 @@ package merge_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +14,8 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // P18 review: a reader of the old e2e branch's newest epoch whose public
@@ -52,13 +53,13 @@ func TestV073RebaseKeepsOldBranchReaders(t *testing.T) {
 
 	// Resumed with the reader named: its key is added, and the switch goes on.
 	res, err = merge.Rebase(ctx, e.c, merge.RebaseOptions{Branch: "r7", New: "r7b", Switch: true, Plan: merge.Options{E2E: e.x},
-		SuccessorReaders: []*ecdh.PublicKey{reader.PublicKey()}})
+		SuccessorReaders: []*seal.PublicKey{reader.PublicKey()}})
 	noErr(t, err)
 	if !res.Switched || res.Created || len(res.DroppedReaders) != 0 {
 		t.Fatalf("resumed rebase: %+v", res)
 	}
 	kr, _ := must2(e.x.Keyring(ctx, "r7b"))
-	key := must(kr.EpochKey(reader, seal.Kid("r7b", kr.Current("r7b")), []*ecdh.PublicKey{e.priv.PublicKey()}))
+	key := must(kr.EpochKey(reader, seal.Kid("r7b", kr.Current("r7b")), []sig.PublicKey{xwingtest.AdminPub(e.priv)}))
 	if !bytes.Equal(key, must(e.x.Key(ctx, seal.Kid("r7b", kr.Current("r7b"))))) {
 		t.Fatal("the reader's entry holds another key")
 	}
@@ -66,7 +67,7 @@ func TestV073RebaseKeepsOldBranchReaders(t *testing.T) {
 
 	// Named from the start, a new successor gets the reader at once.
 	res, err = merge.Rebase(ctx, e.c, merge.RebaseOptions{Branch: "r7b", New: "r7c", Switch: true, Plan: merge.Options{E2E: e.x},
-		SuccessorReaders: []*ecdh.PublicKey{reader.PublicKey()}})
+		SuccessorReaders: []*seal.PublicKey{reader.PublicKey()}})
 	noErr(t, err)
 	if !res.Switched || len(res.DroppedReaders) != 0 {
 		t.Fatalf("rebase naming the reader: %+v", res)
@@ -113,7 +114,7 @@ func TestV073RebaseUnderLegacyKeyrings(t *testing.T) {
 	c := s.Client(t, client.WithAuthor("alice"))
 	_, priv, err := seal.GenerateRecipient()
 	noErr(t, err)
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(c.CreateNamespace(ctx, "m", map[string]any{"encryption": map[string]any{"level": "e2e"}}))
 	must(x.InitKeyring(ctx, "m"))
 	must(x.CreateDocSealed(ctx, "m", "derby", map[string]any{"title": "Derby", "score": "0-0"}))
@@ -124,12 +125,12 @@ func TestV073RebaseUnderLegacyKeyrings(t *testing.T) {
 		h := must(c.Head(ctx, br, "derby"))
 		must(x.AppendSealed(ctx, br, "derby", h.ID, ops(op("replace", "/score", "1-0"))))
 	}
-	legacy, _ := json.Marshal(must(seal.BuildKeyring("m", 1, km, []*ecdh.PublicKey{priv.PublicKey()})).Value())
+	legacy, _ := json.Marshal(must(xwingtest.BuildLegacyKeyring("m", 1, km, []*seal.PublicKey{priv.PublicKey()})).Value())
 
 	// m's keyring, and so the one r7b reads through when created, legacy:
 	// refused, naming r7b, which reads it through.
 	c2 := s.Client(t, client.WithAuthor("alice"), client.WithHTTPClient(&http.Client{Transport: legacyKeyringTransport(legacy, "m", "r7b")}))
-	x2 := c2.E2E(priv)
+	x2 := c2.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	_, err = merge.Rebase(ctx, c2, merge.RebaseOptions{Branch: "r7", New: "r7b", Switch: true, Plan: merge.Options{E2E: x2}})
 	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r7b is not in the §E.3.2 form") || !strings.Contains(err.Error(), "v0.26.1") {
 		t.Fatalf("rebase under a legacy base keyring: %v", err)
@@ -137,9 +138,9 @@ func TestV073RebaseUnderLegacyKeyrings(t *testing.T) {
 
 	// r8's own keyring legacy: refused, naming r8.
 	k8 := must(x.Key(ctx, "r8#1"))
-	legacy8, _ := json.Marshal(must(seal.BuildKeyring("r8", 1, k8, []*ecdh.PublicKey{priv.PublicKey()})).Value())
+	legacy8, _ := json.Marshal(must(xwingtest.BuildLegacyKeyring("r8", 1, k8, []*seal.PublicKey{priv.PublicKey()})).Value())
 	c3 := s.Client(t, client.WithAuthor("alice"), client.WithHTTPClient(&http.Client{Transport: legacyKeyringTransport(legacy8, "r8")}))
-	_, err = merge.Rebase(ctx, c3, merge.RebaseOptions{Branch: "r8", New: "r8b", Plan: merge.Options{E2E: c3.E2E(priv)}})
+	_, err = merge.Rebase(ctx, c3, merge.RebaseOptions{Branch: "r8", New: "r8b", Plan: merge.Options{E2E: c3.E2E(priv).WithAdmin(xwingtest.Admin(priv))}})
 	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r8 is not in the §E.3.2 form") || !strings.Contains(err.Error(), "v0.26.1") {
 		t.Fatalf("rebase of a branch whose own keyring is legacy: %v", err)
 	}

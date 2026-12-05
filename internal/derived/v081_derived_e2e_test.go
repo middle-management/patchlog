@@ -18,6 +18,7 @@ import (
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // fakeEpoch1Keys answers POST /ns/e/keys for epoch 1 with keys of its own
@@ -76,7 +77,7 @@ func TestV081E2ENoSenderlessKey(t *testing.T) {
 	nbf := s.Now().Add(-time.Hour).Format(time.RFC3339)
 	ac := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:admin", []string{"e"}, []string{"read", "create", "append", "config"},
 		map[string]any{"enc": adminJWK, "nbf": nbf})))
-	ax := ac.E2E(admin)
+	ax := ac.E2E(admin).WithAdmin(xwingtest.Admin(admin))
 	if _, err := ax.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestV081E2ENoSenderlessKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := kr.Add(evil, svc.PublicKey(), "e#2", seal.NewKey()); err != nil {
+	if err := kr.Add(xwingtest.Admin(evil), svc.PublicKey(), "e#2", seal.NewKey()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ac.Append(ctx, "e", client.KeyringName, head, []any{map[string]any{"op": "replace", "path": "", "value": kr.Value()}}); err != nil {
@@ -95,15 +96,15 @@ func TestV081E2ENoSenderlessKey(t *testing.T) {
 	}
 
 	raw := seal.NewKey()
-	relayed, err := seal.WrapKeyAuth(evil, svc.PublicKey(), "e#1", "", seal.NewKey())
+	entry, err := seal.NewKeyringEntry(xwingtest.Admin(evil), svc.PublicKey(), "e#1", seal.NewKey())
 	if err != nil {
 		t.Fatal(err)
 	}
-	relayed.From = seal.Thumbprint(evil.PublicKey())
+	relayed := entry.Relayed()
 	var n atomic.Int64
 	fake := []any{map[string]any{"kid": "e#1", "key": base64.RawURLEncoding.EncodeToString(raw)}, relayed.Value()}
 	sc := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "svc:x", []string{"e"}, []string{"read"}, map[string]any{"enc": svcJWK, "nbf": nbf})),
-		client.WithKeyringSenders(evil.PublicKey()), client.WithTrustedKeyringSenders(admin.PublicKey()),
+		client.WithTrustedKeyringSigners("e", xwingtest.AdminPub(admin)),
 		client.WithTransport(func(rt http.RoundTripper) http.RoundTripper { return fakeEpoch1Keys{rt, fake, &n} }))
 	keys := derived.NewKeys(sc, svc)
 	if in, err := keys.Info(ctx, "e"); err != nil || in.Level != derived.LevelE2E || in.Epoch != 3 {

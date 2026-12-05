@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"strings"
 	"testing"
@@ -107,7 +106,7 @@ func (e *p36Env) config(t *testing.T, ns string, patches ...any) *WriteResult {
 
 // keyKids is the kids ("kid name" for a K_r) of /keys for cred, in
 // order, each key unwrapped with priv into got by that label.
-func p36Keys(t *testing.T, e *p36Env, ns string, cred Credentials, kr KeysRequest, priv *ecdh.PrivateKey) (string, map[string][]byte) {
+func p36Keys(t *testing.T, e *p36Env, ns string, cred Credentials, kr KeysRequest, priv *seal.PrivateKey) (string, map[string][]byte) {
 	t.Helper()
 	ans, err := e.Keys(context.Background(), ns, cred, kr)
 	if err != nil {

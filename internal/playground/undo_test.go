@@ -16,6 +16,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // undoPrelude runs app.js's undo procedure (extracted, with api over fetch,
@@ -460,7 +461,7 @@ func TestUndoLimitedWithNode(t *testing.T) {
 	}
 	// le: an e2e gesture by the admin on a, which li can read.
 	jwk, priv, _ := seal.GenerateRecipient()
-	x := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:admin", []string{"le"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": jwk}))).E2E(priv)
+	x := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:admin", []string{"le"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": jwk}))).E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	check(x.InitKeyring(ctx, "le"))
 	we, err := x.CreateDocSealed(ctx, "le", "a", map[string]any{"n": 0})
 	check(we, err)

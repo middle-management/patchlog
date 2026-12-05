@@ -312,7 +312,6 @@ func keyringV2(doc any) bool {
 	return err == nil
 }
 
-
 // keyringParses reports whether a keyring document is of the §E.3.2 form
 // with a $nonce of any form, as stored before v0.76 (seal.ParseKeyringV2).
 func keyringParses(doc any) bool {

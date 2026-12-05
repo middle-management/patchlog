@@ -11,6 +11,7 @@ import (
 	"github.com/middle-management/patchlog/internal/derived"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v0.73 §E.3.2 (ENC-12): a service seals views, and hands out K_r, only
@@ -33,7 +34,7 @@ func TestV073P29ServiceSealsOnlyUnderTrustedFrom(t *testing.T) {
 	_, admin, _ := seal.GenerateRecipient()
 	_, evil, _ := seal.GenerateRecipient()
 	_, svc, _ := seal.GenerateRecipient()
-	ax := c.E2E(admin)
+	ax := c.E2E(admin).WithAdmin(xwingtest.Admin(admin))
 	if _, err := ax.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}
@@ -43,14 +44,14 @@ func TestV073P29ServiceSealsOnlyUnderTrustedFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := kr.Add(evil, svc.PublicKey(), "e#1", seal.NewKey()); err != nil {
+	if err := kr.Add(xwingtest.Admin(evil), svc.PublicKey(), "e#1", seal.NewKey()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Append(ctx, "e", client.KeyringName, head, []any{map[string]any{"op": "replace", "path": "", "value": kr.Value()}}); err != nil {
 		t.Fatal(err)
 	}
 
-	trusting := derived.NewKeys(s.Client(t, client.WithAuthor("svc"), client.WithKeyringSenders(evil.PublicKey()), client.WithTrustedKeyringSenders(admin.PublicKey())), svc)
+	trusting := derived.NewKeys(s.Client(t, client.WithAuthor("svc"), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(evil)), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(admin))), svc)
 	if _, err := trusting.Info(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestV073P29ServiceSealsOnlyUnderTrustedFrom(t *testing.T) {
 	if reason, _, retry := trusting.Check(ctx, "e", false); !strings.Contains(reason, "trust") || retry {
 		t.Fatalf("Check: %q retry %v, want a skip for want of keys", reason, retry)
 	}
-	plain := derived.NewKeys(s.Client(t, client.WithAuthor("svc"), client.WithKeyringSenders(evil.PublicKey())), svc)
+	plain := derived.NewKeys(s.Client(t, client.WithAuthor("svc"), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(evil))), svc)
 	if reason, _, _ := plain.Check(ctx, "e", false); reason != "" {
 		t.Fatalf("with no trusted senders configured: %q", reason)
 	}

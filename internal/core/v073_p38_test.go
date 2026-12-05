@@ -9,7 +9,6 @@ package core
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"io"
 	"strings"
 	"testing"
@@ -40,7 +39,7 @@ func TestVectorArchiveKey(t *testing.T) {
 		// The key opens an archive sealed to it, as Engine.ReadArchive
 		// does, and no other key does.
 		var buf bytes.Buffer
-		w, err := seal.NewBundleWriter(&buf, []*ecdh.PublicKey{k.PublicKey()})
+		w, err := seal.NewBundleWriter(&buf, []*seal.PublicKey{k.PublicKey()})
 		if err != nil {
 			t.Fatal(err)
 		}

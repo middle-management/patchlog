@@ -2,12 +2,12 @@ package seal
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/hpke"
 	"errors"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/jsonv"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // P18, ENC-8 (§E.2.3): a /keys entry is { kid, name?, from?, wrapped },
@@ -56,47 +56,51 @@ func TestV073WrappedKeyShape(t *testing.T) {
 		}
 	}
 
-	// A relayed keyring entry carries its from.
+	// A relayed keyring entry carries its from, alg and sig.
 	_, admin, _ := GenerateRecipient()
-	ring, err := BuildKeyringV2(admin, "ns", 3, ke, []*ecdh.PublicKey{priv.PublicKey()})
+	ring, err := BuildKeyringV2(testAdmin(admin), "ns", 3, ke, []*PublicKey{priv.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rv := ring.Entries[0].Relayed().Value()
-	if rv["from"] != Thumbprint(admin.PublicKey()) || rv["kid"] != "ns#3" || len(rv) != 3 {
+	if rv["from"] != testAdminPub(admin).Thumbprint() || rv["kid"] != "ns#3" || rv["alg"] != "Ed25519" || len(rv) != 5 {
 		t.Fatalf("relayed entry %v", rv)
 	}
-	if got, err := ParseWrappedKey(rv); err != nil || got.From != Thumbprint(admin.PublicKey()) {
+	if got, err := ParseWrappedKey(rv); err != nil || got.From != testAdminPub(admin).Thumbprint() || got.Alg != "Ed25519" || len(got.Sig) != 64 {
 		t.Fatalf("relayed parse %+v %v", got, err)
 	}
 }
 
 // P18, ENC-9 and ENC-11 (§E.2.3, §E.3.2): a relayed keyring entry opens
-// only with the public key of the sender its from names, in auth mode; a
-// key without from (an E2 key, or an entry of a keyring stored before
-// v0.63 relayed as stored) in base mode, under either HPKE info.
+// only once its sig verifies under the trusted signing key its from
+// names, rebuilt with the reader's own thumbprint as to; a key without
+// from (an E2 key) in base mode, under §E.2.3's info only.
 func TestV073UnwrapRelayed(t *testing.T) {
 	t.Parallel()
 	_, reader, _ := GenerateRecipient()
 	_, admin, _ := GenerateRecipient()
 	_, other, _ := GenerateRecipient()
 	ke := NewKey()
-	ring, err := BuildKeyringV2(admin, "e", 1, ke, []*ecdh.PublicKey{reader.PublicKey()})
+	ring, err := BuildKeyringV2(testAdmin(admin), "e", 1, ke, []*PublicKey{reader.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := ring.Entries[0].Relayed()
-	if k, err := UnwrapRelayed(reader, w, []*ecdh.PublicKey{other.PublicKey(), admin.PublicKey()}); err != nil || !bytes.Equal(k, ke) {
+	if k, err := UnwrapRelayed(reader, w, []sig.PublicKey{testAdminPub(other), testAdminPub(admin)}); err != nil || !bytes.Equal(k, ke) {
 		t.Fatalf("known sender: %v", err)
 	}
-	if _, err := UnwrapRelayed(reader, w, []*ecdh.PublicKey{other.PublicKey()}); err == nil {
+	if _, err := UnwrapRelayed(reader, w, []sig.PublicKey{testAdminPub(other)}); err == nil {
 		t.Fatal("an entry from an unknown sender opened")
 	}
-	// A from that names a known key that didn't wrap it fails decryption.
+	// A from that names a trusted key that didn't sign it fails to verify.
 	forged := w
-	forged.From = Thumbprint(other.PublicKey())
-	if _, err := UnwrapRelayed(reader, forged, []*ecdh.PublicKey{other.PublicKey()}); !errors.Is(err, ErrDecrypt) {
+	forged.From = testAdminPub(other).Thumbprint()
+	if _, err := UnwrapRelayed(reader, forged, []sig.PublicKey{testAdminPub(other)}); !errors.Is(err, ErrKeyringSig) {
 		t.Fatalf("forged from: %v", err)
+	}
+	// Another reader can't take the entry as its own: the sig covers to.
+	if _, err := UnwrapRelayed(other, w, []sig.PublicKey{testAdminPub(admin)}); !errors.Is(err, ErrKeyringSig) {
+		t.Fatalf("relayed to another reader: %v", err)
 	}
 	// Base mode: an E2 key opens; an entry of a keyring stored before
 	// v0.63, under that time's info, no longer does (v0.78: "Reading this
@@ -105,7 +109,7 @@ func TestV073UnwrapRelayed(t *testing.T) {
 	if k, err := UnwrapRelayed(reader, base, nil); err != nil || !bytes.Equal(k, ke) {
 		t.Fatalf("base mode: %v", err)
 	}
-	pk, err := hpke.NewDHKEMPublicKey(reader.PublicKey())
+	pk, err := hpke.MLKEM768X25519().NewPublicKey(reader.PublicKey().Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,14 +130,14 @@ func TestV073KeyringV2Helpers(t *testing.T) {
 	_, r1, _ := GenerateRecipient()
 	_, r2, _ := GenerateRecipient()
 	k1, k2 := NewKey(), NewKey()
-	kr, err := BuildKeyringV2(admin, "e", 1, k1, []*ecdh.PublicKey{r1.PublicKey(), r2.PublicKey(), r1.PublicKey()})
+	kr, err := BuildKeyringV2(testAdmin(admin), "e", 1, k1, []*PublicKey{r1.PublicKey(), r2.PublicKey(), r1.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(kr.Entries) != 2 {
 		t.Fatalf("a reader given twice has %d entries", len(kr.Entries))
 	}
-	if err := kr.Add(admin, r1.PublicKey(), "e#2", k2); err != nil {
+	if err := kr.Add(testAdmin(admin), r1.PublicKey(), "e#2", k2); err != nil {
 		t.Fatal(err)
 	}
 	if kr.Current("e") != 2 || kr.Current("x") != 0 {

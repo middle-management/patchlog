@@ -2,11 +2,11 @@ package core
 
 import (
 	"context"
-	"crypto/ecdh"
 	"strings"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §E.3.2, §C.7 (v0.76, v0.81): the start warnings name what mends a
@@ -31,7 +31,7 @@ func TestV081LegacyKeyringWarnings(t *testing.T) {
 	}
 	ring := func(ns, nonce string) map[string]any {
 		t.Helper()
-		kr, err := seal.BuildKeyringV2(admin, ns, 1, k1, []*ecdh.PublicKey{reader.PublicKey()})
+		kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), ns, 1, k1, []*seal.PublicKey{reader.PublicKey()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestV081LegacyKeyringWarnings(t *testing.T) {
 	write("old", ring("old", "pre-v0.76 nonce"))
 	e.opt.LegacyKeyringNonceForTests = false
 	mkNS(t, e, "legacy", map[string]any{})
-	legacy, err := seal.BuildKeyring("legacy", 1, k1, []*ecdh.PublicKey{reader.PublicKey()})
+	legacy, err := xwingtest.BuildLegacyKeyring("legacy", 1, k1, []*seal.PublicKey{reader.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}

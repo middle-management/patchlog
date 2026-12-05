@@ -8,6 +8,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // CIS-17, INV-2, as v0.74 has it: a fold re-validates a stored revision
@@ -21,7 +22,7 @@ func TestV073FoldStoredSchemaDocument(t *testing.T) {
 	s := clienttest.New(t, clienttest.Options{KeyStore: keyStore(t)})
 	c := s.Client(t, client.WithAuthor("alice"))
 	_, priv, _ := seal.GenerateRecipient()
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(c.CreateNamespace(ctx, "e", map[string]any{"encryption": map[string]any{"level": "e2e"}}))
 	must(x.InitKeyring(ctx, "e"))
 

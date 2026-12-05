@@ -17,6 +17,7 @@ import (
 	"github.com/middle-management/patchlog/internal/derived"
 	"github.com/middle-management/patchlog/internal/edge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // refsAllHits lists the hits of a /_refs answer as ns/resource.
@@ -519,14 +520,14 @@ func TestRefsAcrossSealed(t *testing.T) {
 	doc := map[string]any{"$schema": "/r/schemas/page/rev/" + sch.ID, "related": []any{x}}
 	must(w.CreateDoc(ctx, "plain", "p", doc))
 	must(createNonced(w, "sec", "s", doc))
-	ad := w.E2E(wPriv)
+	ad := w.E2E(wPriv).WithAdmin(xwingtest.Admin(wPriv))
 	must(ad.InitKeyring(ctx, "e", iPriv.PublicKey()))
 	must(ad.InitKeyring(ctx, "e2"))
 	must(ad.CreateDocSealed(ctx, "e", "d", doc))
 	must(ad.CreateDocSealed(ctx, "e2", "d", doc))
 
 	ic := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "svc:indexer", all[1:], []string{"read"}, map[string]any{"enc": iJWK})), client.WithKeys(client.NewKeys(iPriv)),
-		client.WithKeyringSenders(wPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(wPriv)))
 	opts := svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: all[1:], now: s.Now}
 	withKey := func(o *indexOpts) { o.Recipient = iPriv }
 	idx := startSvcWith(t, ic, opts, withKey)

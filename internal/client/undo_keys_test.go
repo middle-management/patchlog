@@ -15,6 +15,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §E.2.3, §11.2, §C.5: a writer limited to some resources reads neither the
@@ -85,14 +86,14 @@ func TestUndoLimitedKeys(t *testing.T) {
 	mkNS("ke", map[string]any{"level": "e2e", "pad": true})
 	adminJWK, adminPriv, _ := seal.GenerateRecipient()
 	ac := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:admin", []string{"ke"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": adminJWK})))
-	ax := ac.E2E(adminPriv)
+	ax := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	must(ax.InitKeyring(ctx, "ke", liPub))
 	li = limited("ke")
 	ans = must(li.FetchKeysAnswer(ctx, "ke", []int{}, nil))
 	if ans.Level != "e2e" || ans.Epoch != 1 || !ans.Pad || len(ans.Keys) != 0 {
 		t.Fatalf("e2e keys %+v", ans)
 	}
-	lx := li.E2E(priv).WithSenders(adminPriv.PublicKey())
+	lx := li.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithTrusted("", xwingtest.AdminPub(adminPriv))
 	w = must(lx.CreateDocSealed(ctx, "ke", "a", map[string]any{"n": 0, "m": 0}))
 	if !patchSetPadded(t, ac, ax, "ke", "a", w.ID) {
 		t.Fatal("li's write isn't padded")
@@ -247,9 +248,9 @@ func TestUndoLimitedKeysAnswers(t *testing.T) {
 	li = mkNS("ae", map[string]any{"level": "e2e"})
 	adminJWK, adminPriv, _ := seal.GenerateRecipient()
 	ac := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:admin", []string{"ae"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": adminJWK})))
-	ax := ac.E2E(adminPriv)
+	ax := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	must(ax.InitKeyring(ctx, "ae", priv.PublicKey()))
-	lx := li.E2E(priv).WithSenders(adminPriv.PublicKey())
+	lx := li.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithTrusted("", xwingtest.AdminPub(adminPriv))
 	w = must(lx.CreateDocSealed(ctx, "ae", "a", map[string]any{"n": 0}))
 	g = client.NewGesture()
 	w = must(lx.AppendSealed(ctx, "ae", "a", w.ID, ops(op("replace", "/n", 1)), client.WithGesture(g)))

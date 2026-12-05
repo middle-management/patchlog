@@ -14,6 +14,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v82Prelude is what the v0.82 harnesses share: seal.js, the input, and
@@ -428,7 +429,7 @@ func TestV082PlaygroundSealCountLiveWithNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, priv, _ := seal.GenerateRecipient()
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	if _, err := x.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}

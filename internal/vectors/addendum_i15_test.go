@@ -12,7 +12,6 @@ package vectors_test
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -390,7 +389,7 @@ func TestI17SealedBundle(t *testing.T) {
 	// The reference's writer pads each line to the same bucket and marks
 	// the same lines (its envelope, K_b and IVs are its own).
 	var own bytes.Buffer
-	w, err := seal.NewBundleWriter(&own, []*ecdh.PublicKey{recipient.PublicKey()})
+	w, err := seal.NewBundleWriter(&own, []*seal.PublicKey{recipient.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}

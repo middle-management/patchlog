@@ -11,6 +11,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §11.2 Finding a gesture, §C.5: a writer limited to some resources reads
@@ -175,7 +176,7 @@ func TestUndoLimitedWriterE2E(t *testing.T) {
 	must(opc.CreateNamespace(ctx, "le", map[string]any{"read": "grant", "keys": []any{admin.Entry("*")}, "encryption": map[string]any{"level": "e2e"}}))
 	jwk, priv, _ := seal.GenerateRecipient()
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", []string{"le"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": jwk})))
-	x := ac.E2E(priv)
+	x := ac.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(x.InitKeyring(ctx, "le"))
 	w := must(x.CreateDocSealed(ctx, "le", "a", map[string]any{"n": 0}))
 	g := client.NewGesture()
@@ -189,7 +190,7 @@ func TestUndoLimitedWriterE2E(t *testing.T) {
 	}
 	for _, opts := range [][]client.UndoOption{
 		{client.UndoResources("a")},
-		{client.UndoResources("a"), client.UndoE2E(bare.E2E(priv))},
+		{client.UndoResources("a"), client.UndoE2E(bare.E2E(priv).WithAdmin(xwingtest.Admin(priv)))},
 	} {
 		if _, err := bare.Undo(ctx, "le", g, opts...); !errors.Is(err, client.ErrUndoE2ELimited) {
 			t.Fatalf("limited e2e undo without enc: %v", err)
@@ -203,7 +204,7 @@ func TestUndoLimitedWriterE2E(t *testing.T) {
 	if h, err := li.Head(ctx, "le", "keyring"); err == nil && h.State != client.NotFound {
 		t.Fatalf("li reads the keyring: %+v", h)
 	}
-	lx := li.E2E(priv)
+	lx := li.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	if _, err := li.PlanUndo(ctx, "le", g, client.UndoE2E(lx)); !errors.Is(err, client.ErrNeedResources) {
 		t.Fatalf("without resources: %v", err)
 	}

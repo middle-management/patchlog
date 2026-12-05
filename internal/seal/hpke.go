@@ -70,7 +70,9 @@ func NewPublicKey(b []byte) (*PublicKey, error) {
 func (p *PublicKey) Bytes() []byte { return bytes.Clone(p.raw) }
 
 // Equal reports whether p and q are the same key.
-func (p *PublicKey) Equal(q *PublicKey) bool { return p != nil && q != nil && bytes.Equal(p.raw, q.raw) }
+func (p *PublicKey) Equal(q *PublicKey) bool {
+	return p != nil && q != nil && bytes.Equal(p.raw, q.raw)
+}
 
 // ErrBadEncapsulationKey is a public key whose ML-KEM-768 key fails FIPS
 // 203's encapsulation key check (section 7.2): nothing is wrapped to it,
@@ -141,6 +143,11 @@ func (k *PrivateKey) PublicKey() *PublicKey { return k.pub }
 
 // Bytes returns k's 32-byte seed (keep it secret).
 func (k *PrivateKey) Bytes() []byte { return bytes.Clone(k.seed) }
+
+// Equal reports whether k and o are the same key.
+func (k *PrivateKey) Equal(o *PrivateKey) bool {
+	return k != nil && o != nil && bytes.Equal(k.seed, o.seed)
+}
 
 // Wrapper wraps pt to pk with HPKE base mode under info, returning enc ‖
 // ct. Production wraps are hpkeWrap's; xwingtest.Wrapper fixes the

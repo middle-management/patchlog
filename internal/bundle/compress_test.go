@@ -14,6 +14,7 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/pgtest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/server"
 	"github.com/middle-management/patchlog/internal/sqlitedsn"
 )
@@ -49,7 +50,7 @@ func TestStoreCompressionLevels(t *testing.T) {
 	d.ns("e", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e", "pad": true}})
 	_, priv, err := seal.GenerateRecipient()
 	noErr(t, err)
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(x.InitKeyring(ctx, "e"))
 
 	body := func(i int) string { return strings.Repeat(fmt.Sprintf("lorem ipsum %d dolor sit amet ", i), 80) }

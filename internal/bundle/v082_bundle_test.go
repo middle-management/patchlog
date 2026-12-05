@@ -2,7 +2,6 @@ package bundle_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"io"
@@ -150,7 +149,7 @@ func TestV082GrantLineDisagreesWithRoot(t *testing.T) {
 		}
 		// Sealed (§G.5.1.1): the decrypted bundle is checked as §G.4.1.
 		var sealed bytes.Buffer
-		sw := must(bundle.NewSealedWriter(&sealed, []*ecdh.PublicKey{id.PublicKey()}))
+		sw := must(bundle.NewSealedWriter(&sealed, []*seal.PublicKey{id.PublicKey()}))
 		must(sw.Write(c.b))
 		noErr(t, sw.Close())
 		r, _, err := bundle.Unseal(bytes.NewReader(sealed.Bytes()), id)

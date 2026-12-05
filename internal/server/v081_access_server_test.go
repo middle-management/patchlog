@@ -1,13 +1,13 @@
 package server
 
 import (
-	"crypto/ecdh"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // V81-02 (v0.78, v0.81): a rule referring to /now never passes for a
@@ -138,7 +138,7 @@ func TestV081AccessNowKeysE3Role(t *testing.T) {
 	}
 	// A key holder's keyring, wrapping epoch 1's key to the reader's enc.
 	_, holder, _ := seal.GenerateRecipient()
-	kr, err := seal.BuildKeyringV2(holder, "e3r", 1, seal.NewKey(), []*ecdh.PublicKey{priv.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(holder), "e3r", 1, seal.NewKey(), []*seal.PublicKey{priv.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}

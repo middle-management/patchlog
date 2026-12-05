@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/ecdh"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -15,6 +14,7 @@ import (
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/pgtest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/sqlitedsn"
 )
 
@@ -247,7 +247,7 @@ func TestHeadMetaEncrypted(t *testing.T) {
 	// A public e2e namespace's keyring, served in the clear and from the
 	// transaction-free read cache.
 	_, pubPriv, _ := seal.GenerateRecipient()
-	kr, err := seal.BuildKeyringV2(pubPriv, "pe", 1, seal.NewKey(), []*ecdh.PublicKey{pubPriv.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(pubPriv), "pe", 1, seal.NewKey(), []*seal.PublicKey{pubPriv.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestHeadMetaEncrypted(t *testing.T) {
 	f := newE2E(t, withArchive(t, t.TempDir()))
 	k := seal.NewKey()
 	readerPub, _ := seal.ParseRecipientJWK(f.readerJWK)
-	fkr, err := seal.BuildKeyringV2(f.readerPriv, "e", 1, k, []*ecdh.PublicKey{readerPub})
+	fkr, err := seal.BuildKeyringV2(xwingtest.Admin(f.readerPriv), "e", 1, k, []*seal.PublicKey{readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}

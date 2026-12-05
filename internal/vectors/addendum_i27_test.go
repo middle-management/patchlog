@@ -1,7 +1,7 @@
 package vectors_test
 
 // v0.89's derived keys (§E.2.1) in Addendum I: §I.7's K_rev, K_log,
-// K_blob and K_view; §I.12's K_view wrapped; §I.13's document of g under
+// K_blob and K_view (§I.12's wraps are v093_i12_test.go's); §I.13's document of g under
 // K_rev(g) and I.3's blob under its K_blob; and §I.27's view's keys and
 // filtered answers under K_view. Each is computed through the reference's
 // production code (seal.RevKey, LogKey, BlobKey, FilterViewKey,
@@ -27,7 +27,6 @@ type i27Addendum struct {
 	I7 struct {
 		Keys map[string]string
 	} `json:"I.7"`
-	I12 struct{ Enc, ViewInfo, ViewCiphertext string } `json:"I.12"`
 	I13 struct {
 		DocHeader, DocJWETail, DocPaddedTag string
 		BlobHeader, Blob                    string
@@ -119,48 +118,6 @@ func TestI7DerivedKeys(t *testing.T) {
 			t.Errorf("%s = %s", name, o)
 		}
 		seen[string(b)] = name
-	}
-}
-
-// I.12 (§E.2.3, v0.89): K_view wrapped in base mode to the recipient
-// under the fixed ephemeral key, info "patchlog-key-v1\ndemo#3\nview:{view}".
-func TestI12ViewKeyWrapped(t *testing.T) {
-	t.Parallel()
-	p := loadI27(t).I12
-	k := i7Keys(t)
-	recipient, eph := x25519(t, recipientSeed), x25519(t, ephemeralSeed)
-	if p.ViewInfo != "patchlog-key-v1\ndemo#3\n"+seal.ViewWrapName(i8View) {
-		t.Fatalf("§I.12's info is %q", p.ViewInfo)
-	}
-	w, err := seal.WrapKeyWithEphemeral(eph, recipient.PublicKey(), "demo#3", seal.ViewWrapName(i8View), k.view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if enc, ct := hex.EncodeToString(w.Wrapped[:32]), hex.EncodeToString(w.Wrapped[32:]); enc != p.Enc || ct != p.ViewCiphertext {
-		t.Errorf("K_view wraps to enc %s, ciphertext %s; want %s, %s", enc, ct, p.Enc, p.ViewCiphertext)
-	}
-	// As /keys lists it, { kid, view, wrapped }: read back and opened.
-	w.Resource, w.View = "", i8View
-	entry := jsonv.Canonical(w.Value())
-	back, err := seal.ParseWrappedKey(entry)
-	if err != nil || back.View != i8View || back.Resource != "" {
-		t.Fatalf("%s read as %+v %v", entry, back, err)
-	}
-	if got, err := seal.UnwrapKey(recipient, back); err != nil || !bytes.Equal(got, k.view) {
-		t.Errorf("the /keys entry opens to %x %v", got, err)
-	}
-	// The production wrapper, under its own ephemeral key, opens too, and
-	// a K_view is no K_r of a resource named "view:{view}" on the wire.
-	pw, err := seal.WrapViewKey(recipient.PublicKey(), "demo#3", i8View, k.view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := seal.UnwrapKey(recipient, pw); err != nil || !bytes.Equal(got, k.view) {
-		t.Errorf("WrapViewKey opens to %x %v", got, err)
-	}
-	pw.View = "1h3svqdgo2zzbsi4ue4judyzylpexfd6q"
-	if _, err := seal.UnwrapKey(recipient, pw); err == nil {
-		t.Error("a K_view opened as another view's")
 	}
 }
 

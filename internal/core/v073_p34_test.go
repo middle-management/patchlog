@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"io"
 	"testing"
@@ -94,7 +93,7 @@ func TestV073ReadArchiveForms(t *testing.T) {
 	lw.Close()
 	_, eve, _ := seal.GenerateRecipient()
 	var other bytes.Buffer
-	ow, _ := seal.NewBundleWriter(&other, []*ecdh.PublicKey{eve.PublicKey()})
+	ow, _ := seal.NewBundleWriter(&other, []*seal.PublicKey{eve.PublicKey()})
 	ow.Write(bundleBytes)
 	ow.Close()
 

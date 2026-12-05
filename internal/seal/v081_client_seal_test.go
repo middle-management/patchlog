@@ -4,6 +4,8 @@ import (
 	"crypto/hpke"
 	"errors"
 	"testing"
+
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // E2E-10: a prune snapshot is bound to exactly {ns, name, id} (§E.3.1):
@@ -62,11 +64,11 @@ func TestV081ZipIsFormatError(t *testing.T) {
 
 // E2E-10: keys wrapped under the HPKE info of before v0.63 don't open
 // (UnwrapKeyLegacy is gone): neither relayed without from nor from a
-// keyring in the old format.
+// keyring entry, even one signed by a trusted key.
 func TestV081LegacyWrapInfoRefused(t *testing.T) {
 	t.Parallel()
 	_, priv, _ := GenerateRecipient()
-	pk, _ := hpke.NewDHKEMPublicKey(priv.PublicKey())
+	pk, _ := hpke.MLKEM768X25519().NewPublicKey(priv.PublicKey().Bytes())
 	k := NewKey()
 	old, err := hpke.Seal(pk, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte("patchlog-keys-v1\ne#1"), k)
 	if err != nil {
@@ -75,11 +77,11 @@ func TestV081LegacyWrapInfoRefused(t *testing.T) {
 	if _, err := UnwrapRelayed(priv, WrappedKey{Kid: "e#1", Wrapped: old}, nil); !errors.Is(err, ErrDecrypt) {
 		t.Fatalf("UnwrapRelayed: %v", err)
 	}
-	kr, _ := BuildKeyring("e", 1, k, nil)
-	rid := RecipientID(priv.PublicKey())
-	kr.Recipients[rid] = priv.PublicKey()
-	kr.Epochs[1][rid] = old
-	if _, err := kr.EpochKey(priv, 1); !errors.Is(err, ErrDecrypt) {
-		t.Fatalf("Keyring.EpochKey: %v", err)
+	e := KeyringEntry{Kid: "e#1", To: Thumbprint(priv.PublicKey()), Wrapped: old}
+	if err := e.Sign(testAdmin(priv)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Open(priv, []sig.PublicKey{testAdminPub(priv)}); !errors.Is(err, ErrDecrypt) {
+		t.Fatalf("KeyringEntry.Open: %v", err)
 	}
 }

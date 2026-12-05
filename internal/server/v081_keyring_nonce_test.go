@@ -8,6 +8,7 @@ import (
 	plclient "github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 func withLegacyKeyringNonce(o *core.Options) { o.LegacyKeyringNonceForTests = true }
@@ -39,7 +40,7 @@ func TestV081KeyringPreV076NonceWrittenAgain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return c.E2E(adminPriv)
+		return c.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	}
 	// relayed is how many entries /keys relays to the grant of enc.
 	relayed := func(e *tenv, ns string, enc map[string]any) int {
@@ -99,7 +100,7 @@ func TestV081KeyringPreV076NonceWrittenAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.E2E(readerPriv).WithSenders(adminPriv.PublicKey()).Key(ctx, "rot#2"); err != nil {
+	if _, err := c.E2E(readerPriv).WithAdmin(xwingtest.Admin(readerPriv)).WithTrusted("", xwingtest.AdminPub(adminPriv)).Key(ctx, "rot#2"); err != nil {
 		t.Fatalf("reader's key of rot#2: %v", err)
 	}
 }
