@@ -383,8 +383,8 @@ func checkSource(v any, items []core.Item) error {
 		switch k {
 		case "ns", "at":
 		case "origin":
-			if o, ok := x.(string); !ok || !sig.CanonicalOrigin(o) {
-				return badInput("source.origin must be an origin in the form of §C.3: scheme://host[:port], lowercase, default port omitted (§3.5)")
+			if o, ok := x.(string); !ok || !sig.RecordedOrigin(o) {
+				return badInput("source.origin must be an origin in the form of §C.3, https or on loopback: scheme://host[:port], lowercase, default port omitted (§3.5)")
 			}
 		case "bundle":
 			if b, ok := x.(string); !ok || !validID(b) {

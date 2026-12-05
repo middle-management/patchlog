@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -243,4 +244,26 @@ func CanonicalOrigin(s string) bool {
 		}
 	}
 	return true
+}
+
+// RecordedOrigin reports whether s is an origin a deployment records, as a
+// batch's source.origin (§3.5, v0.94): canonical (CanonicalOrigin), and
+// https or on loopback (http to localhost, 127.0.0.0/8 or [::1]). One
+// recorded before v0.93 is kept as recorded: this is for new records only.
+// An http origin of a declared network (§7 Transport) is canonical but
+// isn't recorded.
+func RecordedOrigin(s string) bool {
+	if !CanonicalOrigin(s) {
+		return false
+	}
+	if strings.HasPrefix(s, "https://") {
+		return true
+	}
+	u, _ := url.Parse(s)
+	h := u.Hostname()
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

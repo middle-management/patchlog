@@ -285,10 +285,24 @@ func ParsePrivateKey(s string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// ParseSeed parses a 32-byte Ed25519 seed written as hex (64 digits) or
-// base64url, as key files hold them, after trimming surrounding white space.
+// ParseSeed parses a grant signing key as key files hold it, after
+// trimming surrounding white space: a private JWK, OKP Ed25519 with its
+// seed in d (RFC 8037), the form TOOLS §11 names for private key files
+// (patchlog bundle keygen --alg Ed25519 writes it); or a 32-byte Ed25519
+// seed written as hex (64 digits) or base64url.
 func ParseSeed(s string) (ed25519.PrivateKey, error) {
 	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "{") {
+		k, err := sig.ParsePrivateJWK([]byte(s))
+		if err != nil {
+			return nil, fmt.Errorf("grant: a key file's JWK: %w", err)
+		}
+		priv, ok := k.(ed25519.PrivateKey)
+		if !ok {
+			return nil, errors.New("grant: a grant signing key is Ed25519 (§C.8, §12.10): an OKP JWK with d")
+		}
+		return priv, nil
+	}
 	if len(s) == 2*ed25519.SeedSize {
 		if seed, err := hex.DecodeString(s); err == nil {
 			return ed25519.NewKeyFromSeed(seed), nil
@@ -297,7 +311,7 @@ func ParseSeed(s string) (ed25519.PrivateKey, error) {
 	if seed, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "=")); err == nil && len(seed) == ed25519.SeedSize {
 		return ed25519.NewKeyFromSeed(seed), nil
 	}
-	return nil, errors.New("grant: a key must be a 32-byte ed25519 seed, in hex or base64url")
+	return nil, errors.New("grant: a key must be an Ed25519 private JWK (OKP, d), or a 32-byte ed25519 seed in hex or base64url")
 }
 
 // EncodePrivateKey is the inverse of ParsePrivateKey.

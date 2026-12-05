@@ -3,6 +3,9 @@ package grant
 import (
 	"crypto/ed25519"
 	"testing"
+
+	"github.com/middle-management/patchlog/internal/jsonv"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // Spec v0.93 §C.1, §C.2 item 1, §C.3.1: a bearer's root block carries aud,
@@ -104,4 +107,26 @@ func TestAcceptMissingAud(t *testing.T) {
 	}
 	_, err = DecodeLimited(n.Encode(), lim)
 	wantStatus(t, err, 401)
+}
+
+// ParseSeed reads a private key file's JWK form (TOOLS §11, v0.94): OKP
+// Ed25519 with d; an ML-DSA-65 key is no grant signing key.
+func TestParseSeedJWK(t *testing.T) {
+	_, priv := GenerateKey()
+	m, err := sig.PrivateJWK(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := ParseSeed(" " + string(jsonv.Canonical(m)) + "\n")
+	if err != nil || !k.Equal(priv) {
+		t.Fatalf("JWK: %v", err)
+	}
+	ml, err := sig.NewPrivateKey(sig.AlgMLDSA65, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mm, _ := sig.PrivateJWK(ml)
+	if _, err := ParseSeed(string(jsonv.Canonical(mm))); err == nil {
+		t.Error("an ML-DSA-65 JWK taken as a grant key")
+	}
 }

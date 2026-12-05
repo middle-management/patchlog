@@ -815,7 +815,7 @@ type grantCmd struct {
 
 type grantMintCmd struct {
 	Key     string `arg:"--key" placeholder:"SEED" help:"signing key seed (base64url or hex); give it as --key=SEED when it starts with -"`
-	KeyFile string `arg:"--key-file" placeholder:"FILE" help:"file holding the signing key seed, in hex or base64url (exclusive with --key)"`
+	KeyFile string `arg:"--key-file" placeholder:"FILE" help:"file holding the signing key: a private JWK (OKP Ed25519, d), or its 32-byte seed in hex or base64url (exclusive with --key)"`
 	Block   string `arg:"--block,required" placeholder:"JSON" help:"block JSON, e.g. {\"kid\":…,\"aud\":…,\"sub\":…,\"ns\":[…],\"can\":[…],\"exp\":…}"`
 	Aud     string `arg:"--aud" placeholder:"URL" help:"the canonical origin of the deployment the grant is for, exactly as its GET / gives it (§C.1); the block's aud otherwise, which one of them must give"`
 	Seal    bool   `arg:"--seal" help:"seal the result, so nobody can narrow it further (§C.8)"`

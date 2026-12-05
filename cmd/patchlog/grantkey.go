@@ -14,7 +14,7 @@ import (
 // signing key mints its own grant for the run, so the grant never touches
 // disk and the key isn't in the process arguments.
 type mintArgs struct {
-	GrantKeyFile string `arg:"--grant-key-file,env:PATCHLOG_GRANT_KEY_FILE" placeholder:"FILE" help:"file holding a 32-byte ed25519 seed (hex or base64url): mint a grant for this run with --grant-block, signed by it (exclusive with --bearer and --bearer-file)"`
+	GrantKeyFile string `arg:"--grant-key-file,env:PATCHLOG_GRANT_KEY_FILE" placeholder:"FILE" help:"file holding an Ed25519 private key: a private JWK (OKP, d), as patchlog bundle keygen --alg Ed25519 writes it, or a 32-byte seed in hex or base64url: mint a grant for this run with --grant-block, signed by it (exclusive with --bearer and --bearer-file)"`
 	GrantBlock   string `arg:"--grant-block,env:PATCHLOG_GRANT_BLOCK" placeholder:"JSON" help:"root block of the grant to mint, as grant mint --block takes it; without exp it expires when the run's timeout does, and without aud it is for the deployment at --api, as its GET / names it"`
 }
 
