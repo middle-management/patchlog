@@ -60,10 +60,15 @@ func serviceGet(ctx context.Context, what, base, path string, q url.Values, bear
 	if err := plain.Check(req); err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	hc := serviceClient
-	if plain != nil {
-		hc = &http.Client{Transport: plain.RoundTripper(serviceClient.Transport)}
-	}
+	// Each redirect hop is checked as the first request was: one that
+	// keeps Authorization (same host, another port or scheme) goes only
+	// where a credential may (§7 Transport).
+	hc := &http.Client{Transport: plain.RoundTripper(serviceClient.Transport), CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return plain.Check(next)
+	}}
 	r, err := hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)

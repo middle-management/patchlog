@@ -32,12 +32,10 @@ How to write an entry (each version's section becomes its GitHub release notes):
 
 - Declared networks: `serve --declared-network CIDR` keeps credentials over plain http from a
   connection whose own peer is in a range, never by a forwarding header; `--origin` may be http.
-- Clients send credentials over plain http only to an origin configured with its declared
-  network's ranges, at an address in them: `--plain-http-origin ORIGIN=CIDR`, Go
-  `client.WithPlainHTTPOrigin`, TypeScript `plainHttpOrigins`.
-- Grants from before `aud`: `serve --accept-grants-without-aud-until TIME` accepts them, each
-  logged, if their key was in force at the upgrade with a `maxTtl`; the end is clamped to the
-  upgrade plus the longest `maxTtl`. `index --follow-aud-transition` follows the core.
+- Credentials go over plain http only to a configured origin, at an address in its ranges:
+  `--plain-http-origin ORIGIN=CIDR`, Go `client.WithPlainHTTPOrigin`, TS `plainHttpOrigins`.
+- `serve --accept-grants-without-aud-until TIME` accepts grants without `aud` within §C.1's bounds
+  (logged, clamped to the upgrade plus the longest `maxTtl`); `index --follow-aud-transition`.
 - Any present `aud` is an `aud`: an empty or non-origin one names another deployment (`401`).
 - A batch's `source.origin`, and an imported bundle's origin, must be https or loopback.
 - Grant key files (`--key-file`, `--grant-key-file`) also take an Ed25519 private JWK.

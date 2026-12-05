@@ -40,6 +40,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -478,6 +479,8 @@ func (ch *Checker) Verify(ctx context.Context, ns, token string) (*grant.Verifie
 		}
 		return nil, err
 	}
+	root := g.Blocks[0]
+	log.Printf("accepted a root block without aud (ns %s, kid %s, sub %s) as the deployment does, under its transition (§C.1); mint it again with aud", ns, root.Kid, root.Sub)
 	return v, nil
 }
 

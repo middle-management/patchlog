@@ -227,13 +227,16 @@ func (g *grantExporter) fetchSealed(ctx context.Context, ns, gid string) (*clien
 	}
 	hc := g.p.opt.HTTP
 	if hc == nil {
-		hc = telemetry.DefaultClient
 		// To an origin configured with its declared network
-		// (--plain-http-origin) only at an address in its ranges (§7
-		// Transport).
-		if p := g.p.c.PlainHTTPOrigins(); p.Allows(req.URL) {
-			hc = &http.Client{Transport: p.RoundTripper(nil)}
-		}
+		// (--plain-http-origin) only at an address in its ranges, each
+		// redirect hop checked as the first request (§7 Transport).
+		p := g.p.c.PlainHTTPOrigins()
+		hc = &http.Client{Transport: p.RoundTripper(telemetry.DefaultClient.Transport), CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return p.Check(next)
+		}}
 	} else if err := client.CheckCredentials(req); err != nil {
 		return nil, err
 	}

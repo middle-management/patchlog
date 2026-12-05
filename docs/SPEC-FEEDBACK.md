@@ -55,7 +55,10 @@ SERVICES.md.
    core whether it accepts it (`GET /ns/{ns}/principal` with the grant), on every such
    verification, and exchanges no edge grant for one, as it can't make the cookie expire by an end
    it doesn't know (`TestAudTransitionFollowed`). The dav gateway passes such a grant to the core,
-   which decides. Without the option the index refuses one at decoding, as before. *Question:*
+   which decides. Without the option the index refuses one at decoding, as before. With it, the
+   index decodes such a grant, so where the core answers `401` at decoding (outside its
+   transition) the index can answer first by what follows the decode: `403` for a grant that
+   doesn't name the namespace, a purged namespace's `410`, before it asks the core. *Question:*
    is asking the deployment the intended way to follow it, or should the deployment publish its
    end (in `GET /`, say) for services to apply themselves?
 
