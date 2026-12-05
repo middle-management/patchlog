@@ -383,6 +383,12 @@ func (a *e2eRotateCmd) exec(ctx context.Context, out, errw io.Writer) error {
 		return err
 	}
 	kr, _, err := x.Keyring(ctx, a.NS)
+	if errors.Is(err, seal.ErrFormat) {
+		// A keyring written before v0.93: the rotation replaces it with
+		// one holding only the new epoch's entries (client.E2E.RotateEpoch).
+		fmt.Fprintf(errw, "the keyring of %s isn't of v0.93's form (%v): rotating replaces it, its key wrapped for you and the readers given only\n", a.NS, err)
+		kr, err = &seal.KeyringV2{}, nil
+	}
 	if err != nil {
 		return err
 	}

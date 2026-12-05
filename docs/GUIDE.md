@@ -983,7 +983,10 @@ kept in the browser's localStorage. It has:
 - a **Keys** tab (Addendum E): an X25519 identity kept in localStorage (its public JWK goes in a
   grant's `enc`, or into an E3 keyring), the keys held, E3 keyring administration (init, add a
   reader, rotate), a JWE decrypter and a self-test of the page's crypto against vectors made by
-  the Go implementation (`selftest.json`).
+  the Go implementation (`selftest.json`). **Not yet on v0.93:** the server and the Go tools
+  wrap with X-Wing and sign keyring entries (§12.10, §E.3.2), which `seal.js` doesn't implement
+  yet, so the Keys tab and the sealed and e2e paths below don't work against a v0.93 server; the
+  tests of them skip, saying so.
 
 With keys, the playground decrypts sealed (E2, `application/jose`) documents, namespace documents
 and logs, fetching them with `POST /ns/{ns}/keys` (unwrapping HPKE-wrapped keys with the identity)
@@ -1464,7 +1467,8 @@ patchlog janitor --ns matches                     # purge merged/superseded/aban
   `--switch` too: the core takes as `successor` a branch of the same base or of a namespace
   further up the base chain, checked only by the write that sets or changes it (v0.73). An e2e
   branch's successor wraps its key for each `--reader pub.jwk` (repeatable), for the view's own
-  key (`--identity`) and for the old branch's readers whose keys the view knows;
+  key (`--identity`) and for the old branch's readers whose keys the view knows, each entry
+  signed with `--admin-key` (v0.93);
   `RebaseResult.DroppedReaders` lists by thumbprint the readers of the old branch's newest epoch
   the successor's keyring lacks, and with `--switch` the rebase stops before replaying
   (`merge.ErrReadersDropped`), the old branch still in use, until it is run again with them
@@ -1803,9 +1807,12 @@ curl -X PATCH $B/ns/matches -H "$P" -H 'If-Match: "{config_id}"' -H "Authorizati
   zeroed once the WAL is checkpointed (Postgres has no equivalent: see above).
 - **Archives** in at-rest, sealed and e2e namespaces are sealed bundles (§G.5.1.1,
   `application/vnd.patchlog.sealed-bundle+jsonl`; v0.73), one per resource. Their only
-  recipient is an X25519 key derived from the resource's data key (HKDF-SHA256, no salt, info
-  `patchlog-archive-key-v1`), named by its thumbprint, which `Engine.ArchiveIdentity` returns
-  and a purge destroys with the data key, so after a purge surviving copies are unreadable.
+  recipient is an X-Wing key (§12.10) whose seed is derived from the resource's data key
+  (HKDF-SHA256, no salt, info `patchlog-archive-key-v2`, v0.93), named by its thumbprint, which
+  `Engine.ArchiveIdentity` returns and a purge destroys with the data key, so after a purge
+  surviving copies are unreadable. Sealed archives written before v0.93, wrapped with
+  DHKEM(X25519) under `patchlog-archive-key-v1`, no longer open: a reader opens no recipient of
+  another suite (§G.5.1.1).
   Lines are padded where the namespace sets `encryption.pad`, and archive lines are written and
   read without the sealed-bundle reader's 256 MiB line bound, so attachments of any size
   `--max-blob-size` allows restore. Archives written before v0.73, a chunked AES-GCM stream
@@ -1937,12 +1944,13 @@ curl -X POST $B/ns/matches/keys -H "Authorization: Bearer $READER" -H 'Content-T
   only); epochs begun after the grant's `exp` are no longer left out (v0.73). Requested epochs
   outside that are omitted. A request answered with keys draws one token from the principal's
   `exchangeRate` bucket (`429`, `limit: "exchangeRate"`); a refused one draws none. A root block
-  with `"enc": { "kty": "OKP", "crv": "X25519", "x" }` gets keys HPKE-wrapped to it
-  (`{ kid, name?, wrapped }`, `seal.WrapKey`, under the info `"patchlog-key-v1"` LF kid LF
-  resource name, empty for `K_e`; §E.2.3, v0.63) and never raw ones; narrowing blocks can't
-  carry `enc`. Entries before v0.63 named the resource `resource` and carried `suite`; clients
-  read both forms. A grant whose read roles all have a rule on `/now` is `403` (v0.78, §C.2
-  item 5).
+  with `"enc": { "kty": "AKP", "alg": "MLKEM768-X25519", "pub" }`, an X-Wing public key of
+  exactly those members (§12.10, v0.93; any other form is `401`), gets keys HPKE-wrapped to it
+  in base mode with X-Wing, HKDF-SHA256 and AES-256-GCM (`{ kid, name?, view?, wrapped }`,
+  `wrapped` 1168 bytes, `seal.WrapKey`, under the info `"patchlog-key-v1"` LF kid LF resource
+  name, empty for `K_e`; §E.2.3) and never raw ones; one whose ML-KEM-768 key fails FIPS 203's
+  encapsulation key check is `401` at `/keys`. Narrowing blocks can't carry `enc`. A grant
+  whose read roles all have a rule on `/now` is `403` (v0.78, §C.2 item 5).
 - **`$nonce`.** Every create, append and restore patch set must end up setting `/$nonce` to 128
   fresh random bits (26 base32 characters, `seal.HasFreshNonce`) that differ from the previous
   document's, or it is `422` with `code: "nonce"` at gate step 3 (v0.49; it was `invalid`), the
@@ -2046,27 +2054,28 @@ curl -X PATCH $B/ns/vault -H "$P" -H 'If-None-Match: *' -H "Authorization: Beare
   `last` for its `$successor`, and ignores one a `410` names), and `…/raw` is `404
   not_offered` (§7.1, §7.4, §8.1).
 - **The keyring.** The reserved resource `keyring` holds the §E.3.2 keyring document in
-  plaintext, `{ "keys": [ { "kid", "to", "from", "wrapped" } ], "$nonce"? }` (`seal.KeyringV2`):
-  each entry an epoch key wrapped in HPKE auth mode under the admin's X25519 key (`from`) to a
-  recipient (`to`), both named by RFC 7638 thumbprint (`seal.Thumbprint`), under the info
-  `"patchlog-key-v1"` LF kid LF name (v0.63). It is the only plaintext resource, written by key
-  holders with ordinary writes; nothing else but a `$nonce` of the fresh form (v0.76; since v0.81
-  `/keys` relays nothing from a stored or mirrored keyring with another form), entries of exactly those members, no
-  two for one `kid` and `to`, kids of this namespace and no epoch after `encryption.epoch`.
-  Anything else, a keyring in the format before v0.63 (`seal.Keyring`) included, is `422
-  invalid` (v0.73). An auth-mode entry opens only with its sender's public key, so a reader must
-  know the admin's: `client.E2E.WithSenders(adminPub…)` or
-  `client.WithKeyringSenders(adminPub…)`
-  (services: the client given to `derived.Keys`; services and tools: `--keyring-sender pub.jwk`,
-  repeatable); a view always knows its own key, and the playground its identity and the keys
-  remembered with its "Remember key" button. A view seals only under a key whose entry comes
-  from a sender it trusts (§E.3.2, v0.73): its own identity and the senders it knows, or, once
-  any is named, only those (`client.WithTrustedKeyringSenders`, `E2E.WithTrusted`,
-  `--trusted-sender pub.jwk` on `patchlog index`, `merge`, `rebase` and `janitor`), and
-  never under a key without a sender (one `/keys` relays without `from`), which the server could
-  have wrapped itself: such a write fails with `client.ErrUntrustedKey`, and services skip the
-  namespace. Reads still open every known sender's keys, and since v0.81 no key without a
-  sender. The same commands, and `release` and `e2e`, take `--expect-level ns=level` (`at-rest`,
+  plaintext, `{ "keys": [ { "kid", "to", "from", "alg", "wrapped", "sig" } ], "$nonce"? }`
+  (`seal.KeyringV2`, v0.93): each entry an epoch key wrapped to a recipient's X-Wing key (`to`,
+  its RFC 7638 thumbprint) in HPKE base mode under the info `"patchlog-key-v1"` LF kid LF, and
+  signed by a key-holding admin's signing key (`from`, the thumbprint of its JWK; `alg`
+  `Ed25519` or `ML-DSA-65`, §12.10) over `sha256("patchlog-keyring-v1" LF c)`, `c` the entry's
+  canonical JSON without `sig` (`seal.KeyringEntry.SignedInput`). It is the only plaintext
+  resource, written by key holders with ordinary writes; nothing else but a `$nonce` of the fresh
+  form (v0.76), entries of exactly those members with `wrapped` of 1168 bytes and `sig` of its
+  `alg`'s length, no two for one `kid` and `to`, kids of this namespace and no epoch after
+  `encryption.epoch`. Anything else, a keyring written before v0.93 included, is `422 invalid`,
+  and `/keys` relays nothing from a stored one (the start logs a warning naming the namespace).
+  `/keys` relays a reader's entries with `from`, `alg` and `sig`, and the reader rebuilds the
+  signed input with its own thumbprint as `to`. A client opens and seals only under an entry
+  whose `sig` verifies under a signing key it trusts to distribute keys for the namespace the
+  entry's `kid` names (§E.3.2): `client.E2E.WithTrusted(ns, pub…)` or
+  `client.WithTrustedKeyringSigners(ns, pub…)`, `ns` `""` for every namespace of the deployment
+  (services: the client given to `derived.Keys`; tools: `--trusted-signer [NS=]pub.jwk`,
+  repeatable), and its own admin key (`E2E.WithAdmin`, `--admin-key`), which signs the entries
+  it writes. Anything else, a key `/keys` relays without `from` included, which the server could
+  have wrapped itself, fails with `client.ErrUntrustedKey`, and services skip the namespace.
+  `KeyringReaders` names the readers among the view's own keys and `E2E.WithReaders`'. The same
+  commands, and `release` and `e2e`, take `--expect-level ns=level` (`at-rest`,
   `sealed` or `e2e`, repeatable; `client.WithExpectedLevel`, v0.82, §7.1): the client keeps the
   highest level it has learnt for a namespace, in memory, and refuses a server or cache that
   claims a lower one (`client.ErrLevelLowered`), and a document served in the clear in a
@@ -2964,8 +2973,10 @@ patchlog import -i all.jsonl --atomic --ns demo-schemas=demo2-schemas,demo=demo2
   `written`, which verifiers put in the signing input. Sealed
   namespaces' grants are fetched sealed and opened with the epoch key (pass `--bearer`), and
   end-to-end ones in the clear. Pruning archives (§8.6) carry grant lines too.
-  `patchlog import` and the merge tools sign their own steps with `--sign-key kid:seed` (or
-  `$PATCHLOG_SIGN_KEY`); original signatures are never re-sent.
+  `patchlog import` and the merge tools sign their own steps with `--sign-key [alg:]kid:seed`
+  (or `$PATCHLOG_SIGN_KEY`; `alg` `Ed25519`, the default, or `ML-DSA-65`, §12.10, v0.93: the
+  grant's `signers` list the key with its `alg`, and signatures of either verify at the gate);
+  original signatures are never re-sent.
 - **Snapshot bundles** go through `{ns}-upstream` namespaces. Pinned references between snapshot
   documents are rewritten to them, keeping any `#id` fragment. A deleted resource's snapshot
   line carries no document, and an upstream import appends only a tombstone, so a moved
@@ -3097,11 +3108,16 @@ patchlog import -i all.jsonl --atomic --ns demo-schemas=demo2-schemas,demo=demo2
 #### Encryption (§G.5.1)
 
 ```sh
-patchlog bundle keygen -o me.jwk                         # prints the public JWK
+patchlog bundle keygen -o me.jwk                         # an X-Wing identity; prints the public JWK
 patchlog export --ns secret --recipient them.jwk -o s.plb  # a sealed bundle
 patchlog import --ns secret -i s.plb --identity me.jwk --atomic
 ```
 
+- **Keys.** Recipients and identities are X-Wing keys (v0.93, §12.10): the public JWK
+  `{"alg":"MLKEM768-X25519","kty":"AKP","pub"}` (1622 characters of `pub`), the private one the
+  same with `priv`, its 32-byte seed. Each recipient's `wrapped` names the suite
+  `hpke-base-0x647a-0x0001-0x0002`; bundles sealed before v0.93, to X25519 keys
+  (`hpke-base-0x0020-…`), no longer open, and X25519 key files are refused.
 - **`access`** in the header records each namespace's protection: `public`, `private`, `sealed`
   or `e2e` (missing means `private`). Export refuses to write private or sealed content unsealed
   unless `--plaintext`; `--identity` unwraps a sealed source's keys when the grant's `enc` names
@@ -3345,25 +3361,37 @@ namespace unrestricted; in a public namespace it verifies the unfiltered log.
 
 **Encrypted namespaces** (Addendum E). The same commands read and write them: they learn the
 namespace's level and take the encrypted path. `--identity KEY.jwk` (`$PATCHLOG_IDENTITY`) is
-your X25519 private key (`patchlog bundle keygen -o KEY.jwk` makes one): in a sealed namespace
-the private key of your grant's `enc`, which `/keys` wraps the keys to; in an e2e namespace the
-key its keyring wraps them to, with `--keyring-sender ADMIN.jwk` naming the admin who wrapped
-them. Without it an e2e document is refused, never printed as ciphertext. A write whose
+your X-Wing private key (`patchlog bundle keygen -o KEY.jwk` makes one, v0.93): in a sealed
+namespace the private key of your grant's `enc`, which `/keys` wraps the keys to; in an e2e
+namespace the key its keyring wraps them to, with `--trusted-signer [NS=]ADMIN.pub.jwk` naming
+the public signing key of an admin you trust to distribute keys for the namespace (or, without
+`NS=`, every namespace of the deployment). Entries signed by any other key give you nothing to
+read or write with. Without `--identity` an e2e document is refused, never printed as
+ciphertext. A write whose
 namespace's level the grant can't tell (one that reads neither the namespace document nor a level
 from `/keys`) is refused before anything is sent, rather than risk plaintext reaching an e2e
 namespace's server: give `--expect-level NS=LEVEL`, or `--plain` for one that isn't encrypted.
 `restore` and `batch` can't seal yet, and refuse e2e namespaces.
 
 ```sh
-patchlog e2e init docs ann.pub.jwk --identity admin.jwk          # the keyring, wrapped for you and the readers given
-patchlog e2e add-reader docs bob.pub.jwk --identity admin.jwk    # --history wraps every older epoch's key too
-patchlog e2e readers docs                                        # whom each epoch's key is wrapped to, and by whom
-patchlog e2e rotate docs ann.pub.jwk --identity admin.jwk        # a new epoch for those given; lists the others unless --yes
+patchlog bundle keygen -o admin.jwk                             # the admin's X-Wing identity (prints admin.pub.jwk's JWK)
+patchlog bundle keygen --alg Ed25519 -o admin.signer.jwk        # the admin's signing key (or --alg ML-DSA-65); prints the public JWK
+export PATCHLOG_ADMIN_KEY=admin.signer.jwk
+patchlog e2e init docs ann.pub.jwk --identity admin.jwk         # the keyring, wrapped for you and the readers given, signed
+patchlog e2e add-reader docs bob.pub.jwk --identity admin.jwk   # --history wraps every older epoch's key too
+patchlog e2e readers docs --trusted-signer admin.signer.pub.jwk # whom each epoch's key is wrapped to, and who signed it
+patchlog e2e rotate docs ann.pub.jwk --identity admin.jwk       # a new epoch for those given; lists the others unless --yes
 export PATCHLOG_IDENTITY=ann.jwk
-patchlog put docs/plan '{"q":3}' --keyring-sender admin.pub.jwk  # sealed by the client
-patchlog get docs/plan --keyring-sender admin.pub.jwk            # opened and folded; flagged revisions warned on stderr
-patchlog e2e keys vault                                          # what /keys gives your grant (--show-keys for the keys)
+patchlog put docs/plan '{"q":3}' --trusted-signer docs=admin.signer.pub.jwk  # sealed by the client
+patchlog get docs/plan --trusted-signer docs=admin.signer.pub.jwk            # opened and folded; flagged revisions warned on stderr
+patchlog e2e keys vault                                         # what /keys gives your grant (--show-keys for the keys)
 ```
+
+Keys and keyrings made before v0.93 (X25519 identities, keyrings of unsigned entries) are no
+longer read: make X-Wing identities for the readers and a signing key for the admin, put the
+new `enc` in the readers' grants, and have a key holder with a `*` key write a new keyring
+(`patchlog e2e rotate NS READER.pub.jwk… --yes`). What was sealed under the old epochs stays
+readable only to whoever kept its epoch keys.
 
 **Grants.** `patchlog grant inspect TOKEN` decodes a grant offline (its blocks, scopes, expiry;
 signatures aren't checked); `grant check NS TOKEN` verifies it as the namespace would, as of its

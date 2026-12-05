@@ -2451,10 +2451,9 @@ func snapshotEpoch(ns string, current int, d *E2EDoc) int {
 
 // keyring reads the keyring resource of ns as ns sees it (its base's, read
 // through, in a branch without one): the keyring document (§E.3.2), and
-// its head. One that isn't in that form, such as one in the format before
-// v0.63, is an error wrapping seal.ErrFormat: no client reads or migrates
-// it any more (v0.78, "Reading this spec"), and a key holder wraps it
-// again with the v0.26.1 client before upgrading.
+// its head. One that isn't in that form, such as one written before v0.93,
+// is an error wrapping seal.ErrFormat, with its head: no client reads it
+// ("Reading this spec"), and a key holder replaces it (RotateEpoch).
 func (x *E2E) keyring(ctx context.Context, ns string) (kr *seal.KeyringV2, head string, err error) {
 	h, d, err := x.c.Load(ctx, ns, KeyringName)
 	if err != nil {
@@ -2464,14 +2463,15 @@ func (x *E2E) keyring(ctx context.Context, ns string) (kr *seal.KeyringV2, head 
 		return nil, "", &APIError{Status: 404, Code: "not_found", Method: "GET", Path: "/r/" + ns + "/" + KeyringName}
 	}
 	if kr, err = seal.ParseKeyringV2(d.Value); err != nil {
-		return nil, "", fmt.Errorf("client: the keyring of %s is not in the §E.3.2 form; wrap it again with the v0.26.1 client before upgrading: %w", ns, err)
+		return nil, h.ID, fmt.Errorf("client: the keyring of %s is not in the §E.3.2 form, as one written before v0.93 isn't; a key holder replaces it with RotateEpoch: %w", ns, err)
 	}
 	return kr, h.ID, nil
 }
 
 // Keyring reads the keyring resource of ns (§E.3.2) as ns sees it and
-// returns it with its head. One not in the §E.3.2 form is an error
-// wrapping seal.ErrFormat.
+// returns it with its head. One not in the §E.3.2 form, such as one
+// written before v0.93, is an error wrapping seal.ErrFormat, returned with
+// the head, which RotateEpoch replaces.
 func (x *E2E) Keyring(ctx context.Context, ns string) (*seal.KeyringV2, string, error) {
 	return x.keyring(ctx, ns)
 }
@@ -2627,13 +2627,20 @@ func (x *E2E) AddReader(ctx context.Context, ns string, reader *seal.PublicKey, 
 // RotateEpoch starts a new epoch (§E.2.4, §E.3.2: revocation): a fresh key
 // wrapped for exactly readers and the view's own recipient, written to the
 // keyring together with encryption.epoch + 1 in one batch. It needs a grant
-// chained to a * key (§7.4) and returns the new epoch.
+// chained to a * key (§7.4) and returns the new epoch. A keyring not in
+// the §E.3.2 form, such as one written before v0.93, is replaced by one
+// holding only the new epoch's entries: no reader gets the older epochs'
+// keys from it.
 func (x *E2E) RotateEpoch(ctx context.Context, ns string, readers ...*seal.PublicKey) (int, error) {
 	admin, err := x.adminKey()
 	if err != nil {
 		return 0, err
 	}
 	kr, head, err := x.Keyring(ctx, ns)
+	replaced := errors.Is(err, seal.ErrFormat) && head != ""
+	if replaced {
+		kr, err = &seal.KeyringV2{}, nil
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -2641,7 +2648,7 @@ func (x *E2E) RotateEpoch(ctx context.Context, ns string, readers ...*seal.Publi
 	if err != nil {
 		return 0, err
 	}
-	if cur := kr.Current(ns); cur != cfg.Epoch {
+	if cur := kr.Current(ns); cur != cfg.Epoch && !replaced {
 		return 0, fmt.Errorf("client: the keyring of %s is at epoch %d but encryption.epoch is %d", ns, cur, cfg.Epoch)
 	}
 	key := seal.NewKey()

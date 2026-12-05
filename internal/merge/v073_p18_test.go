@@ -104,7 +104,7 @@ func legacyKeyringTransport(body []byte, nss ...string) http.RoundTripper {
 // earlier drafts): a keyring in the format before v0.63 isn't read at all,
 // so a rebase is refused whether the keyring is the branch's own or one a
 // namespace reads through from its base, naming the namespace and the
-// remedy (wrap it again with the v0.26.1 client before upgrading).
+// remedy (a key holder replaces it with RotateEpoch).
 // Formerly a base's legacy keyring counted as none.
 func TestV073RebaseUnderLegacyKeyrings(t *testing.T) {
 	t.Parallel()
@@ -132,7 +132,7 @@ func TestV073RebaseUnderLegacyKeyrings(t *testing.T) {
 	c2 := s.Client(t, client.WithAuthor("alice"), client.WithHTTPClient(&http.Client{Transport: legacyKeyringTransport(legacy, "m", "r7b")}))
 	x2 := c2.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	_, err = merge.Rebase(ctx, c2, merge.RebaseOptions{Branch: "r7", New: "r7b", Switch: true, Plan: merge.Options{E2E: x2}})
-	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r7b is not in the §E.3.2 form") || !strings.Contains(err.Error(), "v0.26.1") {
+	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r7b is not in the §E.3.2 form") || !strings.Contains(err.Error(), "RotateEpoch") {
 		t.Fatalf("rebase under a legacy base keyring: %v", err)
 	}
 
@@ -141,7 +141,7 @@ func TestV073RebaseUnderLegacyKeyrings(t *testing.T) {
 	legacy8, _ := json.Marshal(must(xwingtest.BuildLegacyKeyring("r8", 1, k8, []*seal.PublicKey{priv.PublicKey()})).Value())
 	c3 := s.Client(t, client.WithAuthor("alice"), client.WithHTTPClient(&http.Client{Transport: legacyKeyringTransport(legacy8, "r8")}))
 	_, err = merge.Rebase(ctx, c3, merge.RebaseOptions{Branch: "r8", New: "r8b", Plan: merge.Options{E2E: c3.E2E(priv).WithAdmin(xwingtest.Admin(priv))}})
-	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r8 is not in the §E.3.2 form") || !strings.Contains(err.Error(), "v0.26.1") {
+	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r8 is not in the §E.3.2 form") || !strings.Contains(err.Error(), "RotateEpoch") {
 		t.Fatalf("rebase of a branch whose own keyring is legacy: %v", err)
 	}
 }

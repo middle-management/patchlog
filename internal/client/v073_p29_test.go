@@ -566,7 +566,7 @@ func TestV073P29LegacyKeyringNeverSeals(t *testing.T) {
 		"trusted sender": c.E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv)).WithTrusted("", xwingtest.AdminPub(v.priv)),
 	} {
 		_, err := x.SealPatches(ctx, "e", "d", w0.ID, ops(op("replace", "/n", 1)))
-		if !errors.Is(err, client.ErrNoKeys) || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "v0.26.1") {
+		if !errors.Is(err, client.ErrNoKeys) || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "RotateEpoch") {
 			t.Fatalf("%s: sealing under a legacy keyring's key: %v", how, err)
 		}
 		if _, err := x.Key(ctx, "e#1"); !errors.Is(err, client.ErrNoKeys) {
