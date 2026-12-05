@@ -123,6 +123,12 @@ type levelBench struct {
 
 // newLevelBench starts the server; opts configure the clients.
 func newLevelBench(b *testing.B, opts ...client.Option) *levelBench {
+	return newLevelBenchAt(b, "", opts...)
+}
+
+// newLevelBenchAt is newLevelBench on the SQLite database file path ("":
+// in memory, see clienttest.Options.Path).
+func newLevelBenchAt(b *testing.B, path string, opts ...client.Option) *levelBench {
 	b.Helper()
 	ks, err := keystore.New(keystore.Generate())
 	if err != nil {
@@ -132,7 +138,7 @@ func newLevelBench(b *testing.B, opts ...client.Option) *levelBench {
 	fast := core.Rate{Rate: 1e9, Burst: 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
 	lb := &levelBench{}
-	lb.s = clienttest.New(b, clienttest.Options{KeyStore: ks, Limits: lim, Wrap: lb.wrap})
+	lb.s = clienttest.New(b, clienttest.Options{KeyStore: ks, Limits: lim, Path: path, Wrap: lb.wrap})
 	plain := lb.s.Client(b, append([]client.Option{client.WithAuthor("bench")}, opts...)...)
 	lb.c = plain.With(client.WithKeys(client.NewKeys(nil)))
 	lb.x = plain.E2EKeys(map[string][]byte{"e#1": seal.NewKey()})

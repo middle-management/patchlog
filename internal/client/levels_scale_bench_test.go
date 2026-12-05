@@ -3,6 +3,7 @@ package client_test
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,8 +22,9 @@ import (
 //     1 KiB to 512 KiB.
 //   - axis=clients: 1 to 64 clients at once, each sending one request
 //     after another: warm reads of 64 documents of 1 KiB, and creates of
-//     1 KiB documents. ops/s is the throughput; server-µs/op the time
-//     each answer spent in the server's handler, queueing included.
+//     1 KiB documents, on a SQLite database file (WAL). ops/s is the
+//     throughput; server-µs/op the time each answer spent in the
+//     server's handler, queueing included.
 //
 // Clients and server share the host's CPUs, so at e2e, where the clients
 // do most of the work, the clients axis measures the host more than the
@@ -150,7 +152,9 @@ func benchScaleSize(b *testing.B) {
 
 func benchScaleClients(b *testing.B) {
 	const docs = 64
-	lb := newLevelBench(b, client.WithIdleConns(64))
+	// A database file, as deployed: an in-memory one has one connection,
+	// on which every read that reaches the database would queue.
+	lb := newLevelBenchAt(b, filepath.Join(b.TempDir(), "bench.db"), client.WithIdleConns(64))
 	doc := benchDoc(1 << 10)
 	ids := map[string][]string{}
 	for _, lv := range benchLevelList {
