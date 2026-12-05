@@ -1,229 +1,103 @@
 # Reference-implementation notes for the spec writer
 
-`docs/SPEC.md` mirrors the canonical specification, now at **v0.93**, with `docs/SERVICES.md` and
+`docs/SPEC.md` mirrors the canonical specification, now at **v0.94**, with `docs/SERVICES.md` and
 `docs/TOOLS.md`, split from it in v0.80. This file collects what the reference does that the text
-doesn't yet describe. Open notes come in one list, from implementing v0.93; cite them as
-"v0.93 Open n". v0.93 answered the v0.92 list ("v0.92 Open n", 10 notes): what it settled is
-under "Settled in v0.93", and what it left open is carried in the new list, marked "was v0.92
-Open n". v0.92 answered the v0.91 list (Settled in v0.92, 10 notes) and the six storage-bounds
-questions left, v0.91 the v0.90 list (Settled in v0.91, 13 notes), v0.90 the v0.89 list
-(Settled in v0.90, 17 notes), v0.88 the v0.87 list (Settled in v0.88, 59 notes and three
-reference gaps), v0.87 the v0.86 list (Settled in v0.87), v0.86 the v0.85 list (Settled in
-v0.86) and the four questions of the branch-limit report (docs/capacity/branches/report.md),
-v0.85 the v0.82 list (Settled in v0.85), v0.82 the v0.81 list (Settled in v0.82), the v0.77 list
-was answered in v0.78 to v0.81 (Settled in v0.81), and earlier lists before it.
+doesn't yet describe. Open notes come in one list, from implementing v0.94; cite them as
+"v0.94 Open n". v0.94 answered the v0.93 list ("v0.93 Open n", 22 notes): what it settled is
+under "Settled in v0.94", and what it left open is carried in the new list, marked "was v0.93
+Open n". v0.93 answered the v0.92 list (Settled in v0.93, 10 notes), v0.92 the v0.91 list
+(Settled in v0.92, 10 notes) and the six storage-bounds questions left, v0.91 the v0.90 list
+(Settled in v0.91, 13 notes), v0.90 the v0.89 list (Settled in v0.90, 17 notes), v0.88 the v0.87
+list (Settled in v0.88, 59 notes and three reference gaps), v0.87 the v0.86 list (Settled in
+v0.87), v0.86 the v0.85 list (Settled in v0.86) and the four questions of the branch-limit report
+(docs/capacity/branches/report.md), v0.85 the v0.82 list (Settled in v0.85), v0.82 the v0.81 list
+(Settled in v0.82), the v0.77 list was answered in v0.78 to v0.81 (Settled in v0.81), and earlier
+lists before it.
 
-## Open from v0.93
+## Open from v0.94
 
-From implementing v0.93 (branch `spec-v093`). Numbered afresh; cite these as "v0.93 Open n". Each
+From implementing v0.94 (branch `spec-v094`). Numbered afresh; cite these as "v0.94 Open n". Each
 entry gives the section, what the reference does now (the conservative reading where it had a
-choice) and the question. Notes from v0.92 that v0.93 leaves open are carried, marked "was v0.92
+choice) and the question. Notes from v0.93 that v0.94 leaves open are carried, marked "was v0.93
 Open n". Where the reference does less than the text says, that is under Reference gaps, after
 the list. Sections are SPEC.md's unless TOOLS.md is named; Addendum A and §E.2.6 are in
 SERVICES.md.
 
-22 are open: 15 from this version's work and 7 carried.
+8 are open: 5 from this version's work and 3 carried.
 
-1. **Where "treat as absent" applies** (§7 Transport: "Origins, edges and services treat one that
-   reaches them so other than over loopback or a Unix-domain socket as absent"). The reference
-   does this in `serve` only (`plainCredentials`, `TestV093PlainCredentials`): over plain http
-   from a peer that isn't loopback it drops `Authorization`, `Source-Authorization`, `Cookie` and
-   the edge verification headers, and logs once, unless the peer is in an operator's
-   `--trust-plain-http-from` range (a deviation, below; Open 21). `serve --tls-cert` ends TLS
-   itself. The index and dav services have no TLS listener and don't drop anything (Reference
-   gap 5). The text is clear that the onward hop counts (Grant scope scenario 128: "plain `http` there is
-   non-conforming"). Many deployments end TLS at an ingress or load balancer on another host, so
-   v0.93 makes them non-conforming until they add TLS on the inner hop or move the proxy onto
-   the origin's host, and grants then stop working without warning but a log line. *Question:*
-   is any exception intended, such as a private network the operator vouches for; and if not,
-   should the spec's Upgrading notes say what such a deployment must change?
+1. **When "the upgrade" was** (§C.1 Grants from before `aud`: "Its upgrade time is when it first
+   ran v0.93 or later, recorded once"; "A deployment that accepted grants under an earlier
+   draft"). The reference records it once, in a migration (`upgrades`, SQLite 036, Postgres 038),
+   at the first start of a build that has it, with whether the database then held a namespace;
+   a database created at that build accepts no grant without `aud` (`TestAudTransition`). A
+   deployment that ran a v0.93 build without the record (this branch before v0.94) gets a later
+   upgrade time than it had, by however long it ran v0.93, and so a later bound. *Question:* is
+   recording at the first start that keeps a record acceptable, or must a deployment that can't
+   tell when it first ran v0.93 accept no grant without `aud`? And is "held a namespace" the
+   right test for "accepted grants under an earlier draft"?
 
-2. **Foreign origins and `https`** (§C.3 "the scheme `https`, or `http` on loopback only", §7
-   Transport). `sig.CanonicalOrigin` still accepts an `http` origin on any host, because it also
-   checks other deployments' origins: a bundle's `source`, an import batch's, a followed origin.
-   Only the deployment's own `--origin` is held to https-or-loopback (`checkOrigin`,
-   `TestV093CheckOrigin`). Grant scope scenario 127 has a verifier trust no key read over an
-   `http` `jwks_uri` on another host, but says nothing of origins only recorded. *Question:*
-   must an origin the deployment records but doesn't serve be `https` (or loopback) too, so
-   that a `source` naming an `http` origin on another host is refused; and what of history
-   recorded before v0.93 that names one?
+2. **The keys in force at the upgrade** (§C.1 "the longest `maxTtl` its keys then in force had",
+   "only for a grant whose key was then in force with a `maxTtl`"; Grant scope scenario 133 "a
+   key added after `T`, a mirrored namespace's included"). The reference takes the namespace
+   documents in force at the upgrade time (each namespace's latest `ns_config` row created by
+   then) and accepts a grant whose verifying key, the same `kid` and `pub`, is in the document of
+   its namespace or, failing that, of a base, in force then with a `maxTtl`; the bound of the end
+   is the longest such `maxTtl` across every namespace. Operator keys have no `maxTtl` (§C.4), so
+   operator grants never qualify. A branch created after the upgrade has no document of its own
+   then, so only its bases' keys count. *Question:* are a base's keys "its keys then in force" for
+   a branch, and is the bound deployment-wide (the longest of all namespaces) as the reference
+   reads "the longest `maxTtl` its keys then in force had", rather than per namespace?
 
-3. **What `aud` looks like** (§C.1 "`aud`: ... the canonical origin of the deployment the grant
-   is for, exactly as its `GET /` gives it", §C.2 item 1). Nothing says what a bearer's `aud`
-   must be beyond that. The reference requires a non-empty string when it decodes a grant, a
-   canonical origin (§C.3's form) when it mints one, and then compares the string exactly with
-   its own origin (`grant.TestV093Aud`, `grantcheck.TestV093AudChecked`): a malformed `aud` and
-   another deployment's are both `401` there. A stored root block may lack it. *Question:* is a
-   non-origin `aud` simply "another deployment" (`401` by the comparison), or a form error of
-   §C.1, which would matter only for where in item 1's order it falls?
+3. **How services follow the end** (§C.1 "Its services follow the same end, none of their own";
+   "An edge grant exchanged for one expires by then"). Nothing tells a service the deployment's
+   end or upgrade time. The reference's index, with `--follow-aud-transition`
+   (`grantcheck.WithAudTransition`), verifies a grant without `aud` locally and then asks the
+   core whether it accepts it (`GET /ns/{ns}/principal` with the grant), on every such
+   verification, and exchanges no edge grant for one, as it can't make the cookie expire by an end
+   it doesn't know (`TestAudTransitionFollowed`). The dav gateway passes such a grant to the core,
+   which decides. Without the option the index refuses one at decoding, as before. *Question:*
+   is asking the deployment the intended way to follow it, or should the deployment publish its
+   end (in `GET /`, say) for services to apply themselves?
 
-4. **Which URLs are "the same for every reader"** (§9 Downstream: "A body that is ciphertext only
-   ... and alike for every reader its URL admits carries `private` with a `max-age` no longer than
-   its public class's"). It is a judgement per URL. The reference keeps the lifetime
-   (`TestV093SealedLifetimes`) for sealed revisions and namespace documents, sealed grants
-   (`/ns/{ns}/grants/{gid}`), sealed blobs, end-to-end blobs and snapshots, the unfiltered namespace
-   log's sealed ranges, and an index result sealed whole. View-prefixed sealed answers and resource
-   log ranges stay `private, no-cache`, as §7.9 filters them. Grant scope scenario 126 (a sealed
-   revision) and Filtered reads scenario 103 (a resource log range) fix two points. *Question:*
-   could §9 (or CACHE-3) list the URLs that qualify, so that implementations agree?
+4. **The client's address check where it can't see the peer** (§7 Transport "and only at an
+   address in those ranges", TOOLS §11, Grant scope scenario 127). The Go client enforces it at
+   the connection: a request to a configured origin goes through a transport that dials
+   directly (no proxy) and keeps a connection only when its peer address is in the ranges
+   (`client.PlainHTTPOrigins`, `TestPlainHTTPOrigin`, `TestPlainHTTPOriginTool`). The TypeScript
+   client's `fetch` doesn't expose the peer: it resolves the host itself (Node's or Bun's
+   `dns.lookup`, or a `lookup` option) and sends only when every address is in the ranges, which
+   another resolution at connect time could contradict; in a browser, which can't resolve, it
+   sends only to an IP-address host in the ranges. *Question:* is a check before the request
+   acceptable where the runtime hides the connection, or should such clients take IP addresses
+   only?
 
-5. **`Clear-Site-Data` across origins** (§C.5.4, §9, TOOLS §11 Sign-out). The reference sets
-   `Clear-Site-Data: "cache"` on `DELETE /edge-grants`'s `204` at the origin and at the index
-   (`edge.ClearCache`). A browser client usually calls it from another origin, as a credentialed
-   CORS `DELETE`. Whether browsers apply the header to such a response, and to which origin's cache,
-   the reference hasn't tested. *Question:* should §C.5.4 or TOOLS §11 say what a client may rely
-   on, for example that it clears its own caches anyway?
+5. **Recorded origins and http deployments** (§3.5 "`https` or on loopback (one recorded before
+   v0.93 is kept as recorded)", §7 Transport, §C.3). A deployment may now have an `http`
+   canonical origin in a declared network, but an origin a deployment records is `https` or on
+   loopback, so another deployment can't import its bundle with `source.origin` (the reference's
+   `import` refuses it before writing, and a batch naming it is `400`,
+   `TestV073BatchSourceShape`), nor follow its purges by that origin. *Question:* intended, so
+   that such a deployment's history stays inside its network, or should an origin of a declared
+   network the importer shares be recordable?
 
-6. **The FIPS 203 check at `/keys` only** (§E.2.3: an `enc` "whose ML-KEM-768 key fails FIPS
-   203's encapsulation key check (section 7.2)" is `401` at `/keys`; "no client wraps to one
-   either"). The reference does the check at `/keys` and in every client wrap
-   (`TestV093EncForms`, `seal.TestV093BadEncapsulationKey`), and nowhere else: such a grant
-   still reads and writes. A grant whose `enc` is of another form is `401` everywhere
-   (Encryption scenario 11); scenario 93 has the bad key `401` at `/keys` and names no other
-   request. *Question:* is the narrower reach intended, so that decoding a grant needn't run
-   the check?
+6. **The FIPS 203 check at `/keys` only** (was v0.93 Open 6; §E.2.3). Unchanged in v0.94. The
+   reference does the check at `/keys` and in every client wrap, and nowhere else: such a grant
+   still reads and writes. *Question:* is the narrower reach intended, so that decoding a grant
+   needn't run the check?
 
-7. **Whose keyring signatures a client trusts** (§E.3.2: "a signing key it trusts to distribute keys
-   at this deployment for the namespace the entry's `kid` names"). The text is per namespace
-   (Encryption scenario 92). The reference's `--trusted-signer [NS=]FILE` also takes a key for every
-   namespace of the deployment (`NS=` omitted), and an admin trusts its own `--admin-key`.
-   *Question:* should TOOLS say that a client may hold deployment-wide trust and that an admin
-   trusts its own key, or should both be per namespace only?
+7. **Rows that SQLite may number again** (was v0.93 Open 16, v0.92 Open 5; §5, §8.5; not
+   observable). Unchanged in v0.94. Recorded for implementers rather than as a question: §5 could
+   note that a namespace purge frees numbers a deployment may give again.
 
-8. **Private key formats** (§12.10, §E.2.3, §E.3.2). The text defines public keys (an `AKP` X-Wing
-   `enc`, `OKP` and `AKP` signing keys) but no form for a private X-Wing key or a private signing
-   key, which tools exchange as files (`bundle keygen`, `--identity`, `--admin-key`). The reference
-   writes RFC 9964's `priv`, the seed, for `AKP` keys (X-Wing's 32-byte seed, ML-DSA-65's ξ) and RFC
-   8037's `d` for `OKP` ones. *Question:* should TOOLS name these forms, so that one tool's key file
-   is another's?
-
-9. **A recipient of another suite** (§G.5.1.1: "a reader opens no recipient with another `suite`").
-   It doesn't say whether such a recipient is skipped or makes the envelope malformed. The reference
-   skips it and opens the bundle if another recipient is its own
-   (`seal.TestV093OtherSuiteRecipientNotOpened`); a bundle with only such recipients can't be
-   opened, as Encryption scenario 88 has it. *Question:* skip, as the reference does, or refuse the
-   envelope?
-
-10. **History across the wrap change** (§E.2.3, §E.3.2, §G.5.1.1). The text has no path for
-    end-to-end and sealed history written before v0.93. Old epoch keys in a `keyring` are wrapped
-    with X25519 and unsigned: a v0.93 client can't open them, so can't re-wrap them, and the
-    reference's `e2e rotate` replaces such a keyring only with `--yes`. Sealed bundles and
-    archives written before v0.93 can't be read. The reference's CHANGELOG tells operators to
-    export old epoch keys with the old binary first. *Question:* should the spec have an
-    Upgrading note for this, or state that the loss is accepted?
-
-11. **Which block `version` a grant carries** (§C.8; VECTORS-PROPOSED: "The block `version` a
-    conforming token carries isn't stated; §I.14 uses 3"). The reference mints version 3 and
-    accepts 3 to 6 (`internal/grant/biscuit.go`), refusing scopes, public keys and third-party
-    blocks by their fields, not by the version. *Question:* should §C.8 say that a grant's
-    blocks are version 3 when minted, and that a consumer accepts any version Biscuit defines
-    whose block carries only what §C.8 allows?
-
-12. **§I.12's parenthetical hash** (§I.12: "the `keyring` entry whose `c`, with that `wrapped` in
-    full (sha-256 `b61ca031…`), is"). The hash is of `c` with `wrapped` in full, not of
-    `wrapped`, which the sentence's order suggests. The reference reproduces it as `c`'s.
-    *Question:* could it read "whose `c` (with that `wrapped` in full; `c`'s sha-256
-    `b61ca031…`) is"?
-
-13. **§I.24 row 2's wording** (§I.24: "the authority block of I.21's token whose root block
-    string isn't canonical (`sub` first)"). §I.21 now says "(`sub` before `aud`)". The value is
-    the same token. *Question:* could I.24 use §I.21's words?
-
-14. **A malformed grant at a live public namespace** (was v0.92 Open 1; §6.2 "Only request-shape
-    errors ... may come before step 1 ... a grant's request-shape `401`s of §C.2 item 1", §7 "Reads
-    of a public namespace ... ignore any grant", §C.8 "on every request that doesn't ignore the
-    grant", §8.5). Unchanged in v0.93, which adds `aud` to item 1's `401`s. A purged namespace
-    answers a bearer that doesn't decode, one for another deployment, and one over `rulesPerGrant`
-    before its `410`, "even where the namespace was public" (`PurgedGrantShape`, which decodes under
-    the deployment's origin as `aud`; `TestV092PurgedGrantShapeFirst` covers the parse and `413`
-    cases), and the index now does too. At a live public namespace the reference still ignores an
-    unusable grant at a read that doesn't need one and answers as to no credentials
-    (`readerCheckURL`), the `413` and another deployment's grant included. *Question:* is that the
-    intended reading of §7 with §C.8, so that "may come before step 1" is permission, used at a
-    purged namespace because nothing is left to tell?
-
-15. **`/ns/{ns}/rev/{ns_id}/r/{name}`: which check comes first** (was v0.92 Open 3; §7.4, §7
-    step 4, HTTP-84, scenarios 102 and 117). Unchanged in v0.93. The reference checks the reader
-    as at any resource URL (`401` without credentials in a private namespace, `404` for a grant
-    that may not read the name, before anything is looked up), then whether `ns_id` is in the
-    namespace's own chain (`404`), then the row, judged on its revision for a reader whose rules
-    read `/doc`. A reader judged by name alone so gets the same `404` for an `ns_id` of another
-    chain and for a name it may not read, but a request without credentials in a private
-    namespace learns nothing either way (`401`). The answer's `404` carries the resource's tags
-    and `heads:{ns}`, as a short-cached `404` of the resource's other URLs carries theirs.
-    *Question:* is the reader's check before the chain's, as at `/r/{ns}/{name}/rev/{id}`, the
-    intended order?
-
-16. **Rows that SQLite may number again** (was v0.92 Open 5; §5, §8.5; not observable). Unchanged
-    in v0.93. A purge-ns deletes the rows of the namespace's last entries, so a later row may take
-    a deleted row's seq on SQLite (whose integer keys reuse the largest freed one). The reference
-    keys no stored record on a deleted entry's seq (the second CDN purge of the purge-ns goes
-    unkeyed, `cdn_repurge`) and flushes its caches keyed by seq or resource (namespace documents,
-    data keys) after such a purge, a read that began before it caching nothing more. Recorded for
-    implementers rather than as a question: §5 could note that a namespace purge frees numbers a
-    deployment may give again.
-
-17. **What `unavailable` covers** (was v0.92 Open 6; §5, §12.1, Grant scope scenario 111).
-    Unchanged in v0.93. The reference has no storage tier beyond its database and blob files, so
-    it answers `503` (`unavailable`, `Retry-After: 5`, `no-store`) where the database itself can't
-    be reached: a connection that can't be opened or is lost, from the transaction's start to any
-    statement in it, for every request (a typed error, `core.UnavailableError`, that any future
-    tier returns too); before v0.91 those were `500`. It never ends a log page early (§7.1
-    Paging): its pages end only at their bounds. *Question:* is a database outage the "storage
-    the answer needs can't be reached for now" §5 means, so that `500` is kept for faults that
-    waiting won't mend?
-
-18. **Sealings from an earlier draft** (was v0.92 Open 7; §1 earlier drafts, CONF-6, §E.2.2 Stored
-    once, §E.2.1, Encryption scenario 83). Unchanged in v0.93. The reference discards the blob
-    sealings of an earlier draft when it starts, and re-seals a resource's stored rows on their
-    next read, under the epoch their `kid` names; §E.2.2 has sealed bytes "produced once, stored,
-    and served identically forever". *Question:* does "a deployment may refuse or discard such
-    data" allow converting a row instead, so that the same `ETag` (`"{id}.{e}"`) then names
-    other bytes?
-
-19. **`schema` on a head entry at E3** (was v0.92 Open 8; §7.4 Entries, §8.3 Limits of purge,
-    HTTP-82). Unchanged in v0.93: `schema` is a hint a verifying consumer checks, entries
-    written before v0.91 lack it, and it is "absent where it has none and at E3". The reference
-    stores it whatever the level and leaves it out when it serves the entry if the namespace's
-    current level is E3, and a batch entry records a per-resource map of them, each placed on its
-    head item when served. *Question:* is the current level meant; and should §7.4 say that a
-    batch keeps one `schema` per resource?
-
-20. **What "once a view has been served" is** (was v0.92 Open 9; §8.3 CDN, §7.9 URLs and Cost,
-    Filtered reads scenario 89). Unchanged in v0.93. The reference records service of a view
-    durably, at admission, bearer reads included, and an archive restore still clears `ns:{ns}`
-    once a view is recorded, though "archive restores ... needn't clear them". *Question:* is
-    admission what "served" means; and is a restore's clearing harmless, or to be dropped?
-
-21. **An operator-declared trusted network** (§7 Transport; follows Open 1). A deployment that
-    runs the origin and its callers as pods on a cluster network has no TLS between them unless
-    it adds certificates to every pod or a mesh, and v0.93 then drops every grant, refuses an
-    `http` origin that isn't loopback, and has clients refuse to send. The reference now offers
-    `serve --trust-plain-http-from CIDR` (credentials over plain http from a TCP peer in the
-    range are kept, `X-Forwarded-For` never consulted; with a range, `--origin` may be `http`) and
-    a client opt-in (`--allow-insecure-credential-transport`), both off by default and logged as
-    deviations (Deviations, below). Encrypting meshes (WireGuard between nodes, a mesh's mTLS)
-    protect such traffic without the origin seeing TLS; some meshes already hand requests to
-    the origin over loopback from a sidecar, which conforms as it is. *Question:* should the spec
-    allow an operator-declared trusted network (named address ranges whose traffic the operator
-    protects otherwise) as a conforming exception to "treat as absent", and to the https rule of
-    a canonical origin; and if so, what must the operator declare, and may clients send to it
-    over plain http only on the same declaration?
-
-22. **A transition for grants issued before `aud`** (§C.1 "a root block MUST carry `aud`", §C.2
-    item 1). v0.93 makes every grant minted before it `401` at once, with no period in which old
-    and new grants both work, so a deployment must re-mint and redistribute every grant at the
-    moment it upgrades. The reference offers `serve --accept-grants-without-aud-until TIME`
-    (with `index` and `dav`): until TIME, by the deployment's clock, a bearer whose root block has
-    no `aud` is accepted and logged; one whose `aud` names another deployment is `401`
-    throughout; after TIME the option has no effect, grants already seen included
-    (`TestAudGrace`, `grantcheck.TestMissingAudUntil`). It is a deviation (Deviations, below).
-    *Question:* should the spec define such a transition, time-bounded and with another
-    deployment's `aud` always refused, or say that none is allowed?
+8. **Archive restores and `ns:{ns}`** (the restore half of v0.93 Open 20; §8.3 CDN, §8.6). v0.94
+   settles "served" as "a request admitted under its prefix", which the reference records. An
+   archive restore still clears `ns:{ns}` once a view is recorded, though §8.6 has "archive
+   restores ... needn't clear them". *Question:* is a restore's clearing harmless, or to be
+   dropped?
 
 ## Reference gaps
 
-Where the reference does less than v0.93 says, or computes something the text defines otherwise.
+Where the reference does less than v0.94 says, or computes something the text defines otherwise.
 They are not questions, so the count above leaves them out; each is the implementation's to
 close.
 
@@ -261,39 +135,135 @@ close.
    the purge is deleting, with no foreign key to stop it. A per-namespace record of authors, as
    `ns_grants` is of grants, plus a lock on reuse, would close it.
 
-5. **Transport outside `serve`** (§7 Transport, HTTP-85; v0.93 Open 1). Origins, edges and
-   services treat a credential that reaches them over plain http, other than over loopback, as
-   absent. The reference does so in `serve` only. The index and dav services take no TLS
-   certificate and keep such credentials, so behind a proxy on another host they need a TLS
-   sidecar, or a proxy on their own host, to conform.
+5. **Transport outside `serve`** (§7 Transport, HTTP-85; was v0.93 Open 1). Origins, edges and
+   services treat a credential that reaches them over plain http, other than over loopback, a
+   Unix-domain socket or their own declared network, as absent. The reference does so in `serve`
+   only (`--declared-network`). The index and dav services take no declared network and keep such
+   credentials, so behind a proxy on another host they need a TLS sidecar, or a proxy on their own
+   host, to conform.
 
-6. **Namespace-key `alg` case** (§C.4 "`alg: "Ed25519"`", §12.10 "one of another `alg` is
-   refused"). The reference accepts a namespace key whose `alg` is `Ed25519` in any case
-   (`strings.EqualFold` in `internal/grant/keys.go` and `internal/janitor/janitor.go`), and its
-   capacity tools (`cmd/capacity`) write `"ed25519"` into namespace documents. The text names
-   one spelling, so a new namespace document with another is `422` (`invalid`); documents
-   already written with `"ed25519"` would have to stay readable.
+6. **Namespace-key `alg` case** (§C.4 "`alg: "Ed25519"`", §12.10 "one of another `alg`, compared
+   exactly, is refused", v0.94). The reference accepts a namespace key whose `alg` is `Ed25519` in
+   any case (`strings.EqualFold` in `internal/grant/keys.go` and `internal/janitor/janitor.go`),
+   and its capacity tools (`cmd/capacity`) and many tests write `"ed25519"` into namespace
+   documents. v0.94's "compared exactly" makes a new namespace document with another spelling
+   `422` (`invalid`); documents already written with `"ed25519"` would have to stay readable.
 
-## Deviations
+7. **Converting an earlier draft's sealed rows** (§E.2.2 Stored once, Reading this spec, Encryption
+   scenario 95; was v0.93 Open 18). v0.94 allows converting a row an earlier draft sealed "if the
+   resource's cache tags are purged before the converted bytes are served, and a conditional read
+   naming the row's `ETag` gets the converted bytes (`200`), never `304`". The reference re-seals
+   such a row on its next read (`storedRes`, `storedNS` in `internal/core/sealed.go`) under the
+   epoch its `kid` names, so the same `ETag`, but purges no tag first and answers a conditional
+   read naming that `ETag` `304` like any other. Closing it needs a tag purge before the converted
+   bytes are served and a record of converted rows that keeps their `ETag` from `304` (or
+   discarding such rows instead, as the earlier-drafts rule also allows).
 
-Operator opt-ins by which the reference does what v0.93 forbids, for a deployment whose network
-is otherwise protected. Each is off by default and logged at startup; a conforming deployment
-uses none. They are not questions, so the count above leaves them out; Open 21 and 22 ask
-whether the spec should allow them.
+8. **`serve`'s service proxies and declared networks** (§7 Transport, TOOLS §11). `serve --index`
+   and the playground's tree proxy forward `Authorization` only over https or to loopback
+   (`internal/server/serviceproxy.go`); they take no `--plain-http-origin`, so a core proxying to
+   an index over plain http in its declared network forwards no grant, and private searches through
+   it read as without one.
 
-1. **`serve --trust-plain-http-from CIDR`** (§7 Transport; Open 21). Credentials over plain http
-   from a TCP peer in one of the ranges are kept, where §7 has them treated as absent; with a
-   range, `--origin` may be `http` on any host. The peer is the connection's address, never a
-   forwarding header (`TestPlainCredentialsTrusted`).
+## Settled in v0.94
 
-2. **`--allow-insecure-credential-transport`** (§7 Transport, TOOLS §11; Open 21), on every
-   command that takes `--bearer`; `client.WithInsecureCredentialTransport` in Go and
-   `allowInsecureCredentialTransport` in the TypeScript client. A client sends credentials over
-   plain http to any host, and reads its deployment's operator keys so (a `jwks_uri` on another
-   host still needs https or loopback).
+v0.94 answers the 22 notes open from v0.93, adopting the reference's two opt-ins (Open 21 and 22)
+in a stricter form, so they are no longer deviations: the Deviations list is gone. Its change log
+names most answers ("Notes"); the rest were found by reading the v0.94 text and CONFORMANCE against
+it. "n" below means v0.93 Open n. By the reference's reading 20 notes are settled (note 20 only in
+part); 6, 16 and the rest of 20 stay open, carried above as v0.94 Open 6 to 8. Note 18's answer
+leaves Reference gap 7; gap 5 is reworded for declared networks, gap 6 re-quoted, and gap 8 is
+new.
 
-3. **`--accept-grants-without-aud-until TIME`** (§C.1; Open 22), of `serve`, `index` and `dav`.
-   Until TIME a bearer without `aud` is accepted; another deployment's `aud` never is.
+- **1** (where "treat as absent" applies): §7 Transport: "but one over loopback ..., a
+  Unix-domain socket or a declared network"; "A hop is in it when its connection's own TCP peer
+  address is in a range and it arrived over the protecting mesh, tunnel or link; a forwarding
+  header (`X-Forwarded-For`, `Forwarded`) never counts"; Grant scope scenario 128. Changed:
+  `cmd/patchlog/transport.go` (`serve --declared-network`, which replaces
+  `--trust-plain-http-from`), `TestPlainCredentialsDeclared`. The index and dav still keep such
+  credentials (Reference gap 5).
+- **2** (foreign origins and `https`): §3.5 "`origin` ... `https` or on loopback (one recorded
+  before v0.93 is kept as recorded)"; ID-6. Changed: `internal/sig/sig.go`
+  (`RecordedOrigin`), `internal/server/request.go` (a `source.origin` over plain http to another
+  host is `400`), `internal/bundle/import.go` (an import refuses a bundle whose origin it would
+  record so). Stored entries are untouched, as verifiers read them.
+- **3** (what `aud` looks like): §C.1 "`aud`: ... a string ... A string of any other form simply
+  names another deployment". Changed: `internal/grant/grant.go` (`Block.HasAud`): any string is an
+  `aud`, an empty one included, refused by the comparison as another deployment's; a non-string
+  is a form error, `401` either way (`TestAcceptMissingAud`, `TestGatewayMissingAud`).
+- **4** (which URLs are alike for every reader): §9 now lists them: "a sealed revision or
+  namespace document, a sealed grant (`/ns/{ns}/grants/{gid}`), a sealed or end-to-end blob, an
+  end-to-end snapshot, the unfiltered namespace log's sealed ranges, and an index result sealed
+  whole. Filtered answers ... stay `private, no-cache`". The reference's list was exactly this
+  (`TestV093SealedLifetimes`); no change.
+- **5** (`Clear-Site-Data` across origins): §C.5.4 "so a browser that applies it also drops its
+  stored responses ...; clients don't rely on it (TOOLS §11)"; TOOLS §11 "best effort when called
+  from another origin. Forget held grants and keys, and clear the client's own caches anyway".
+  Changed: `clients/typescript/patchlog.ts` (`signOut({ edgeGrantPrefixes })`, `clearCaches()`,
+  and a token source returning another token clears them), `internal/client/signout.go`
+  (`Client.SignOut`, `Keys.Forget`).
+- **7** (whose keyring signatures a client trusts): §E.3.2 "for the namespace the entry's `kid`
+  names, or for every namespace of the deployment"; TOOLS §11 Keys; Encryption scenario 92. The
+  reference's `--trusted-signer [NS=]FILE` already did both, an admin trusting its own
+  `--admin-key` at the deployment it signs for; no change.
+- **8** (private key formats): TOOLS §11 "Private key files are JWKs: an `AKP` key carries its
+  seed in `priv` (RFC 9964), X-Wing's 32 bytes or ML-DSA-65's ξ; an `OKP` key carries `d`". The
+  reference wrote and read these already. Changed: `internal/grant/grant.go` (`ParseSeed`), so
+  grant signing key files (`grant mint --key-file`, `--grant-key-file`) take the `OKP` JWK too,
+  beside a bare seed.
+- **9** (a recipient of another suite): §G.5.1.1 "a reader skips a recipient with another
+  `suite` ..., and a bundle with no recipient it can open can't be opened"; Encryption scenario
+  94. The reference skipped it already (`seal.TestV093OtherSuiteRecipientNotOpened`); no change.
+- **10** (history across the wrap change): Reading this spec, Upgrading to v0.93: "lost unless
+  their keys are first exported with an earlier implementation". The reference's CHANGELOG said
+  so already; no change.
+- **11** (block version): §C.8 Block version: "Blocks are minted at Biscuit version 3. A verifier
+  accepts any version Biscuit defines, refusing a block by what it carries". The reference already
+  minted 3 and accepted 3 to 6 (`internal/grant/biscuit.go`); no change.
+- **12** and **13** (§I.12's parenthetical, §I.24 row 2): reworded in v0.94 as asked; the values
+  are unchanged.
+- **14** (a malformed grant at a live public namespace): §6.2 "A request that ignores the grant
+  (§7) gets none of the grant's, a `413` included, except at a purged namespace (§8.5)"; Grant
+  scope scenario 131. The reference already did so at the origin and the index; a test was added
+  (`TestV094IgnoredGrantShape`).
+- **15** (`/ns/{ns}/rev/{ns_id}/r/{name}`'s order): §7.4 "the read check for the URL, its rules on
+  `/doc` set aside, comes before `ns_id` and the row are looked up"; Grant scope scenario 132. The
+  reference already did (`ResourceAt`); a test was added (`TestV094ResourceAtReaderFirst`).
+- **17** (what `unavailable` covers): §5 "Storage that can't be reached for now, the database
+  included, answers `503` ... A fault that waiting won't mend is `500`". The reference's reading;
+  no change.
+- **18** (sealings from an earlier draft): §E.2.2 Stored once "A row an earlier draft sealed MAY
+  be converted instead, if the resource's cache tags are purged before the converted bytes are
+  served, and a conditional read naming the row's `ETag` gets the converted bytes (`200`), never
+  `304`". The reference converts without either condition: Reference gap 7.
+- **19** (`schema` at E3): §7.4 "absent where it has none and while the namespace is at E3,
+  whatever the level it was written at", and a batch's "one per resource, each on its head item".
+  The reference's reading; no change.
+- **20**, in part (what "once a view has been served" is): §8.3 "(a request admitted under its
+  prefix, §7.9)", the reference's reading. The restore half stays open (v0.94 Open 8).
+- **21** (an operator-declared trusted network): §7 Transport's declared network, as above, and
+  "Clients, services and tools never send a credential over plain `http`, nor trust keys read so
+  ..., but to loopback, or to an origin each is configured for with its declared network's
+  ranges, that origin alone (a `jwks_uri` outside it never) and only at an address in those
+  ranges, never by default for every host"; a canonical origin `http` "where every client reaches
+  the deployment from within its declared network, its host a name no other deployment uses";
+  Grant scope scenarios 127 and 128. Changed: the blanket client opt-in is gone.
+  `internal/client/transport.go` (`WithPlainHTTPOrigin`, `PlainHTTPOrigins`: the request goes
+  through a transport that dials directly and keeps a connection only at an address in the
+  ranges), `--plain-http-origin ORIGIN=CIDR` on every command that takes `--bearer`
+  (`internal/bundle/cli.go`), routed in `search`, dav's index reads and the exporter's
+  sealed-grant reads too; the TypeScript client's `plainHttpOrigins` (v0.94 Open 4).
+- **22** (a transition for grants from before `aud`): §C.1 Grants from before `aud`; Grant scope
+  scenario 133. Changed: `internal/core/audtransition.go` and migrations SQLite 036 / Postgres
+  038 (the upgrade time, recorded once), `serve --accept-grants-without-aud-until` clamped to the
+  upgrade plus the longest `maxTtl` of the keys then in force (logged at startup), each
+  acceptance logged on every verification path (`verifyGrant`), only for a key then in force with
+  a `maxTtl` and an `exp` within it, edge grants expiring by the end (`TestAudTransition`,
+  `TestAudTransitionEdgeGrant`); services follow the core (`index --follow-aud-transition`, the dav
+  gateway passing such grants on), and lost their own flag (v0.94 Open 1 to 3).
+- **Vectors** (§I.28): "Every value of this addendum is the reference's, but I.21's tokens other
+  than the last two". `testdata/candidates.json` became `addendum_i26.json`, and nothing calls
+  §I.24 and §I.26 candidates (TESTVECTORS.md).
 
 ## Settled in v0.93
 
