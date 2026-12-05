@@ -30,10 +30,12 @@ func (s *Server) nsGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.Private {
 		// Not the immutable class: no shared cache, edge included, keeps
-		// a copy (§C.3.1, §9).
-		w.Header().Set("Cache-Control", "private, max-age=300")
+		// a copy, and a browser revalidates it (§C.3.1, §9).
+		w.Header().Set("Cache-Control", ccPrivate)
 		w.Header().Set("CDN-Cache-Control", "no-store")
 		w.Header().Set("Surrogate-Control", "no-store")
+	} else if g.JWE != "" {
+		s.cacheCiphertext(w, r, ccImmutable, g.Public, "ns:"+ns)
 	} else {
 		s.cache(w, r, ccImmutable, g.Public, "ns:"+ns)
 	}
@@ -111,7 +113,11 @@ func (s *Server) nsRev(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	s.cache(w, r, ccImmutable, info.Public, "ns:"+ns)
+	if info.JWE != "" {
+		s.cacheCiphertext(w, r, ccImmutable, info.Public, "ns:"+ns)
+	} else {
+		s.cache(w, r, ccImmutable, info.Public, "ns:"+ns)
+	}
 	// A sealed document's tag names the epoch in force at ns_id (§7.4,
 	// §E.2.2).
 	tag := quote(id)

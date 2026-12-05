@@ -182,7 +182,7 @@ func TestAuthReads(t *testing.T) {
 	reader := e.grant(f.issuer, "user:r", []string{"sec"}, []string{"read"})
 	h := e.get("/r/sec/a", reader)
 	expect(t, h, 302)
-	if cc := h.H.Get("Cache-Control"); cc != "private, max-age=0" || h.H.Get("CDN-Cache-Control") == "" {
+	if cc := h.H.Get("Cache-Control"); cc != "private, no-cache" || h.H.Get("CDN-Cache-Control") == "" {
 		t.Fatalf("private head cache %v", h.H)
 	}
 	expect(t, e.get("/ns/sec", reader), 302)

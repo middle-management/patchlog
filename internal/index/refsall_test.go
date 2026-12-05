@@ -126,7 +126,7 @@ func TestRefsAcrossNamespaces(t *testing.T) {
 	if a2 := h[1].(map[string]any); fmt.Sprint(a2["refs"]) != "[map[path:/trigger ref:"+x+"#t-1]]" {
 		t.Errorf("a2 %v", a2)
 	}
-	if r.header.Get("Cache-Control") != "private, max-age=300" || r.header.Get("CDN-Cache-Control") != "no-store" ||
+	if r.header.Get("Cache-Control") != "private, no-cache" || r.header.Get("CDN-Cache-Control") != "no-store" ||
 		r.header.Get("Cache-Tag") != "idx:pa,idx:pub,r:pa/a1,r:pa/a2,r:pub/p1" || r.header.Get("X-Namespace-Revision") != amyAt {
 		t.Errorf("headers %v", r.header)
 	}

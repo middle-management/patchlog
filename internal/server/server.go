@@ -353,10 +353,30 @@ const (
 	ccPruned    = "public, max-age=3600"
 )
 
+// ccPrivate is a private namespace's answer downstream (§9, v0.93): a
+// browser may store it, but revalidates it before every reuse, so a 304
+// is answered only where the request's own grant or cookie still gets it.
+const ccPrivate = "private, no-cache"
+
 // cache sets Cache-Control for a class, public or private (§9), and the
 // cache tags. A private response gets the edge directives of s.edge: edge
 // lifetimes for a read the verifying edge verified, no-store otherwise.
+// Downstream it is private, no-cache (ccPrivate).
 func (s *Server) cache(w http.ResponseWriter, r *http.Request, class string, public bool, tags ...string) {
+	s.cacheAs(w, r, class, public, false, tags...)
+}
+
+// cacheCiphertext is cache for a body that is ciphertext only and alike
+// for every reader its URL admits, such as a sealed revision, namespace
+// document, grant, namespace log range or blob (§9, §E.2.2): opening it
+// needs keys (§E.2.3), so a private one keeps a browser lifetime no longer
+// than its public class's instead of revalidating. Never a resource's log
+// range or long-poll answer, which §7.9 filters in place.
+func (s *Server) cacheCiphertext(w http.ResponseWriter, r *http.Request, class string, public bool, tags ...string) {
+	s.cacheAs(w, r, class, public, true, tags...)
+}
+
+func (s *Server) cacheAs(w http.ResponseWriter, r *http.Request, class string, public, cipher bool, tags ...string) {
 	if v := viewedOf(r); v != nil && v.private {
 		// An unrestricted reader's /ns/{ns} cookie at a view's URL
 		// (viewContent): no cache keeps it for the view's readers.
@@ -370,17 +390,22 @@ func (s *Server) cache(w http.ResponseWriter, r *http.Request, class string, pub
 		public = false
 	}
 	h := w.Header()
-	if public {
+	switch {
+	case public:
 		h.Set("Cache-Control", class)
-	} else {
+	case cipher:
 		switch class {
 		case ccImmutable:
 			h.Set("Cache-Control", "private, max-age=300")
 		case ccShort:
 			h.Set("Cache-Control", "private, max-age=5")
 		default:
-			h.Set("Cache-Control", "private, max-age=0")
+			h.Set("Cache-Control", ccPrivate)
 		}
+	default:
+		h.Set("Cache-Control", ccPrivate)
+	}
+	if !public {
 		s.edge.Private(h, r, strings.TrimPrefix(class, "public, "))
 	}
 	if len(tags) > 0 {
@@ -437,7 +462,13 @@ func resTags(ns, name string) []string { return []string{"ns:" + ns, "r:" + ns +
 func (s *Server) writeLog(w http.ResponseWriter, r *http.Request, lg *core.Log, ns string, tags []string) {
 	switch lg.Status {
 	case 200:
-		s.cache(w, r, ccImmutable, lg.Public, tags...)
+		if lg.Sealed && lg.Range != "" {
+			// A namespace range's one JWE, alike for every reader of the
+			// unfiltered URL (§9).
+			s.cacheCiphertext(w, r, ccImmutable, lg.Public, tags...)
+		} else {
+			s.cache(w, r, ccImmutable, lg.Public, tags...)
+		}
 		if lg.More {
 			w.Header().Set("X-Log-Next", lg.Last)
 		}

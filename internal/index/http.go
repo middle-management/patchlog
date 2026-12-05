@@ -30,8 +30,14 @@ const (
 	ccHeadPointer = "public, max-age=0, s-maxage=1, stale-while-revalidate=5"
 	ccImmutable   = "public, max-age=86400, s-maxage=31536000, immutable"
 	ccPrivatePtr  = "private, no-store"
-	ccPrivateImm  = "private, max-age=300"
-	cdnImmutable  = "max-age=31536000"
+	// ccPrivateImm is a private namespace's result downstream: stored, but
+	// revalidated before every reuse (§9, SERVICES §A.4, v0.93).
+	ccPrivateImm = "private, no-cache"
+	// ccSealedImm is a private result that is one JWE, ciphertext only and
+	// the same for every reader of its view's URL: it keeps a lifetime
+	// (§9, §E.2.6).
+	ccSealedImm  = "private, max-age=300"
+	cdnImmutable = "max-age=31536000"
 )
 
 var validNS = client.ValidNSName
@@ -1360,12 +1366,18 @@ var errUnjudged = fmt.Errorf("%w: a revision's epoch isn't judged yet", errPurge
 var errAccessChanged = fmt.Errorf("%w: the reader's read access changed", errPurgedSince)
 
 // setResultHeaders sets a result's headers: a private one gets edge
-// lifetimes only for a read the verifying edge verified (§9).
-func (ix *Index) setResultHeaders(w http.ResponseWriter, r *http.Request, a *access, at, tags string) {
-	if a.public {
+// lifetimes only for a read the verifying edge verified (§9), and a
+// browser lifetime only where it is one JWE (sealed).
+func (ix *Index) setResultHeaders(w http.ResponseWriter, r *http.Request, a *access, at, tags string, sealed bool) {
+	switch {
+	case a.public:
 		w.Header().Set("Cache-Control", ccImmutable)
-	} else {
+	case sealed:
+		w.Header().Set("Cache-Control", ccSealedImm)
+	default:
 		w.Header().Set("Cache-Control", ccPrivateImm)
+	}
+	if !a.public {
 		ix.opt.Edge.Private(w.Header(), r, cdnImmutable)
 	}
 	w.Header().Set("Cache-Tag", tags)
@@ -1376,7 +1388,7 @@ func (ix *Index) setResultHeaders(w http.ResponseWriter, r *http.Request, a *acc
 // e2e namespace the JWE (application/jose), or for a resource-restricted
 // reader the JSON with per-hit sealed values, with its Cache-Tag.
 func (ix *Index) writeStored(w http.ResponseWriter, r *http.Request, a *access, at string, st derived.Stored) {
-	ix.setResultHeaders(w, r, a, at, st.Tags)
+	ix.setResultHeaders(w, r, a, at, st.Tags, !st.JSON)
 	if st.JSON {
 		w.Header().Set("Content-Type", "application/json")
 	} else {

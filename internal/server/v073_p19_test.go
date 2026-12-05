@@ -327,7 +327,7 @@ func TestV073BranchesOfPurgedNamespace(t *testing.T) {
 	if r.Str("head") != head {
 		t.Errorf("head %q, want the purge-ns entry %s", r.Str("head"), head)
 	}
-	if cc := r.H.Get("Cache-Control"); cc != "private, max-age=0" && cc != ccLong {
+	if cc := r.H.Get("Cache-Control"); cc != "private, no-cache" && cc != ccLong {
 		t.Errorf("Cache-Control %q", cc)
 	}
 	if r.H.Get("Cache-Tag") != "ns:sec" {

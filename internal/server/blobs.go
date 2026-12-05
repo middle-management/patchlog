@@ -140,15 +140,26 @@ func (s *Server) blobEpochGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.Close()
-	s.serveBlob(w, r, ns, name, quote(bid+"."+ep), b)
+	s.serveBlobAs(w, r, ns, name, quote(bid+"."+ep), b, true)
 }
 
 // serveBlob writes a blob answer (§7.8 Reading) with ETag etag for a 200.
 func (s *Server) serveBlob(w http.ResponseWriter, r *http.Request, ns, name, etag string, b *core.Blob) {
+	s.serveBlobAs(w, r, ns, name, etag, b, false)
+}
+
+// serveBlobAs is serveBlob; sealed says the bytes are a sealed blob's (an
+// end-to-end one's are too, by its type),
+// ciphertext only and the same for every reader (§9, §E.2.2).
+func (s *Server) serveBlobAs(w http.ResponseWriter, r *http.Request, ns, name, etag string, b *core.Blob, sealed bool) {
 	switch {
 	case b.Status == 200:
 		// Immutable, with the resource's tags (§9); ranges are 206.
-		s.cache(w, r, ccImmutable, b.Public, resTags(ns, name)...)
+		if sealed || b.Type == core.SealedBlobType {
+			s.cacheCiphertext(w, r, ccImmutable, b.Public, resTags(ns, name)...)
+		} else {
+			s.cache(w, r, ccImmutable, b.Public, resTags(ns, name)...)
+		}
 		w.Header().Set("ETag", etag)
 		ct := b.Type
 		if strings.HasPrefix(ct, "text/") {

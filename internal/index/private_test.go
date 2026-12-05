@@ -65,7 +65,7 @@ func TestPrivateNamespace(t *testing.T) {
 	}
 	r = x.raw(at, bob)
 	// No verifying edge (§9): no shared cache keeps a private result.
-	if r.status != 200 || r.header.Get("Cache-Control") != "private, max-age=300" || r.header.Get("CDN-Cache-Control") != "no-store" {
+	if r.status != 200 || r.header.Get("Cache-Control") != "private, no-cache" || r.header.Get("CDN-Cache-Control") != "no-store" {
 		t.Fatalf("at: %d %v", r.status, r.header)
 	}
 	if got := strings.Join(resources(r.body), ","); got != "a,b,c" {

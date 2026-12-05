@@ -254,7 +254,7 @@ func TestV046EdgeGrants(t *testing.T) {
 	expect(t, h, 302)
 	rev := e.do(req{method: "GET", path: h.H.Get("Location"), hdr: cookieHdr(rc)})
 	expect(t, rev, 200)
-	if rev.H.Get("Cache-Control") != "private, max-age=300" || rev.H.Get("CDN-Cache-Control") != "no-store" {
+	if rev.H.Get("Cache-Control") != "private, no-cache" || rev.H.Get("CDN-Cache-Control") != "no-store" {
 		t.Fatalf("cache %v", rev.H)
 	}
 	expect(t, e.do(req{method: "HEAD", path: "/r/sec/a", hdr: cookieHdr(rc)}), 302)
@@ -335,7 +335,7 @@ func TestV046EdgeGrantsBehindEdge(t *testing.T) {
 		maps.Copy(h, hdr)
 		rev := e.do(req{method: "GET", path: path, hdr: h})
 		expect(t, rev, 200)
-		if rev.H.Get("Cache-Control") != "private, max-age=300" || rev.H.Get("CDN-Cache-Control") != "no-store" || rev.H.Get("Surrogate-Control") != "no-store" {
+		if rev.H.Get("Cache-Control") != "private, no-cache" || rev.H.Get("CDN-Cache-Control") != "no-store" || rev.H.Get("Surrogate-Control") != "no-store" {
 			t.Fatalf("%v: cache %v", hdr, rev.H)
 		}
 	}
@@ -344,7 +344,7 @@ func TestV046EdgeGrantsBehindEdge(t *testing.T) {
 	h[edge.DefaultPrefixHeader] = "/r/sec"
 	rev := e.do(req{method: "GET", path: path, hdr: h})
 	expect(t, rev, 200)
-	if rev.H.Get("Cache-Control") != "private, max-age=300" || rev.H.Get("CDN-Cache-Control") != "max-age=86400, s-maxage=31536000, immutable" {
+	if rev.H.Get("Cache-Control") != "private, no-cache" || rev.H.Get("CDN-Cache-Control") != "max-age=86400, s-maxage=31536000, immutable" {
 		t.Fatalf("cache %v", rev.H)
 	}
 	// A cookie under another kid, as a service's, or in the v0.49 format,
