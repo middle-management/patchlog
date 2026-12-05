@@ -223,6 +223,16 @@ cookie, on every request.
   private responses carry `Cache-Control: private, …` plus `CDN-Cache-Control: no-store` and
   `Surrogate-Control: no-store`, so no shared cache stores them. Public and sealed responses
   are unchanged.
+- **In the browser** (v0.93), private plaintext is `Cache-Control: private, no-cache`: the browser
+  may keep it but revalidates it before every reuse, and the origin answers a conditional read
+  (`If-None-Match`, `If-Modified-Since`) `304` only after the request's own grant or cookie passes
+  the read check again; without one it is `401`, for a reader who may not read the resource
+  `404`, never the stored copy. A body that is ciphertext only and the same for every reader of
+  its URL (a sealed revision, namespace document, grant, namespace log range or blob, an
+  end-to-end blob or snapshot, an index's whole sealed result) keeps a lifetime
+  (`private, max-age=300` for the immutable class), since opening it needs keys. A resource's log
+  range never does: §7.9 filters it in place. Until v0.93 private plaintext was
+  `private, max-age=300`, reused without asking.
 - **With a verifying edge**, give `patchlog serve` the secret it shares with the edge:
   `--edge-secret FILE` (the file's content, surrounding whitespace ignored). Once the edge has
   checked a request's edge grant (below), it forwards it with the secret in `--edge-header`
@@ -340,8 +350,10 @@ Pages on another origin call it with `credentials: "include"`: list them with
 `Access-Control-Allow-Credentials: true` and `Vary: Origin`, even when `--cors-origin` is `*`,
 and makes the cookies `SameSite=None` (otherwise `Lax`). `DELETE /edge-grants?prefix=…` (v0.48;
 `prefix` repeatable, as `prefixes` returned them) withdraws them at sign-out: `204`, `no-store`,
-an expired cookie of the same name and attributes per prefix (a repeated one once), no grant
-needed, and the same with authentication disabled, so sign-out works either way. No `prefix`, or
+an expired cookie of the same name and attributes per prefix (a repeated one once), and
+`Clear-Site-Data: "cache"` (v0.93), so the browser also drops what it stored from the origin, no
+grant needed, and the same with authentication disabled, so sign-out works either way. The
+index's own withdrawal answers the same. No `prefix`, or
 one of another form, is `400 bad_input`; `prefix` is the core's one repeatable parameter (§7).
 Only credentialed origins may preflight it, so another site can't sign a reader out. It clears
 the browser's copies only; a copied cookie lasts until it expires.
@@ -749,6 +761,24 @@ sealings' rows in `blob_epochs`, §E.2.2) stay in the database and decide which 
 - **Databases from before blob files** need nothing: their rows keep the bytes in the table
   (`file` is NULL) and are served, copied and collected from there; new bytes go to files. To
   move old bytes out, re-upload them, or leave them until they are collected.
+
+### TLS and plain http (§7 Transport, v0.93)
+
+Credentials travel over TLS on every hop but loopback. `serve` refuses an `--origin` that isn't
+`https`, but for `http` on loopback (`localhost`, `127.0.0.0/8`, `[::1]`), for development; the
+default `http://localhost:8080` is one. Outside `--dev` it treats a credential that reaches it
+over plain http from a peer that isn't loopback as absent: `Authorization`,
+`Source-Authorization`, cookies and the verifying edge's headers are dropped (so a private read is
+`401`, never edge lifetimes), and the first such request is logged. End TLS on the same host (a
+reverse proxy on loopback), or in `serve` itself with `--tls-cert FILE --tls-key FILE` (HTTP/2
+and HTTP/1.1 over TLS) for a proxy, load balancer or edge on another host. The compose stacks run
+`--dev`, where no credential counts.
+
+The Go client (`internal/client`, so every tool and service) and the TypeScript client refuse to
+send a grant (`Authorization`, `Source-Authorization`) or a cookie over plain http to a host that
+isn't loopback (`client.ErrPlainHTTP`, an `InputError` in TypeScript), and read operator keys
+(`GET /`, `jwks_uri`) only over https or loopback. Tests against `httptest` servers on
+`127.0.0.1` are unaffected.
 
 ### HTTP/2
 
@@ -3225,7 +3255,8 @@ The last row is the root: paste its path into a document's `$schema` (or another
   in the process, signed by the 32-byte Ed25519 seed in the file (hex or base64url), so a
   deploy job holding only a key needs no shell and the grant never touches disk. The block is
   what `grant mint --block` takes; without `exp` the grant expires with the import's 10-minute
-  timeout. It is exclusive with `--bearer` and `--bearer-file`.
+  timeout, and without `aud` it is for the deployment at `--api`, whose `GET /` origin it reads
+  first (v0.93). It is exclusive with `--bearer` and `--bearer-file`.
 - **Order and cycles.** A revision can only reference revisions that exist, so the schemas are
   written leaves first, each revision id predicted client-side (§3.3) and pinned by its
   dependents. Documents that reference each other in a cycle can't pin each other: each cycle
@@ -3529,6 +3560,19 @@ copies; browsers' copies remain until their `max-age` expires.
 Grants are Biscuit v3 tokens (§C.8), implemented directly on Biscuit's protobuf schema and
 signature scheme in `internal/grant` (no Biscuit library dependency):
 
+- **`aud`** (v0.93). Every root block carries `aud`, the canonical origin of the deployment the
+  grant is for, exactly as its `GET /` gives it (`serve --origin`). A grant without it, as minted
+  before v0.93, or for another deployment, is `401` on every request that doesn't ignore the
+  grant, with the block forms and before `rulesPerGrant` and the `ns` check (§C.2 item 1), at
+  `POST /edge-grants` too; `aud` in a narrowing block is `401`. Services that verify grants
+  locally (the index, `grant check`, through `internal/grantcheck`) check it against the origin
+  `GET /` of the API they serve (`--api`) gives, read once; the WebDAV gateway refuses a grant for
+  another deployment before asking the core. History is unaffected: stored grants and bundle
+  grant lines from before v0.93 still parse and verify, as verifiers don't check `aud`
+  (§C.3.1). `serve` with authentication on needs an origin (`core.Options.Origin`).
+  `patchlog grant mint` takes the origin as `--aud URL` or the block's `aud`, and refuses a block
+  without either; `schema import --grant-key-file … --grant-block …` adds the `--api`'s origin
+  where the block has none.
 - The authority block carries the root block and each appended block one narrowing block. Every
   block holds exactly one fact, `grant_block("<canonical JSON>")`; the string must be I-JSON and
   equal to its canonical form. Anything else in a block (other facts, rules, checks, scopes,
@@ -3625,10 +3669,11 @@ v0.92 has those no other namespace refers to go too (docs/SPEC-FEEDBACK.md, Refe
 `maxTtl` is judged on the root block alone, `exp − max(now, nbf)`.
 
 ```sh
-# A root grant signed by a key listed in the namespace document (kid "ops-2026")…
-./patchlog grant mint --key <SEED> --block \
+# A root grant signed by a key listed in the namespace document (kid "ops-2026"), for the
+# deployment whose GET / names https://cms.example…
+./patchlog grant mint --key <SEED> --aud https://cms.example --block \
   '{"kid":"ops-2026","sub":"user:bob","ns":["matches"],"can":["read","append"],"exp":"2026-12-31T00:00:00Z"}'
-# --key-file FILE reads the seed (hex or base64url) from a file instead.
+# --key-file FILE reads the seed (hex or base64url) from a file instead; "aud" may go in the block.
 # …narrowed for a translation service.
 ./patchlog grant narrow --grant <TOKEN> --block \
   '{"via":"svc:translator","can":["append"],"rules":[{"op":"writes","within":["/i18n"]}]}'
@@ -3689,7 +3734,7 @@ A root block may list the principal's signing keys, and a client signs each writ
 §C.3's input (tombstones with `tombstone` in place of the patch set):
 
 ```sh
-patchlog grant mint --key "$NSKEY" --block '{"kid":"editors","sub":"ann","ns":["docs"],
+patchlog grant mint --key "$NSKEY" --aud https://cms.example --block '{"kid":"editors","sub":"ann","ns":["docs"],
   "can":["append"],"exp":"…","signers":[{"kid":"ann-1","alg":"Ed25519","pub":"<43 chars>"}]}'
 ```
 
@@ -3714,7 +3759,7 @@ patchlog grant mint --key "$NSKEY" --block '{"kid":"editors","sub":"ann","ns":["
   theirs, and a grant answer an earlier version sealed with `stored` as an array is sealed again
   in the new shape, in the same epoch, the first time it is read, §C.3.1) to readers with
   unrestricted `read`: sealed in sealed namespaces (`pl: { ns, grant }`, stored once), in the
-  clear with `Cache-Control: private` in end-to-end ones, and `410` once the namespace is
+  clear with `Cache-Control: private, no-cache` in end-to-end ones, and `410` once the namespace is
   purged. An operator key authorises only within its `from`–`until` period.
 - `GET /` gives `jwks_uri`, by default `/.well-known/patchlog-keys`: the operator key history
   as a JWK Set, each key with `"patchlog": { "from", "until"? }`. `serve

@@ -23,7 +23,9 @@ const pl = new PatchlogClient({ baseUrl: "https://pl.example", token: grant });
 To hand a less trusted part a weaker grant, narrow it first: a backend hands the browser a
 grant, and the browser passes `await narrowGrant(grant, { via: "svc:widget", can: ["read"] })` on.
 `sealGrant(grant)` stops further narrowing. Minting needs a key, so the backend or `patchlog
-grant mint` does it.
+grant mint --aud <origin>` does it: every grant names its deployment's origin (`GET /`'s
+`origin`) in `aud`, and is `401` anywhere else. The client refuses (`InputError`) to send a grant
+over plain `http` but to loopback, so use an `https` `baseUrl`.
 
 ## Pick the call
 
@@ -48,7 +50,8 @@ grant mint` does it.
 - **`patch` handles 412 (rule 4):** it resends the *same* patches on the new head. Never catch
   `isStale` and send a diff from the new head; that reverts other writers' edits. If a 412
   hides that your first send was written, `patch` and `appendLatest` return that revision
-  (status 200) instead of writing it again (v0.92).
+  (status 200) instead of writing it again (v0.92), but only one your own principal wrote:
+  another writer's identical set has the same id (v0.93).
 - **A resource as of a namespace revision:** `headAt(ns, nsId, name)`.
 - **Nonces (rule 7)** are added where the namespace requires them (`nonce: "auto"`), to blobs too.
 - **Checking answers:** every returned id, log chain and `Repr-Digest` is checked (`verify: true`).

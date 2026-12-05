@@ -11,12 +11,13 @@ in [merging.md](merging.md#merge-over-http).
 | What | How |
 |---|---|
 | Base URL | The deployment origin, e.g. `https://pl.example` (the CLI's `--api` / `$PATCHLOG_API`) |
-| Auth | `Authorization: Bearer <grant>`. Under `serve --dev`, no grant; send `X-Author: <name>` on every write instead, or get `400` |
+| Auth | `Authorization: Bearer <grant>`, over `https` only (plain `http` to loopback alone): never send a grant to an `http://` host that isn't `localhost`/`127.x`/`[::1]`. The grant's root block names the deployment in `aud`, the `origin` of its `GET /`; one for another deployment is `401`. Under `serve --dev`, no grant; send `X-Author: <name>` on every write instead, or get `400` |
 | Resource writes | `PATCH`, `Content-Type: application/json-patch+json` (any other type is `415`) |
 | Other JSON bodies | `Content-Type: application/json` (batches, branch creation, prune) |
 | Ids | 33 characters, `1` + base32 (`1abc…`). Sent **quoted** in `If-Match` / `If-None-Match`, bare in URLs and JSON |
 | Gestures | `Gesture: <id>` and `Undoes: <id>`, both exactly 26 characters of `[a-z2-7]` (128 random bits) that you generate when the action starts |
 | Reads from other namespaces | `Source-Authorization: <grant>` (repeatable), e.g. for a batch's `source` or a blob copy |
+| Private reads in a browser | `Cache-Control: private, no-cache`: revalidate with `If-None-Match`; the `304` comes only while your grant or cookie still reads it. At sign-out call `DELETE /edge-grants?prefix=…` for every prefix held: it answers `Clear-Site-Data: "cache"` |
 | Every write | Exactly one precondition. None is `428`; both is `400` |
 
 Response headers to keep:
