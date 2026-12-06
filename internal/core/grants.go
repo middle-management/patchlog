@@ -115,18 +115,15 @@ func grantSealKey(id ids.ID) string { return id.String() + "/v0.73" }
 // current one (§E.2.2).
 func (t *tx) grantJob(n *nsRow, id ids.ID, plain func() []byte) *sealJob {
 	j := &sealJob{kind: sealGrant, key: grantSealKey(id)}
-	ok, e := t.storedNS(n, j)
-	if ok {
+	if t.stored(n, j) {
 		return j
 	}
-	if !j.reseal { // else fixed by the row stored before v0.81
-		e = t.config(n.configSeq).Epoch
-		var seq sql.NullInt64
-		first, args := t.firstGrantEntry(id[:], n.id, sql.NullInt64{})
-		t.must(t.QueryRow(`SELECT `+first, args...).Scan(&seq))
-		if seq.Valid {
-			e = t.entryEpoch(n, seq.Int64)
-		}
+	e := t.config(n.configSeq).Epoch
+	var seq sql.NullInt64
+	first, args := t.firstGrantEntry(id[:], n.id, sql.NullInt64{})
+	t.must(t.QueryRow(`SELECT `+first, args...).Scan(&seq))
+	if seq.Valid {
+		e = t.entryEpoch(n, seq.Int64)
 	}
 	j.kid, j.k, j.pl, j.plain = seal.Kid(n.name, e), t.namespaceKey(n, e), seal.GrantPL(n.name, id.String()), plain()
 	j.pad = t.config(n.configSeq).Pad

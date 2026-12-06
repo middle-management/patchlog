@@ -90,13 +90,14 @@ describe("transport (§7 Transport, v0.93)", () => {
       const c = new PatchlogClient({ baseUrl, token: "t", fetch, retry, plainHttpOrigins, lookup });
       await assert.rejects(c.root(), InputError, baseUrl);
     }
-    // Without a lookup (a browser), a name is refused; an IP address in the ranges isn't.
+    // Without a lookup (a browser), a name is refused; so it is through a fetch of the caller's,
+    // which can't be pinned to the address checked (v0.95). An IP address in the ranges isn't.
     await assert.rejects(new PatchlogClient({ baseUrl: "http://cms.internal", token: "t", fetch, retry, plainHttpOrigins, lookup: async () => undefined as unknown as string[] }).root(), InputError);
+    await assert.rejects(new PatchlogClient({ baseUrl: "http://cms.internal", token: "t", fetch, retry, plainHttpOrigins, lookup }).root(), InputError);
     assert.equal(sent, 0);
-    await new PatchlogClient({ baseUrl: "http://cms.internal", token: "t", fetch, retry, plainHttpOrigins, lookup }).root();
     await new PatchlogClient({ baseUrl: "http://10.1.2.3:8080", sourceAuthorization: ["t"], fetch, retry, plainHttpOrigins }).createDoc("ns", "a", { x: 1 }).catch(() => undefined);
     await new PatchlogClient({ baseUrl: "http://[fd00::5]", token: "t", fetch, retry, plainHttpOrigins }).root();
-    assert.equal(sent, 3);
+    assert.equal(sent, 2);
     // Forms.
     for (const bad of [
       [{ origin: "https://cms.internal", ranges: ["10.0.0.0/8"] }],
@@ -110,13 +111,70 @@ describe("transport (§7 Transport, v0.93)", () => {
     }
   });
 
+  test("plainHttpOrigins: the connection is pinned to the address checked, never through a proxy, no redirect followed (v0.95)", async () => {
+    const http = await import("node:http");
+    const seen: { host?: string; auth?: string; url?: string }[] = [];
+    const srv = http.createServer((req, res) => {
+      seen.push({ host: req.headers.host, auth: req.headers.authorization, url: req.url });
+      if (req.url?.startsWith("/r/")) {
+        res.writeHead(302, { Location: "http://x.cms.internal/" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ origin: "http://cms.internal", spec: "0.95", auth: "grants" }));
+    });
+    let proxied = 0;
+    const proxy = http.createServer((_req, res) => { proxied++; res.writeHead(502); res.end(); });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+    const port = (srv.address() as { port: number }).port;
+    const env = process.env as Record<string, string | undefined>;
+    const saved = { HTTP_PROXY: env.HTTP_PROXY, http_proxy: env.http_proxy, NO_PROXY: env.NO_PROXY, no_proxy: env.no_proxy };
+    const proxyURL = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`;
+    env.HTTP_PROXY = env.http_proxy = proxyURL;
+    delete env.NO_PROXY;
+    delete env.no_proxy;
+    try {
+      const origin = `http://cms.internal:${port}`;
+      const plainHttpOrigins = [{ origin, ranges: ["127.0.0.0/8"] }];
+      // The name resolves once per request, to an address in the ranges, and the connection is
+      // made to it: cms.internal resolves nowhere else, so a second resolution would fail.
+      let lookups = 0;
+      const answers = [["127.0.0.1"], ["203.0.113.7"]];
+      const lookup = async () => answers[Math.min(lookups++, 1)]!;
+      const c = new PatchlogClient({ baseUrl: origin, token: "t", retry: { attempts: 1, baseDelayMs: 1, maxDelayMs: 1 }, plainHttpOrigins, lookup });
+      const root = await c.root();
+      assert.equal(root.spec, "0.95");
+      assert.equal(lookups, 1);
+      assert.deepEqual(seen[0], { host: `cms.internal:${port}`, auth: "Bearer t", url: "/" });
+      assert.equal(proxied, 0);
+      // Resolving outside the ranges now: refused, nothing sent.
+      c.clearCaches();
+      await assert.rejects(c.root(), InputError);
+      assert.equal(seen.length, 1);
+      // A redirect to another host isn't followed with the grant.
+      const d = new PatchlogClient({ baseUrl: origin, token: "t", retry: { attempts: 1, baseDelayMs: 1, maxDelayMs: 1 }, plainHttpOrigins, lookup: async () => ["127.0.0.1"] });
+      await d.head("ns", "away").catch(() => undefined);
+      assert.ok(seen.every((x) => x.host === `cms.internal:${port}`), JSON.stringify(seen));
+      assert.equal(proxied, 0);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete env[k];
+        else env[k] = v;
+      }
+      srv.close();
+      proxy.close();
+    }
+  });
+
   test("signOut withdraws edge grants and clears the client's caches; a new token clears them too", async () => {
     const seen: string[] = [];
     const fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
       const h = new Headers(init?.headers);
       seen.push(`${init?.method} ${String(u).replace("https://cms.example", "")} ${h.get("Authorization") ?? "-"} ${init?.credentials ?? "-"}`);
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
-      return new Response(JSON.stringify({ origin: "https://cms.example", spec: "0.94", auth: "grants" }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ origin: "https://cms.example", spec: "0.95", auth: "grants" }), { status: 200, headers: { "Content-Type": "application/json" } });
     }) as typeof globalThis.fetch;
     let token = "a";
     const c = new PatchlogClient({ baseUrl: "https://cms.example", token: () => token, fetch });

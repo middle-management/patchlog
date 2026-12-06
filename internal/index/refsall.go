@@ -283,6 +283,23 @@ func (ix *Index) refsReader(ctx context.Context, r *http.Request, reached map[st
 	g, derr := ix.checker.Decode(r.Context(), bearer(r))
 	var over *grantcheck.LimitError
 	errors.As(derr, &over)
+	// A grant without aud: the deployment's word first, for every
+	// namespace the answer draws on through it, and 401 wherever it
+	// refuses, never 403 or 410 (§C.1 Grants from before aud, v0.95).
+	noAud := ix.checker.NoAud(ctx, bearer(r))
+	if noAud {
+		var draw []string
+		for _, ns := range ix.refsNamespaces() {
+			if _, ok := reached[ns]; ok && g.NamesNS(ns) && ix.keys.Skipped(ns) == "" && !ix.basesUnfollowed(ctx, ns) {
+				draw = append(draw, ns)
+			}
+		}
+		actx, err := ix.askAud(ctx, r, draw...)
+		if err != nil {
+			return nil, err
+		}
+		ctx = actx
+	}
 	for _, ns := range ix.refsNamespaces() {
 		if _, ok := reached[ns]; !ok || ix.keys.Skipped(ns) != "" || ix.basesUnfollowed(ctx, ns) {
 			continue
@@ -327,6 +344,9 @@ func (ix *Index) refsReader(ctx context.Context, r *http.Request, reached map[st
 	// A grant every namespace of which it names is purged is 410 (§A.4
 	// Coverage), never an empty answer: purged namespaces are left out of
 	// reached.
+	if len(rd.nss) == 0 && g != nil && noAud {
+		return nil, &grant.AuthError{Status: 401, Msg: "a root block without aud, which reads no namespace the service follows here (§C.1)"}
+	}
 	if len(rd.nss) == 0 && g != nil {
 		if pn := ix.purgedOnly(ctx, bearer(r), g); pn != nil {
 			return nil, pn

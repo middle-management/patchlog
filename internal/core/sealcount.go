@@ -92,25 +92,19 @@ func (e *Engine) countSeals(ctx context.Context, keys []sealKey) error {
 // stored yet in namespace ns, before any is made, all or none: those of a
 // revision's document or entry by moving a count of their key from
 // reserved to sealed (§E.2.1, §E.2.2: their write reserved it), or where
-// none is reserved (a race loser's sealing took it, or the revision is
-// from before v0.81) by drawing one, in one short transaction of its own
-// that rolls back on errBehind, keys in sorted order as reserveWrite takes
-// them; the others from this instance's blocks (countSeals), given back if
-// that transaction fails. Sealing again one stored compressed (unzip)
-// replaces a sealing no write reserved for: it draws one.
+// none is reserved (a race loser's sealing took it) by drawing one, in
+// one short transaction of its own that rolls back on errBehind, keys in
+// sorted order as reserveWrite takes them; the others from this
+// instance's blocks (countSeals), given back if that transaction fails.
 func (e *Engine) countJobSeals(ctx context.Context, ns int64, jobs []*sealJob) error {
-	type ownSeal struct {
-		k     sealKey
-		drawn bool
-	}
 	var block []sealKey
-	var own []ownSeal
+	var own []sealKey
 	for _, j := range jobs {
 		if j == nil || j.jwe != "" {
 			continue
 		}
 		if k := jobSealKey(ns, j); j.kind == sealDoc || j.kind == sealEntry {
-			own = append(own, ownSeal{k, j.unzip != ""})
+			own = append(own, k)
 		} else {
 			block = append(block, k)
 		}
@@ -122,7 +116,7 @@ func (e *Engine) countJobSeals(ctx context.Context, ns int64, jobs []*sealJob) e
 		return nil
 	}
 	sort.Slice(own, func(a, b int) bool {
-		x, y := own[a].k, own[b].k
+		x, y := own[a], own[b]
 		if x.epoch != y.epoch {
 			return x.epoch < y.epoch
 		}
@@ -130,8 +124,8 @@ func (e *Engine) countJobSeals(ctx context.Context, ns int64, jobs []*sealJob) e
 	})
 	err := e.update(ctx, func(t *tx) error {
 		for _, o := range own {
-			if o.drawn || !t.sealedFromReserve(o.k) {
-				t.countIn(o.k, 1, false)
+			if !t.sealedFromReserve(o) {
+				t.countIn(o, 1, false)
 			}
 		}
 		return nil
@@ -246,87 +240,6 @@ func (t *tx) sealedFromReserve(k sealKey) bool {
 	n, err := res.RowsAffected()
 	t.must(err)
 	return n > 0
-}
-
-// seedSealCounts completes, once, at the first Open after migration 016,
-// the counts its SQL seeded from what is stored: the K_r sealings of
-// documents and entries stored before v0.81 (kver 0) whose revisions have
-// no rev_epochs row (read through by a branch, or written before their
-// namespace was sealed), under the epoch their kid names, which SQL
-// can't read. A marker row (namespace 0) says it ran.
-func (e *Engine) seedSealCounts(ctx context.Context) error {
-	return e.update(ctx, func(t *tx) error {
-		res, err := t.Exec(`INSERT INTO seal_counts (ns, epoch, name, sealed, reserved) VALUES (0, 0, '~seeded', 0, 0) ON CONFLICT (ns, epoch, name) DO NOTHING`)
-		t.must(err)
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return err
-		}
-		rows, err := t.Query(`SELECT s.ns, s.name, substr(s.jwe, 1, 4096) FROM sealed s WHERE s.kind IN ('doc', 'entry') AND s.kver = 0 AND s.name IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM rev_epochs r WHERE r.seq = s.rev_seq)`)
-		t.must(err)
-		counts := map[sealKey]int64{}
-		for rows.Next() {
-			var ns int64
-			var name, prefix string
-			t.must(rows.Scan(&ns, &name, &prefix))
-			if ep, ok := jweEpoch(prefix); ok {
-				counts[sealKey{ns, ep, name}]++
-			}
-		}
-		rows.Close()
-		for k, n := range counts {
-			_, err := t.Exec(`INSERT INTO seal_counts (ns, epoch, name, sealed, reserved) VALUES (?,?,?,?,0)
-				ON CONFLICT (ns, epoch, name) DO UPDATE SET sealed = seal_counts.sealed + excluded.sealed`, k.ns, k.epoch, k.name, n)
-			t.must(err)
-		}
-		return nil
-	})
-}
-
-// seedSealCountsAt016 is seedSealCounts, but for an engine opened on the
-// migrations of an earlier version (Options.migrations, tests), whose
-// schema has no seal_counts.
-func (e *Engine) seedSealCountsAt016(ctx context.Context) error {
-	if e.opt.migrations != nil {
-		return nil
-	}
-	if err := e.seedSealCounts(ctx); err != nil {
-		return err
-	}
-	return e.discardBlobSealingsBeforeV089(ctx)
-}
-
-// discardBlobSealingsBeforeV089 deletes, once, at the first Open of
-// v0.89, the stored sealings of blobs (blob_epochs rows with bytes),
-// which earlier drafts sealed under K_r and nothing marks: since v0.89 a
-// blob is sealed under its K_blob (§E.2.1), and no reader opens them. Each
-// is sealed again under its epoch on its next request (§E.2.2 Stored
-// once: an earlier draft's bytes are discarded, as drafts promise no
-// compatibility). Rows recording an epoch pruned (no bytes) stay. A
-// marker row of seal_counts (namespace 0) says it ran.
-func (e *Engine) discardBlobSealingsBeforeV089(ctx context.Context) error {
-	return e.update(ctx, func(t *tx) error {
-		res, err := t.Exec(`INSERT INTO seal_counts (ns, epoch, name, sealed, reserved) VALUES (0, 0, '~blobs-v0.89', 0, 0) ON CONFLICT (ns, epoch, name) DO NOTHING`)
-		t.must(err)
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return err
-		}
-		rows, err := t.Query(`SELECT file FROM blob_epochs WHERE file IS NOT NULL`)
-		t.must(err)
-		var files []string
-		for rows.Next() {
-			var f string
-			t.must(rows.Scan(&f))
-			files = append(files, f)
-		}
-		rows.Close()
-		_, err = t.Exec(`DELETE FROM blob_epochs WHERE data IS NOT NULL OR file IS NOT NULL`)
-		t.must(err)
-		for _, f := range files {
-			t.dropFile(f)
-		}
-		return nil
-	})
 }
 
 // boundRotationDue makes k's namespace's rotation due where k is of its

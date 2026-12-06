@@ -28,8 +28,10 @@ grant mint --aud <origin>` does it: every grant names its deployment's origin (`
 over plain `http` but to loopback, so use an `https` `baseUrl`. Only where the operator runs the
 core in a declared network (in-cluster, `serve --declared-network`, §7 Transport) name that one
 origin with its ranges: `plainHttpOrigins: [{ origin: "http://patchlog:8080", ranges:
-["10.244.0.0/16"] }]`; the client then sends only when every address the host resolves to is in
-them (in a browser, only to an IP address). There is no option for every host.
+["10.244.0.0/16"] }]`; in Node and Bun the client then resolves the host once, checks every
+address, and connects to that address through `node:http` (never a proxy, no redirect followed).
+Given your own `fetch`, or in a browser, it can't pin the connection, so it sends only to a host
+that is an IP address in the ranges. There is no option for every host.
 
 At sign-out or an account switch, call `await pl.signOut({ edgeGrantPrefixes })` with the
 prefixes `POST /edge-grants` returned: it withdraws them and clears the client's own caches

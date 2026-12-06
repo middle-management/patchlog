@@ -38,12 +38,9 @@ const nsLogCreated = `CASE WHEN ` + derivedCond + ` THEN (SELECT dv.created FROM
 // grantIDOf is the grant id an ns_log or revisions row (alias a) records:
 // grant_id in rows from before grant references by number, else the
 // stored grant's numbered by grant_ref.
-func (t *tx) grantIDOf(a string) string { return grantIDOf(t.e.refs, a) }
+func (t *tx) grantIDOf(a string) string { return grantIDOf(a) }
 
-func grantIDOf(refs bool, a string) string {
-	if !refs {
-		return a + `.grant_id`
-	}
+func grantIDOf(a string) string {
 	return `COALESCE(` + a + `.grant_id, (SELECT gr.id FROM grants gr WHERE gr.ref = ` + a + `.grant_ref))`
 }
 
@@ -57,7 +54,7 @@ func entryBody(kind int, name string, target ids.ID) []byte {
 // and target, whose target revision this transaction inserted in res at
 // its time, the rebuild from them giving body exactly.
 func (t *tx) derivable(entry map[string]any, body []byte, res, target *int64) bool {
-	if !t.e.refs || res == nil || target == nil || len(entry) != 3 {
+	if res == nil || target == nil || len(entry) != 3 {
 		return false
 	}
 	kind, _ := entry["kind"].(string)
@@ -165,18 +162,10 @@ func (t *tx) firstGrantEntry(id []byte, ns int64, bound sql.NullInt64) (string, 
 		upto = ` AND seq <= ?`
 		args = append(args, bound.Int64)
 	}
-	if !t.e.refs {
-		return `(SELECT MIN(seq) FROM ns_log WHERE grant_id = ? AND ns = ?` + upto + `)`, args
+	if bound.Valid {
+		upto = ` AND f.first_seq <= ?`
 	}
-	if t.e.firsts {
-		if bound.Valid {
-			upto = ` AND f.first_seq <= ?`
-		}
-		return `(SELECT f.first_seq FROM ns_grants f WHERE f.grant_ref = (SELECT ref FROM grants WHERE id = ?) AND f.ns = ?` + upto + `)`, args
-	}
-	args = append(args, args...)
-	return `(SELECT MIN(s) FROM (SELECT MIN(seq) AS s FROM ns_log WHERE grant_id = ? AND ns = ?` + upto + `
-		UNION ALL SELECT MIN(seq) FROM ns_log WHERE grant_ref = (SELECT ref FROM grants WHERE id = ?) AND ns = ?` + upto + `) fg)`, args
+	return `(SELECT f.first_seq FROM ns_grants f WHERE f.grant_ref = (SELECT ref FROM grants WHERE id = ?) AND f.ns = ?` + upto + `)`, args
 }
 
 // checkDerived checks every derived entry stored: its body rebuilt hashes,
@@ -211,9 +200,6 @@ func (e *Engine) checkDerived(ctx context.Context) error {
 		}
 	}
 	rows.Close()
-	if !e.firsts {
-		return nil
-	}
 	// The rows written once in place of indexes, against the entries.
 	for _, q := range []string{
 		`SELECT COUNT(*) FROM ns_config c WHERE c.first_seq IS DISTINCT FROM (SELECT MIN(l.seq) FROM ns_log l WHERE l.ns = c.ns AND l.config_seq = c.seq)`,
@@ -239,10 +225,6 @@ func (e *Engine) checkDerived(ctx context.Context) error {
 // against the entries themselves.
 func (t *tx) firstUnder(ns, cseq int64) sql.NullInt64 {
 	var seq sql.NullInt64
-	if !t.e.firsts {
-		t.QueryRow(`SELECT MIN(seq) FROM ns_log WHERE ns = ? AND config_seq = ?`, ns, cseq).Scan(&seq)
-		return seq
-	}
 	if err := t.QueryRow(`SELECT first_seq FROM ns_config WHERE seq = ? AND ns = ?`, cseq, ns).Scan(&seq); err != nil {
 		return sql.NullInt64{}
 	}

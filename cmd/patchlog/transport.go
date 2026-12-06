@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/middle-management/patchlog/internal/client"
@@ -61,7 +62,8 @@ func (a declaredArgs) prefixes() ([]netip.Prefix, error) {
 // checkOrigin refuses a canonical origin that isn't https, but for http on
 // loopback, for development, and, with a declared network
 // (--declared-network), an http origin in canonical form, which every
-// client reaches from within that network (§7 Transport, §C.3).
+// client reaches from within that network, its host a name, never an IP
+// address (§7 Transport, §C.3, v0.95).
 func checkOrigin(origin string, declared bool) error {
 	u, err := url.Parse(origin)
 	if err != nil {
@@ -73,6 +75,11 @@ func checkOrigin(origin string, declared bool) error {
 	if u.Scheme == "http" && declared {
 		if !sig.CanonicalOrigin(origin) {
 			return fmt.Errorf("--origin %s: not a canonical origin: scheme://host[:port] in lowercase ASCII, without a default port, path or trailing slash (§C.3)", origin)
+		}
+		if _, err := netip.ParseAddr(strings.Trim(u.Hostname(), "[]")); err == nil {
+			// aud tells deployments apart by origin alone: a name no
+			// other deployment uses, never an address (§7 Transport, v0.95).
+			return fmt.Errorf("--origin %s: an http origin of a declared network has a host name, never an IP address, that no other deployment uses (§7 Transport, §C.3)", origin)
 		}
 		return nil
 	}

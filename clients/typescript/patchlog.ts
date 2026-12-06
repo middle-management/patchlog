@@ -65,7 +65,7 @@
 export const VERSION: string = "dev";
 
 /** The version of docs/SPEC.md this client implements: what `GET /` gives as `spec`. */
-export const SPEC = "0.94";
+export const SPEC = "0.95";
 
 /**
  * Compares two dotted versions component by component, as the spec compares them ("0.9" <
@@ -305,6 +305,70 @@ async function defaultLookup(host: string): Promise<string[] | undefined> {
   const dns = p?.getBuiltinModule?.("node:dns") as { promises?: { lookup(h: string, o: { all: true }): Promise<{ address: string }[]> } } | undefined;
   if (!dns?.promises) return undefined;
   return (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
+}
+
+/** The parts of node:http a pinned request uses (Node, Bun). */
+interface NodeHttp {
+  request(opts: Record<string, unknown>, cb: (res: NodeIncoming) => void): NodeOutgoing;
+  Agent: new (opts: Record<string, unknown>) => unknown;
+}
+interface NodeIncoming {
+  statusCode?: number;
+  headers: Record<string, string | string[] | undefined>;
+  on(event: string, f: (x: never) => void): unknown;
+  resume(): unknown;
+  destroy(e?: Error): unknown;
+}
+interface NodeOutgoing {
+  on(event: "error", f: (e: Error) => void): unknown;
+  end(body?: string | Uint8Array): unknown;
+}
+
+/** node:http, where the runtime has it (Node, Bun); undefined elsewhere (a browser). */
+function nodeHttp(): NodeHttp | undefined {
+  const p = (globalThis as { process?: { getBuiltinModule?: (m: string) => unknown } }).process;
+  const h = p?.getBuiltinModule?.("node:http") as NodeHttp | undefined;
+  return typeof h?.request === "function" ? h : undefined;
+}
+
+/**
+ * Sends a request to `url`, plain http, over a connection made directly to `address`, the address
+ * the client checked (§7 Transport, TOOLS §11): no proxy (`HTTP_PROXY` included), no resolution of
+ * the host but the one already made, and no redirect followed. `Host` names the URL's host.
+ */
+function pinnedRequest(http: NodeHttp, agent: unknown, url: URL, address: string, init: { method: string; headers: Headers; body?: string | Uint8Array; signal: AbortSignal }): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const headers: Record<string, string> = {};
+    init.headers.forEach((v, k) => { headers[k] = v; });
+    headers["host"] = url.host;
+    if (init.body !== undefined) headers["content-length"] = String(typeof init.body === "string" ? new TextEncoder().encode(init.body).length : init.body.length);
+    const req = http.request({ host: address, port: Number(url.port || 80), path: url.pathname + url.search, method: init.method, headers, signal: init.signal, agent }, (res) => {
+      const status = res.statusCode ?? 0;
+      const h = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) {
+        if (Array.isArray(v)) for (const x of v) h.append(k, x);
+        else if (v !== undefined) h.set(k, v);
+      }
+      if (init.method === "HEAD" || status === 204 || status === 205 || status === 304) {
+        res.resume();
+        resolve(new Response(null, { status, headers: h }));
+        return;
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(ctl) {
+          res.on("data", (c: Uint8Array) => ctl.enqueue(new Uint8Array(c)));
+          res.on("end", () => ctl.close());
+          res.on("error", (e: Error) => ctl.error(e));
+        },
+        cancel() {
+          res.destroy();
+        },
+      });
+      resolve(new Response(body, { status, headers: h }));
+    });
+    req.on("error", reject);
+    req.end(init.body);
+  });
 }
 
 /**
@@ -1441,13 +1505,17 @@ export interface ClientOptions {
   /**
    * Origins credentials (`Authorization`, `Source-Authorization`, cookies) may go to over plain
    * http, each with its declared network's ranges (§7 Transport, TOOLS §11), for a network the
-   * operator protects by other means, such as a cluster network between pods. A request to one goes
-   * only when every address its host resolves to (or the host itself, an IP address) is in its
-   * ranges; where the runtime can't resolve names (a browser), only to an IP address. Never a
-   * default for every host: without it, such a request is refused (`InputError`).
+   * operator protects by other means, such as a cluster network between pods. The address checked
+   * is the one the connection uses (v0.95): in Node and Bun, such a request goes through
+   * `node:http`, not `fetch`, connected directly (never through a proxy, `HTTP_PROXY` included) to
+   * the address the client resolved once with `lookup` and found, with every other address the name
+   * resolves to, in the ranges (or to the host itself, an IP address in them); no redirect is
+   * followed. Where the connection can't be pinned so (a browser, or a client given its own
+   * `fetch`), it goes only to a host that is an IP address in the ranges. Never a default for every
+   * host: without it, such a request is refused (`InputError`).
    */
   plainHttpOrigins?: PlainHttpOrigin[];
-  /** Resolves a host name for `plainHttpOrigins`. Default: Node's or Bun's `dns.lookup`. */
+  /** Resolves a host name for `plainHttpOrigins`, once per request, the connection then made to the address it gives. Default: Node's or Bun's `dns.lookup`. */
   lookup?: (host: string) => Promise<string[]>;
 }
 
@@ -1532,6 +1600,9 @@ export class PatchlogClient {
   readonly #onRetry: ClientOptions["onRetry"];
   readonly #plainOrigins = new Map<string, Range[]>();
   readonly #lookup: (host: string) => Promise<string[] | undefined>;
+  /** node:http for pinned requests to `plainHttpOrigins` (Node, Bun, the default fetch only). */
+  readonly #http: NodeHttp | undefined;
+  #agent: unknown;
   #root: Promise<Root> | undefined;
   /** The token last sent: when it changes, what was cached under the old one is forgotten. */
   #lastToken: string | undefined;
@@ -1551,6 +1622,7 @@ export class PatchlogClient {
     const f = opts.fetch ?? globalThis.fetch;
     if (typeof f !== "function") throw new InputError("no fetch implementation available");
     this.#fetch = f.bind(globalThis);
+    this.#http = opts.fetch ? undefined : nodeHttp();
     this.#token = opts.token;
     this.#author = opts.author;
     this.#sourceAuth = opts.sourceAuthorization ?? [];
@@ -1576,28 +1648,31 @@ export class PatchlogClient {
   }
 
   /**
-   * Whether a credential may go to `url` (§7 Transport, TOOLS §11): `secureURL`, or plain http to an
-   * origin of `plainHttpOrigins` at an address in its ranges.
+   * The address a credential may go to `url` at over plain http (§7 Transport, TOOLS §11, v0.95):
+   * for an origin of `plainHttpOrigins`, its host if an IP address in its ranges; else, where the
+   * connection can be pinned (node:http), the first address `lookup` gives once every one it gives
+   * is in them. Undefined: refused.
    */
-  async #credentialsAllowed(url: string): Promise<boolean> {
-    if (secureURL(url)) return true;
+  async #plainAddress(url: string): Promise<string | undefined> {
     const u = new URL(url);
     const ranges = u.protocol === "http:" ? this.#plainOrigins.get(u.origin) : undefined;
-    if (!ranges) return false;
-    const host = u.hostname.replace(/^\[|\]$/g, "");
-    let addrs: string[] | undefined = parseIP(host) ? [host] : undefined;
-    if (!addrs) {
-      try {
-        addrs = await this.#lookup(host);
-      } catch {
-        return false;
-      }
-    }
-    if (!addrs?.length) return false;
-    return addrs.every((a) => {
+    if (!ranges) return undefined;
+    const inRanges = (a: string) => {
       const ip = parseIP(a);
       return ip !== undefined && ranges.some((r) => inRange(ip, r));
-    });
+    };
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (parseIP(host)) return inRanges(host) ? host : undefined;
+    // A name: only where the connection is made to the address checked, never resolved again.
+    if (!this.#http) return undefined;
+    let addrs: string[] | undefined;
+    try {
+      addrs = await this.#lookup(host);
+    } catch {
+      return undefined;
+    }
+    if (!addrs?.length || !addrs.every(inRanges)) return undefined;
+    return addrs[0];
   }
 
   /**
@@ -1662,10 +1737,14 @@ export class PatchlogClient {
         if (g) headers.append("Source-Authorization", `Bearer ${g}`);
       }
     }
-    if ((headers.has("Authorization") || headers.has("Source-Authorization") || headers.has("Cookie")) && !(await this.#credentialsAllowed(url))) {
+    let pinned: string | undefined;
+    if ((headers.has("Authorization") || headers.has("Source-Authorization") || headers.has("Cookie")) && !secureURL(url)) {
       // A grant goes only over https, to loopback, or to an origin of plainHttpOrigins at an
-      // address in its declared network (§7 Transport, TOOLS §11).
-      throw new InputError(`refusing to send a credential over plain http to ${new URL(url).host}: credentials go only over https, to loopback, or to an origin of plainHttpOrigins at an address in its ranges (§7 Transport)`);
+      // address in its declared network, the one the connection uses (§7 Transport, TOOLS §11).
+      pinned = await this.#plainAddress(url);
+      if (pinned === undefined) {
+        throw new InputError(`refusing to send a credential over plain http to ${new URL(url).host}: credentials go only over https, to loopback, or to an origin of plainHttpOrigins at an address in its ranges that the connection is made to (§7 Transport)`);
+      }
     }
     const timeout = spec.timeoutMs ?? this.#timeoutMs;
     const ctl = new AbortController();
@@ -1677,7 +1756,10 @@ export class PatchlogClient {
     try {
       let res: Response;
       try {
-        res = await this.#fetch(url, {
+        if (pinned !== undefined && this.#http) {
+          this.#agent ??= new this.#http.Agent({ keepAlive: true });
+          res = await pinnedRequest(this.#http, this.#agent, new URL(url), pinned, { method: spec.method, headers, body: spec.body, signal: ctl.signal });
+        } else res = await this.#fetch(url, {
           method: spec.method,
           headers,
           body: spec.body as BodyInit | undefined,
@@ -1697,7 +1779,7 @@ export class PatchlogClient {
         return { status: 302, headers: res.headers, bytes: new Uint8Array(0), text: "", json: undefined, url: "", response: res };
       }
       if (spec.stream && res.status === 200) {
-        return { status: 200, headers: res.headers, bytes: new Uint8Array(0), text: "", json: undefined, url: res.url, response: res };
+        return { status: 200, headers: res.headers, bytes: new Uint8Array(0), text: "", json: undefined, url: res.url || url, response: res };
       }
       let bytes: Uint8Array;
       try {
@@ -1716,7 +1798,7 @@ export class PatchlogClient {
           json = undefined;
         }
       }
-      const answer: Answer = { status: res.status, headers: res.headers, bytes, text, json, url: res.url, response: res };
+      const answer: Answer = { status: res.status, headers: res.headers, bytes, text, json, url: res.url || url, response: res };
       if (!spec.ok.includes(res.status)) {
         if (res.status === 302) throw new FilteredReadError(spec.method, spec.path, res.headers.get("Location") ?? "", res.headers);
         throw new PatchlogError({

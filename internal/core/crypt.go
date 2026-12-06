@@ -46,7 +46,6 @@ import (
 	"log"
 	"sync"
 
-	"github.com/middle-management/patchlog/internal/grant"
 	"github.com/middle-management/patchlog/internal/ids"
 )
 
@@ -369,14 +368,7 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 	if root != nil {
 		sub, kid = root.sub, root.kid
 	}
-	if !t.e.refs {
-		// A schema from before grants.ref (tests).
-		if !encrypt {
-			_, err := t.Exec(`INSERT INTO grants (id, blocks, root_sub, root_kid) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, id, t.e.blobArg(blocks), sub, kid)
-			t.must(err)
-			return 0
-		}
-	} else if !encrypt {
+	if !encrypt {
 		// One statement whether or not the grant is stored already, which
 		// answers its number (grants.ref) either way.
 		var err error
@@ -400,16 +392,9 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 	}
 	var cur string
 	var cref sql.NullInt64
-	var err error
-	if t.e.refs {
-		err = t.QueryRow(`SELECT blocks, ref FROM grants WHERE id = ?`, id).Scan(&cur, &cref)
-	} else {
-		err = t.QueryRow(`SELECT blocks FROM grants WHERE id = ?`, id).Scan(&cur)
-	}
+	err := t.QueryRow(`SELECT blocks, ref FROM grants WHERE id = ?`, id).Scan(&cur, &cref)
 	ref = cref.Int64
 	switch {
-	case errors.Is(err, sql.ErrNoRows) && !t.e.refs:
-		_, err = t.Exec(`INSERT INTO grants (id, blocks, root_sub, root_kid) VALUES (?, ?, ?, ?)`, id, sealRow(t.dek(grantsDEK, true), grantAAD(id), blocks), sub, kid)
 	case errors.Is(err, sql.ErrNoRows):
 		next := t.nextGrantRef()
 		if t.e.pg {
@@ -417,13 +402,7 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 		}
 		err = t.QueryRow(`INSERT INTO grants (id, blocks, root_sub, root_kid, ref) VALUES (?, ?, ?, ?, `+next+`) RETURNING ref`, id, sealRow(t.dek(grantsDEK, true), grantAAD(id), blocks), sub, kid).Scan(&ref)
 	case err == nil && !isSealed(cur):
-		if root == nil {
-			// A row from before root_sub that the migration couldn't
-			// fill: it is plaintext until now.
-			if g, perr := grant.ParseStoredBlock([]byte(cur)); perr == nil && len(g.Blocks) > 0 {
-				sub, kid = g.Blocks[0].Sub, g.Blocks[0].Kid
-			}
-		}
+		// root_sub and root_kid are stored already (fillGrantRoots).
 		_, err = t.Exec(`UPDATE grants SET blocks = ?, root_sub = COALESCE(root_sub, ?), root_kid = COALESCE(root_kid, ?) WHERE id = ?`,
 			sealRow(t.dek(grantsDEK, true), grantAAD(id), []byte(cur)), sub, kid, id)
 	}
@@ -436,9 +415,6 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 // a removed grant's number is never given again. Postgres numbers grants
 // by an identity column, which never does.
 func (t *tx) nextGrantRef() string {
-	if !t.e.collects {
-		return `(SELECT COALESCE(MAX(ref), 0) + 1 FROM grants)`
-	}
 	return `(SELECT MAX(x) + 1 FROM (SELECT COALESCE(MAX(ref), 0) AS x FROM grants UNION ALL SELECT hi FROM ref_floors WHERE name = 'grants'))`
 }
 
@@ -473,10 +449,7 @@ func (t *tx) encryptNamespace(n *nsRow) {
 		}
 		var grants [][]byte
 		recorded := func(a string) string {
-			if t.e.refs {
-				return `(` + a + `.grant_id IS NOT NULL OR ` + a + `.grant_ref IS NOT NULL)`
-			}
-			return a + `.grant_id IS NOT NULL`
+			return `(` + a + `.grant_id IS NOT NULL OR ` + a + `.grant_ref IS NOT NULL)`
 		}
 		rows, err = t.Query(`SELECT `+t.grantIDOf("r")+` FROM revisions r WHERE `+recorded("r")+` AND r.res IN (SELECT res FROM resources WHERE ns = ?)
 			UNION SELECT `+t.grantIDOf("l")+` FROM ns_log l WHERE `+recorded("l")+` AND l.ns = ?`, ns, ns)
@@ -587,10 +560,9 @@ func (t *tx) checkEncryption(cur, cfg *Config, baseLevel int) *Error {
 // (Addendum E Levels, Changing it), whatever its base. Content
 // that should become end-to-end is written into a new e2e namespace by a
 // key holder (§G.5.1), which no reference tool does: the importer refuses
-// plaintext into an e2e target. Options.LegacyE2ERaiseForTests lets it through, only
-// recording the configuration, as a pre-v0.78 source did.
+// plaintext into an e2e target.
 func (t *tx) checkNoE2ERaise(cur, cfg *Config) *Error {
-	if cur == nil || cfg.level != levelE2E || cur.level >= levelE2E || t.e.opt.LegacyE2ERaiseForTests {
+	if cur == nil || cfg.level != levelE2E || cur.level >= levelE2E {
 		return nil
 	}
 	return docInvalid("/encryption", "/encryption: a namespace is end-to-end from its creation or never, so a write can't raise it to e2e (Addendum E Levels); "+

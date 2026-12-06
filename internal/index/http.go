@@ -487,6 +487,17 @@ func (ix *Index) serve(w http.ResponseWriter, r *http.Request, vid, ns, at strin
 	// against, and the index keeps only that it is purged. Its malformed
 	// mins are 400 first, and a grant's own request-shape 401 and 413
 	// (§C.2 item 1, v0.93), request-shape errors.
+	// A grant without aud is the deployment's to accept, asked first:
+	// before any answer that depends on it, a purged namespace's 410
+	// included (§C.1 Grants from before aud, v0.95).
+	if bad == nil {
+		actx, err := ix.askAud(ctx, r, ns)
+		if err != nil {
+			ix.writeAccessErr(w, "access check for "+ns, err, "")
+			return
+		}
+		ctx, r = actx, r.WithContext(actx)
+	}
 	if ix.servePurged(w, r, ns, bad) {
 		return
 	}
@@ -924,6 +935,16 @@ var errVisibility = errors.New("visibility")
 // writeUpstreamErr answers it, with msg.
 func (ix *Index) writeAccessErr(w http.ResponseWriter, what string, err error, msg string) {
 	if writeLimit(w, err) {
+		return
+	}
+	var na *grantcheck.NoAnswerError
+	if errors.As(err, &na) {
+		// The deployment's word on a grant without aud, not had: 503,
+		// never an answer as the grant allows (§C.1).
+		ix.opt.Logf("index: %s: %v", what, err)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Retry-After", "1")
+		writeErr(w, http.StatusServiceUnavailable, "unavailable", "the deployment didn't answer whether it accepts the grant (§C.1)")
 		return
 	}
 	var pn *purgedNS
@@ -1700,6 +1721,29 @@ func (ix *Index) servePurged(w http.ResponseWriter, r *http.Request, ns string, 
 	}
 	writePurged(w, head)
 	return true
+}
+
+// askAud is the deployment's word on the request's bearer where it is a
+// grant without aud that the index follows the deployment's transition
+// for (Options.FollowAudTransition, §C.1 Grants from before aud, v0.95):
+// asked for each of nss the answer draws on through the grant, a public
+// one's reads ignoring it, before any other answer that depends on the
+// grant, each time. A refusal there is 401, never 403 or 410; no answer
+// is a *grantcheck.NoAnswerError (503). The context it returns tells the
+// checker's Verify what was asked. For any other bearer it asks nothing.
+func (ix *Index) askAud(ctx context.Context, r *http.Request, nss ...string) (context.Context, error) {
+	tok := bearer(r)
+	if !ix.checker.NoAud(ctx, tok) {
+		return ctx, nil
+	}
+	var draw []string
+	for _, ns := range nss {
+		if cfg, err := ix.checker.Config(ctx, ns); err == nil && ix.publicFor(ctx, ns, cfg) {
+			continue
+		}
+		draw = append(draw, ns)
+	}
+	return ix.checker.Ask(ctx, tok, draw...)
 }
 
 // grantShape is the refusal of the request's bearer for its own form,

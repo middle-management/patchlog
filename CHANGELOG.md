@@ -43,6 +43,20 @@ How to write an entry (each version's section becomes its GitHub release notes):
   `Client.SignOut()`; a TypeScript token source returning another token clears them too.
 - `GET /` gives `"spec": "0.94"`.
 
+### Spec v0.95
+
+- `index --follow-aud-transition` asks the deployment about a grant without `aud` before any other
+  answer, for every namespace a query draws on: `401` where it refuses, never `403` or `410`;
+  `503` where it doesn't answer.
+- The TypeScript client sends credentials to a `plainHttpOrigins` origin through `node:http`,
+  connected to the address it resolved and checked (no proxy, no second lookup); with its own
+  `fetch` or in a browser, only to an IP-address host in the ranges.
+- Go clients follow a credentialed redirect from a declared-network origin only within that
+  origin (`PlainHTTPOrigins.CheckRedirect`).
+- `serve --origin` of a declared network names a host, never an IP address;
+  `--follow-purges-from` takes only origins a deployment records (https or loopback).
+- `GET /` gives `"spec": "0.95"`.
+
 ### Storage
 
 - Blob bytes can live in S3 or an S3-compatible store: `serve --blob-store s3://bucket/prefix?region=…[&endpoint=…]`
@@ -70,6 +84,11 @@ How to write an entry (each version's section becomes its GitHub release notes):
 - Go: `core.Engine.ReadArchive`, `OpenArchive`, `ReadSealedBlob`, `IsPostgres`,
   `Credentials.Viewed`, `client.Client.UnfilteredOnly`, `grant.ParseStored`, `seal.SealUncompressed`,
   `seal.IsPadded`, `sqlitedsn.Legacy`, `CheckLegacy`.
+- `serve --purge-raised-e2e` (Go `core.Options.PurgeRaisedE2E`) and the start-up warnings about
+  earlier drafts' keyrings and snapshots: such data now keeps `serve` from starting.
+- Reading sealed data earlier drafts stored under other keys (sealings before v0.81 and v0.89,
+  blob sealings before v0.89) and their conversion; prune snapshots an earlier draft left are no
+  longer cleaned up at start.
 
 ### Fixes
 
@@ -95,9 +114,10 @@ How to write an entry (each version's section becomes its GitHub release notes):
   `--accept-grants-without-aud-until` (use `index --follow-aud-transition`).
 - **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for
   readers; X25519 key files are refused.
-- **E2E namespaces:** a keyring written before this version is neither read nor replaced, and its
-  content is lost: export old epoch keys with the old binary first if you need it, then make an
-  admin signing key, give readers `--trusted-signer`, and keep new content in a new e2e namespace.
+- **E2E namespaces:** a keyring written before v0.93 is neither read nor replaced, its content is
+  lost, and a database holding one doesn't start: export old epoch keys and content with the old
+  binary first, purge those namespaces there, then make an admin signing key, give readers
+  `--trusted-signer`, and keep new content in a new e2e namespace.
 - **Sealed bundles and encrypted archives written before this version can't be read.**
 - **Data from earlier drafts is refused, not read as it was:** a stored schema revision or rule
   fragment only an earlier version accepted (a `semver` format, a pattern only raw RE2 took) makes
@@ -107,12 +127,23 @@ How to write an entry (each version's section becomes its GitHub release notes):
   format (before v0.73) don't open; a key's `sub` pattern only raw RE2 took no longer loads; JSON
   holding a Unicode noncharacter is refused wherever it is read, stored rows and other
   deployments' answers included. A namespace whose stored document holds such data answers
-  `500`, a forced purge included; a bundle export stops at a document typed by such a schema.
+  `500`; a bundle export stops at a document typed by such a schema.
 - **Stop instances of the previous version before upgrading:** a migration drops
   `revisions.rules`, which their writes still name; on SQLite it rewrites `revisions` at first
   start.
 - **Namespace authors:** a migration reads `ns_log`, `ns_config` and `revisions` once to record
   each namespace's authors; writes wait for it.
+- **Encrypted data from earlier drafts stops `serve` from starting:** a database holding sealed or
+  end-to-end data this version can't read (namespaces raised to e2e before v0.78, sealings or blob
+  sealings of earlier drafts, keyrings from before v0.93, earlier drafts' prune snapshots) is
+  refused before any migration runs, naming the namespaces. Export them with the version that
+  wrote them first (spec, Upgrading to v0.93). An unencrypted database upgrades as before.
+- **Check before upgrading:** `patchlog check-upgrade --db PATH` opens the database read-only and
+  lists what this version won't read (exit 1 if anything); with migrations pending it checks
+  schema revisions only after a start has migrated it.
+- **Documents an earlier draft wrote:** a namespace whose stored document this version refuses
+  answers `500` but to an operator's forced purge (`POST /ns/{ns}/purge?force=1`, no freeze
+  needed); retention skips it, logging it once.
 
 ## v0.39.0
 

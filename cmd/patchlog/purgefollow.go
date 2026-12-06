@@ -30,8 +30,10 @@ func (a followPurgesArgs) options(own string) (core.FollowPurgesOptions, error) 
 		o.Origins = map[string]core.PurgeOrigin{}
 	}
 	for _, origin := range a.FollowPurgesFrom {
-		if !sig.CanonicalOrigin(origin) {
-			return o, fmt.Errorf("--follow-purges-from %q: want an origin as source.origin records it, scheme://host[:port] in lowercase without a default port or path", origin)
+		if !sig.RecordedOrigin(origin) {
+			// An http origin of a declared network is never recorded, so
+			// its history stays inside it (§3.5, §7 Transport, v0.95).
+			return o, fmt.Errorf("--follow-purges-from %q: want an origin as source.origin records it, https or on loopback, scheme://host[:port] in lowercase without a default port or path", origin)
 		}
 		if origin == own {
 			return o, fmt.Errorf("--follow-purges-from %s is this deployment's own origin", origin)

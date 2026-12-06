@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"database/sql"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -214,9 +213,6 @@ func lastEntryBy(t *testing.T, e *Engine, ns, sub string) sharedRows {
 func TestPurgeCollectsAuthorsAndGrants(t *testing.T) {
 	f := newCollectFix(t, pgtest.DB(t))
 	e := f.open(f.opts())
-	if !e.collects {
-		t.Fatal("the schema records no namespace's authors")
-	}
 	f.setUp(e)
 	head := f.freeze(e)
 	before := map[string]sharedRows{}
@@ -300,60 +296,6 @@ func mustGrantID(t *testing.T, bearer string) (*grant.Grant, string) {
 		t.Fatal(err)
 	}
 	return g, g.ID().String()
-}
-
-// The migration records the authors of the namespaces there are, and
-// removes the authors and grants of namespaces purged before it.
-func TestPurgeCollectMigration(t *testing.T) {
-	path := pgtest.FreshDB(t)
-	before := 39 // Postgres: 039_drop_revisions_rules
-	if !pgtest.Enabled() {
-		path = filepath.Join(t.TempDir(), "old.db")
-		before = 37 // SQLite: 037_…
-	}
-	f := newCollectFix(t, path)
-	o := f.opts()
-	o.migrations = migrationsUpTo(t, before)
-	old, err := Open(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if old.collects {
-		t.Fatal("the old schema records namespaces' authors")
-	}
-	f.setUp(old)
-	_, sharedID := mustGrantID(t, f.shared)
-	// Purged before the migration: unique's rows stay behind.
-	if err := f.purge(old, f.freeze(old)); err != nil {
-		t.Fatal(err)
-	}
-	if r := f.rows(old, "svc:unique", f.uniqueID); r.author == 0 || r.grant == 0 {
-		t.Fatalf("the old purge removed unique's rows: %+v", r)
-	}
-	shared := f.rows(old, "svc:shared", sharedID)
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	e := f.open(f.opts())
-	if !e.collects {
-		t.Fatal("the migrated schema records no namespace's authors")
-	}
-	if r := f.rows(e, "svc:unique", f.uniqueID); r != (sharedRows{}) {
-		t.Errorf("unique's rows after the migration: %+v, want none", r)
-	}
-	if r := f.rows(e, "svc:shared", sharedID); r != shared {
-		t.Errorf("shared's rows after the migration: %+v, want %+v", r, shared)
-	}
-	// keep's authors are recorded: op:root (its config), admin and shared.
-	if n := countRows(t, e, `SELECT COUNT(*) FROM ns_authors n JOIN namespaces s ON s.ns = n.ns WHERE s.name = 'keep'`); n != 3 {
-		t.Errorf("keep records %d authors, want 3", n)
-	}
-	// A new grant is numbered above every one there was.
-	f.write(e, f.unique, "keep", "y", "", 1)
-	if got := lastEntryBy(t, e, "keep", "svc:unique"); got.grant <= shared.grant {
-		t.Errorf("unique's new grant is numbered %d", got.grant)
-	}
 }
 
 // Two instances on one Postgres database (D.8), whose author caches the

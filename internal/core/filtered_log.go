@@ -12,12 +12,9 @@ import (
 
 // nsLogCols are the columns a namespace log page reads (scanNSLogRow) from
 // nsLogFrom, ns_log row l and what rebuilds a derived entry (entrybody.go).
-var nsLogColsBy = [2]string{
-	`l.seq, l.id, l.prev_seq, COALESCE(l.body, ''), l.author, COALESCE(l.created, 0), ` + grantIDOf(false, "l") + `, l.no_auth, l.gestures, l.via, l.target_seq, ` + derivedCols,
-	`l.seq, l.id, l.prev_seq, COALESCE(l.body, ''), l.author, COALESCE(l.created, 0), ` + grantIDOf(true, "l") + `, l.no_auth, l.gestures, l.via, l.target_seq, ` + derivedCols,
-}
+var nsLogColsSQL = `l.seq, l.id, l.prev_seq, COALESCE(l.body, ''), l.author, COALESCE(l.created, 0), ` + grantIDOf("l") + `, l.no_auth, l.gestures, l.via, l.target_seq, ` + derivedCols
 
-func (t *tx) nsLogCols() string { return nsLogColsBy[b2i(t.e.refs)] }
+func (t *tx) nsLogCols() string { return nsLogColsSQL }
 
 const nsLogFrom = `ns_log l` + derivedJoins
 

@@ -23,19 +23,17 @@ import (
 var migrations embed.FS
 
 // openDB opens the database: a Postgres URL (openPG), or a SQLite
-// file or ":memory:", migrated with fsys (nil: migrations). before, if
-// not nil, runs before its schema is migrated (checkLegacyE2E); an error
-// closes it.
+// file or ":memory:", migrated with the embedded migrations. before, if
+// not nil, runs before its schema is migrated (earlierDraftData); an
+// error closes it, unmigrated.
 //
 // In SQLite, secure_delete zeroes deleted and overwritten content, so a
 // purge (and turning encryption at rest on, which rewrites rows) leaves no
 // plaintext in free pages once the WAL is checkpointed. Postgres has no
 // equivalent: deleted and overwritten tuples stay in the table's files
 // until VACUUM reclaims them (and in WAL and backups until those expire).
-func openDB(path string, fsys fs.FS, before func(db *sql.DB, pg bool) error) (db *sql.DB, pg bool, err error) {
-	if fsys == nil {
-		fsys = migrations
-	}
+func openDB(path string, before func(db *sql.DB, pg bool) error) (db *sql.DB, pg bool, err error) {
+	fsys := migrations
 	if isPostgresURL(path) {
 		db, err := openPG(path, fsys, before)
 		return db, true, err

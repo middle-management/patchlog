@@ -1945,10 +1945,6 @@ var (
 	insResources = bulkInsert("resources", "ns bigint, name text", "RETURNING res, name")
 	insRevisions = bulkInsert("revisions", "res bigint, id bytea, parent_seq bigint, first smallint, kind smallint, patches bytea, author bigint, "+
 		"via text, grant_ref bigint, signature text, schema_ref text, created bigint, gesture text, undoes text, size bigint, digest bytea", "RETURNING seq, res")
-	// insRevisionsByID is insRevisions on a schema from before grant
-	// references by number (Engine.refs).
-	insRevisionsByID = bulkInsert("revisions", "res bigint, id bytea, parent_seq bigint, first smallint, kind smallint, patches bytea, author bigint, "+
-		"via text, grant_id bytea, signature text, schema_ref text, created bigint, gesture text, undoes text, size bigint, digest bytea", "RETURNING seq, res")
 	insRevEpochs = bulkInsert("rev_epochs", "seq bigint, epoch bigint", "")
 	insSnapshots = bulkInsert("snapshots", "seq bigint, res bigint, doc bytea", "ON CONFLICT (seq) DO UPDATE SET res = excluded.res, doc = excluded.doc")
 	upsertHeads  = bulkInsert("heads", "res bigint, seq bigint, doc bytea", "ON CONFLICT (res) DO UPDATE SET seq = excluded.seq, doc = excluded.doc")
@@ -2135,24 +2131,13 @@ func (t *tx) insertItemsBy(n *nsRow, st []*itemState, ws []writer) []histRow {
 				sz, sum := headMeta(step.docCanon)
 				size, digest = sz, sum
 			}
-			grant := it.grantRef
-			if !t.e.refs {
-				grant = nil
-				if it.grantID != nil {
-					grant = it.grantID
-				}
-			}
-			rows = append(rows, []any{it.res, step.id[:], parent, first, kind, patches, it.author, it.via, grant, sig, typed, t.now.UnixMilli(), gesture, undoes, size, digest})
+			rows = append(rows, []any{it.res, step.id[:], parent, first, kind, patches, it.author, it.via, it.grantRef, sig, typed, t.now.UnixMilli(), gesture, undoes, size, digest})
 			stepItems = append(stepItems, it)
 		}
 		if len(rows) == 0 {
 			break
 		}
-		ins := insRevisions
-		if !t.e.refs {
-			ins = insRevisionsByID
-		}
-		t.bulkQuery(ins, rows, func(rs *sql.Rows) {
+		t.bulkQuery(insRevisions, rows, func(rs *sql.Rows) {
 			var seq, res int64
 			t.must(rs.Scan(&seq, &res))
 			byRes[res].last = seq

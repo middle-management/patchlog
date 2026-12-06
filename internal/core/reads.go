@@ -500,11 +500,7 @@ func (t *tx) e3Rev(n *nsRow, row *revRow, out *Rev) {
 		out.Status, out.Code = 410, "pruned"
 		out.Horizon, out.Archive = t.horizonID(row.res), t.archiveURL(row.res, row.seq)
 	}
-	if jwe, ok, found := t.e3SnapshotFor(row); found {
-		if !ok {
-			pruned()
-			return
-		}
+	if jwe, found := t.e3SnapshotFor(row); found {
 		out.Status, out.Snapshot, out.JWE = 200, true, jwe
 		return
 	}
@@ -524,12 +520,10 @@ func (t *tx) e3Rev(n *nsRow, row *revRow, out *Rev) {
 // e3SnapshotFor returns the stored prune snapshot that stands for
 // revision row (§8.6, §E.3.1): the one stored at row, or at a tombstone
 // of row's resource row whose parent row is, the newest; a base's, read
-// through, in a branch (§7.6). found reports whether there is one; ok
-// whether it may be served, its header binding row as the namespace
-// whose resource stored it names it (snapshotHeaderServable).
-func (t *tx) e3SnapshotFor(row *revRow) (jwe string, ok, found bool) {
+// through, in a branch (§7.6). found reports whether there is one. Its
+// header was checked as the prune stored it (checkSnapshot).
+func (t *tx) e3SnapshotFor(row *revRow) (jwe string, found bool) {
 	var seq, res int64
-	want := row.id.String()
 	err := t.QueryRow(`SELECT s.seq, s.res, s.jwe FROM e2e_snapshots s WHERE s.seq = ?`, row.seq).Scan(&seq, &res, &jwe)
 	if errors.Is(err, sql.ErrNoRows) {
 		// A tombstone and the parent it can be pruned at are of one
@@ -539,13 +533,10 @@ func (t *tx) e3SnapshotFor(row *revRow) (jwe string, ok, found bool) {
 			WHERE s.res = ? AND h.kind = ? AND h.parent_seq = ? ORDER BY s.seq DESC LIMIT 1`, row.res, kindTombstone, row.seq).Scan(&seq, &res, &jwe)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, false
+		return "", false
 	}
 	t.must(err)
-	var ns int64
-	var name string
-	t.must(t.QueryRow(`SELECT ns, name FROM resources WHERE res = ?`, res).Scan(&ns, &name))
-	return jwe, snapshotHeaderServable(jwe, t.kidName(t.nsByID(ns)), name, want), true
+	return jwe, true
 }
 
 // e3Horizon returns the horizon of row's resource as the namespace

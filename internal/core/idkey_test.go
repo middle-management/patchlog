@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -327,8 +326,8 @@ func TestIDKeyPlans(t *testing.T) {
 			{"locate", `SELECT ` + tx.revCols() + ` FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id") + ` AND seq <= ?`, resRev, []any{res, kr, ir, int64(1 << 40)}, false},
 			// Or by the gesture's own indexes, as selective.
 			{"gestures", `SELECT seq FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id") + ` AND (gesture = ? OR undoes = ?)`, "revisions_res_id8|revisions_id8|revisions_by_gesture", []any{res, kr, ir, "g", "g"}, false},
-			{"lookupResource (seq)", lookupSQL[b2i(e.refs)][0][b2i(pg)], resRev, []any{kr, ir, "x", "n"}, false},
-			{"lookupResource (row)", lookupSQL[b2i(e.refs)][1][b2i(pg)], resRev, []any{"x", kr, ir, "n"}, false},
+			{"lookupResource (seq)", lookupSQL[0][b2i(pg)], resRev, []any{kr, ir, "x", "n"}, false},
+			{"lookupResource (row)", lookupSQL[1][b2i(pg)], resRev, []any{"x", kr, ir, "n"}, false},
 			// Across resources, by the key (drafts.go copyRows):
 			// revisions_id8 only, never from the resources of a name or
 			// namespace into (res, key).
@@ -396,177 +395,4 @@ func TestIDKeyPlans(t *testing.T) {
 	}); err != nil && !errors.Is(err, errIDKeyDone) {
 		t.Fatal(err)
 	}
-}
-
-// TestIDKeyUpgrade: a database written before the key indexes (migration
-// 033 in SQLite, 035 on Postgres) or before revisions_id8 (034, 036),
-// migrated: its rows are all there, its foreign keys hold, its schema of
-// ns_log and revisions is a fresh database's, and it is written and read
-// as before: an old write replays, old revisions and entries are found by
-// id, within their resource and across resources (copyRows), and new
-// writes chain on.
-func TestIDKeyUpgrade(t *testing.T) {
-	befores := []int{35, 36} // Postgres: 035_purged_namespaces_keep_name_and_purge_id, 036_ids_found_by_their_first_8_bytes
-	if !pgtest.Enabled() {
-		befores = []int{33, 34} // SQLite: 033_…, 034_…
-	}
-	for _, before := range befores {
-		t.Run(fmt.Sprint(before), func(t *testing.T) { testIDKeyUpgrade(t, before) })
-	}
-}
-
-func testIDKeyUpgrade(t *testing.T, before int) {
-	path, fresh := pgtest.FreshDB(t), pgtest.FreshDB(t)
-	if !pgtest.Enabled() {
-		path, fresh = filepath.Join(t.TempDir(), "old.db"), filepath.Join(t.TempDir(), "fresh.db")
-	}
-	ctx := context.Background()
-	opts := func(p string) Options {
-		lim := DefaultLimits()
-		fast := Rate{1e9, 1e9}
-		lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-		return Options{Path: p, BlobStore: fileBlobs(t), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}}
-	}
-	o := opts(path)
-	o.migrations = migrationsUpTo(t, before)
-	old, err := Open(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mkNS(t, old, "a", map[string]any{"read": "public"})
-	var revs []string
-	head := ""
-	for i := 0; i < 5; i++ {
-		head, err = put(old, "a", "x", head, i)
-		if err != nil {
-			t.Fatal(err)
-		}
-		revs = append(revs, head)
-	}
-	r := who
-	r.NS = "a"
-	y, err := old.WriteResource(ctx, r, Item{Resource: "y", IfNoneMatch: true, Steps: []Step{{Patches: []any{map[string]any{"op": "add", "path": "", "value": map[string]any{}}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := Item{Resource: "y", IfMatch: y.Items[0].IDs[0], Steps: []Step{{Delete: true}}}
-	del, err := old.WriteResource(ctx, r, last)
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := func(e *Engine) (n [3]int64) {
-		t.Helper()
-		if err := e.read(ctx, func(t *tx) error {
-			t.must(t.QueryRow(`SELECT (SELECT COUNT(*) FROM revisions), (SELECT COUNT(*) FROM ns_log), (SELECT COUNT(*) FROM head_history)`).Scan(&n[0], &n[1], &n[2]))
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	was := count(old)
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	e, err := Open(opts(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { e.Close() })
-	if now := count(e); now != was {
-		t.Fatalf("rows after the migration %v, want %v", now, was)
-	}
-	f, err := Open(opts(fresh))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { f.Close() })
-	if a, b := idKeySchema(t, e), idKeySchema(t, f); a != b {
-		t.Errorf("migrated schema\n%s\nwant a fresh database's\n%s", a, b)
-	}
-	if !e.pg {
-		for _, q := range []string{`PRAGMA foreign_key_check`, `PRAGMA integrity_check`} {
-			rows, err := e.db.Query(q)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var out []string
-			cols, _ := rows.Columns()
-			for rows.Next() {
-				v := make([]any, len(cols))
-				p := make([]any, len(cols))
-				for i := range v {
-					p[i] = &v[i]
-				}
-				if err := rows.Scan(p...); err != nil {
-					t.Fatal(err)
-				}
-				out = append(out, fmt.Sprint(v...))
-			}
-			rows.Close()
-			if got := strings.Join(out, "; "); got != "" && got != "ok" {
-				t.Errorf("%s: %s", q, got)
-			}
-		}
-	}
-	// An old write again: replayed, with the entry it wrote.
-	again, err := e.WriteResource(ctx, r, last)
-	if err != nil || !again.Replayed || again.NSID != del.NSID {
-		t.Fatalf("retry of the delete: %+v %v, want a replay of %s", again, err, del.NSID)
-	}
-	for _, id := range revs {
-		if rv, err := e.ResourceRev(ctx, "a", "x", id, Credentials{}); err != nil || rv.Status != 200 {
-			t.Errorf("old revision %s: %+v %v", id, rv, err)
-		}
-	}
-	if err := e.read(ctx, func(t *tx) error {
-		for _, id := range revs {
-			rid, _ := ids.Parse(id)
-			if cr := t.copyRows(rid, "x"); len(cr) != 1 || t.revID(cr[0].seq) != rid {
-				return fmt.Errorf("copyRows %s: %+v", id, cr)
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Error(err)
-	}
-	lg, err := e.NamespaceLog(ctx, "a", "", y.NSID, 0, Credentials{})
-	if err != nil || lg.Status != 200 || len(lg.Entries) != 1 {
-		t.Errorf("the log after an old entry: %v %+v", err, lg)
-	}
-	if _, err := put(e, "a", "x", head, 9); err != nil {
-		t.Fatalf("a new write on the old head: %v", err)
-	}
-	if _, err := put(e, "a", "x", head, 10); status(err) != 412 {
-		t.Fatalf("a second write on the old head: %v, want 412", err)
-	}
-}
-
-// idKeySchema is ns_log's and revisions' indexes, constraints and
-// triggers.
-func idKeySchema(t *testing.T, e *Engine) string {
-	t.Helper()
-	q := `SELECT type || ' ' || name || ': ' || COALESCE(sql, '') FROM sqlite_master WHERE tbl_name IN ('ns_log', 'revisions') ORDER BY type, name`
-	if e.pg {
-		q = `SELECT 'index ' || indexname || ': ' || indexdef FROM pg_indexes WHERE tablename IN ('ns_log', 'revisions')
-			UNION ALL SELECT 'constraint ' || conname || ': ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid IN ('ns_log'::regclass, 'revisions'::regclass)
-			UNION ALL SELECT 'trigger ' || tgname || ': ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid IN ('ns_log'::regclass, 'revisions'::regclass) AND NOT tgisinternal
-			UNION ALL SELECT 'column ' || table_name || '.' || column_name || ': ' || data_type || ' ' || is_nullable FROM information_schema.columns WHERE table_name IN ('ns_log', 'revisions') AND table_schema = current_schema()
-			ORDER BY 1`
-	}
-	rows, err := e.db.Query(q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, s)
-	}
-	return strings.Join(out, "\n")
 }
