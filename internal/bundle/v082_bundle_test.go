@@ -112,11 +112,6 @@ func v82Disagreeing(t *testing.T) map[string]struct {
 			m["stored"] = otherStored
 			delete(m, "key")
 		}), "grant_block is not canonical(root)"},
-		// The form before v0.73, an array: its first element is the
-		// authority block, and is checked.
-		"another stored block, array form": {v82EditLine(t, good, 2, func(m map[string]any) {
-			m["stored"] = []any{otherStored, storedBlocks(t, g)[0]}
-		}), "grant_block is not canonical(root)"},
 		// The same root, not in its canonical form.
 		"grant_block respelled": {v82EditLine(t, good, 2, func(m map[string]any) { m["stored"] = respelled }), "(§G.4.1)"},
 		// A stored block that doesn't decode has no grant_block.
@@ -135,7 +130,7 @@ func v82Disagreeing(t *testing.T) map[string]struct {
 // BT-2 (§G.4.1, §C.3.1 Reading grants; FED-3): the Reader rejects the
 // bundle at the grant line, with the rule that failed, through Verify and
 // VerifyWith, plain and sealed; the Writer refuses to write such a line.
-// The array form of stored still reads where its first element agrees.
+// stored as an array isn't read.
 func TestV082GrantLineDisagreesWithRoot(t *testing.T) {
 	t.Parallel()
 	id := identity(t)
@@ -184,11 +179,10 @@ func TestV082GrantLineDisagreesWithRoot(t *testing.T) {
 		v82Rejected(t, "Writer, "+name, w.Line(c.l), 2, c.want)
 	}
 
-	// Control: the array form whose first element is the authority block
-	// reads, as before (stored.md: kept read-only).
+	// An array of the authority block, the form before v0.73, isn't read.
 	good, _, _, _ := v82Authored(t)
 	arr := v82EditLine(t, good, 2, func(m map[string]any) { m["stored"] = []any{m["stored"]} })
-	if _, err := bundle.Verify(bytes.NewReader(arr)); err != nil {
+	if _, err := bundle.Verify(bytes.NewReader(arr)); err == nil || !strings.Contains(err.Error(), "stored") {
 		t.Fatalf("stored as an array of the authority block: %v", err)
 	}
 }
@@ -271,7 +265,7 @@ func TestV082ExportLeavesDisagreeingGrantOff(t *testing.T) {
 			if m := grantsRE.FindStringSubmatch(r.URL.Path); m != nil && m[1] == gb.ID().String() {
 				root := jsonv.MustParse(jsonv.Canonical(gb.Blocks[0].Raw)).(map[string]any)
 				root["sub"] = "mallory"
-				body, _ := json.Marshal(map[string]any{"id": gb.ID().String(), "root": root, "stored": splitStored(gb.Stored())})
+				body, _ := json.Marshal(map[string]any{"id": gb.ID().String(), "root": root, "stored": b64u.EncodeToString(gb.Stored())})
 				w.Header().Set("Content-Type", "application/json")
 				w.Write(body)
 				return

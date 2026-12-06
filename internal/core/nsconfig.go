@@ -206,8 +206,8 @@ func freezeOnly(writes []string, doc any) bool {
 }
 
 // newConfig is the schema check of step 5 for a namespace document a write
-// produces (§7.4): parseConfig, then checkMembers against prev, what the
-// write keeps (nil for a new namespace). base is a new branch's base's
+// produces (§7.4): parseConfig, then checkMembers. prev is what the write
+// keeps (nil for a new namespace). base is a new branch's base's
 // document, so a member refused because the branch inherits it says so.
 // A limit or allowance prev holds unchanged is held to the deployment's
 // maximums rather than refused (configMode, §6.6).
@@ -230,7 +230,7 @@ func (e *Engine) newConfig(doc any, prev, base map[string]any) (*Config, *Error)
 		err = cfg.checkValues()
 	}
 	if err == nil {
-		err = checkMembers(cfg.Doc, prev)
+		err = checkMembers(cfg.Doc)
 	}
 	var me *memberError
 	if errors.As(err, &me) && me.member != "" {

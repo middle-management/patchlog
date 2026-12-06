@@ -11,7 +11,7 @@
 // without padding and with or without the "biscuit:" prefix). The
 // non-bearer stored form (§C.3, §C.8) is the authority block's protobuf
 // SignedBlock alone, so its signature can be checked but it is not a
-// token; rows stored before v0.73 hold the whole chain without proof.
+// token.
 package grant
 
 import (
@@ -217,7 +217,8 @@ func (g *Grant) rootSigID() string { return ids.Of(g.c.blocks[0].sig).String() }
 // Stored is the non-bearer form (§C.3, §C.8): the authority block's
 // SignedBlock (its block data, next key and signature), without the other
 // blocks or the token's proof. Its signature can still be checked under
-// the root key, but it is no longer a token. ParseStored reads it back.
+// the root key, but it is no longer a token. ParseStoredBlock reads it
+// back.
 func (g *Grant) Stored() []byte { return g.c.blocks[0].encode() }
 
 // SignedBlocks are the token's protobuf SignedBlock messages in order,
@@ -461,7 +462,7 @@ func DecodeLimited(token string, lim Limits) (*Grant, error) {
 	if maxSize > 0 && len(data) > maxSize {
 		return nil, &TooLargeError{Size: len(data), Max: maxSize}
 	}
-	g, err := decode(data, true, !lim.AcceptMissingAud)
+	g, err := decode(data, !lim.AcceptMissingAud)
 	if err != nil {
 		return nil, err
 	}
@@ -555,32 +556,14 @@ func ParseStoredBlock(data []byte) (*Grant, error) {
 	return decodeContainer(&container{blocks: []signedBlock{sb}})
 }
 
-// ParseStored parses a stored grant: the authority SignedBlock of
-// ParseStoredBlock, or a row stored before v0.73, the whole chain as a
-// Biscuit without proof, of which it keeps the authority block, as the
-// stored form now has it (§C.8). The two can't be mistaken for each
-// other: a SignedBlock's field 1 is its block data, a Biscuit's the
-// integer rootKeyId. The result has the root block only, and no proof.
-func ParseStored(data []byte) (*Grant, error) {
-	if g, err := ParseStoredBlock(data); err == nil {
-		return g, nil
-	}
-	c, err := parseContainer(data, false)
-	if err != nil {
-		return nil, unauth("malformed stored grant: %v", err)
-	}
-	c.blocks = c.blocks[:1]
-	return decodeContainer(c)
-}
-
-// decode reads a token; needAud requires the root block's aud, as of a
-// bearer's (§C.1) unless Limits.AcceptMissingAud.
-func decode(data []byte, bearer, needAud bool) (*Grant, error) {
-	c, err := parseContainer(data, bearer)
+// decode reads a bearer token; needAud requires the root block's aud
+// (§C.1) unless Limits.AcceptMissingAud.
+func decode(data []byte, needAud bool) (*Grant, error) {
+	c, err := parseContainer(data)
 	if err != nil {
 		return nil, unauth("malformed grant: %v", err)
 	}
-	return decodeContainerIn(c, bearer, needAud)
+	return decodeContainerIn(c, true, needAud)
 }
 
 // decodeContainer reads the JSON blocks of a parsed stored container

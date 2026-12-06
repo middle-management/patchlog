@@ -54,7 +54,7 @@ const (
 // p38Signed signs data as block i of a token, as newBlock does but with
 // the fixed next key p38Next(i).
 func p38Signed(key ed25519.PrivateKey, i int, data, prevSig []byte) signedBlock {
-	sb := signedBlock{data: data, nextKey: p38Next(i).Public().(ed25519.PublicKey), version: sigVersion}
+	sb := signedBlock{data: data, nextKey: p38Next(i).Public().(ed25519.PublicKey)}
 	sb.sig = ed25519.Sign(key, sb.payload(prevSig))
 	return sb
 }
@@ -112,7 +112,7 @@ func TestVectorBiscuit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(n.c.blocks[0].data, rootData) || !bytes.Equal(n.c.blocks[1].data, narrowData) || n.c.blocks[1].version != sigVersion {
+	if !bytes.Equal(n.c.blocks[0].data, rootData) || !bytes.Equal(n.c.blocks[1].data, narrowData) {
 		t.Fatal("the vector's blocks aren't the ones Mint and Narrow write")
 	}
 	if !bytes.Equal(p38Data(p38RootBlock), rootData) {
@@ -207,13 +207,13 @@ func TestVectorBiscuit(t *testing.T) {
 	{
 		root := p38Signed(p38Root, 0, rootData, nil)
 		nb := signedBlock{data: narrowData, nextKey: p38Next(1).Public().(ed25519.PublicKey)}
-		nb.sig = ed25519.Sign(p38Next(0), nb.payload(root.sig))
-		c := &container{blocks: []signedBlock{root, nb}, nextSecret: p38Next(1).Seed()}
-		cases = append(cases, tokenCase{"a narrowing block signed over the version 0 payload", base64.URLEncoding.EncodeToString(c.encode()), "only Biscuit's version 1 payload", "version 1 payload"})
+		nb.sig = ed25519.Sign(p38Next(0), v0Payload(nb))
+		c := p38Container([][]byte{root.encode(), encodeV0(nb)}, p38Next(1).Seed())
+		cases = append(cases, tokenCase{"a narrowing block signed over the version 0 payload", base64.URLEncoding.EncodeToString(c), "only Biscuit's version 1 payload", "version 1 payload"})
 		ab := signedBlock{data: rootData, nextKey: p38Next(0).Public().(ed25519.PublicKey)}
-		ab.sig = ed25519.Sign(p38Root, ab.payload(nil))
-		c = &container{blocks: []signedBlock{ab}, nextSecret: p38Next(0).Seed()}
-		cases = append(cases, tokenCase{"the authority block signed over the version 0 payload", base64.URLEncoding.EncodeToString(c.encode()), "only Biscuit's version 1 payload", "version 1 payload"})
+		ab.sig = ed25519.Sign(p38Root, v0Payload(ab))
+		c = p38Container([][]byte{encodeV0(ab)}, p38Next(0).Seed())
+		cases = append(cases, tokenCase{"the authority block signed over the version 0 payload", base64.URLEncoding.EncodeToString(c), "only Biscuit's version 1 payload", "version 1 payload"})
 	}
 	// The authority block's signature with S + L in place of S: it
 	// verifies under a lax check (R and S mod L are unchanged), and §C.8's
@@ -297,7 +297,7 @@ func p38P256Block(t *testing.T, key ed25519.PrivateKey, data, prevSig []byte) ([
 	}
 	u := p.PublicKey().Bytes() // 0x04 ‖ x ‖ y
 	comp := append([]byte{0x02 | u[64]&1}, u[1:33]...)
-	sb := signedBlock{data: data, nextKey: comp, version: sigVersion}
+	sb := signedBlock{data: data, nextKey: comp}
 	payload := bytes.Replace(sb.payload(prevSig), []byte("\x00ALGORITHM\x00\x00\x00\x00\x00"), []byte("\x00ALGORITHM\x00\x01\x00\x00\x00"), 1)
 	sb.sig = ed25519.Sign(key, payload)
 	var b []byte

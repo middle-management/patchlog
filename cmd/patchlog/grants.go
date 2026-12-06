@@ -336,6 +336,6 @@ func (a *grantShowCmd) exec(ctx context.Context, out, errw io.Writer) error {
 	if a.JSON {
 		return writeJSON(out, map[string]any{"id": g.ID, "root": g.Root, "stored": g.Stored})
 	}
-	fmt.Fprintf(out, "grant %s (recorded in %s, %d stored block(s))\n", g.ID, a.NS, len(g.Stored))
+	fmt.Fprintf(out, "grant %s (recorded in %s)\n", g.ID, a.NS)
 	return writeJSON(out, g.Root)
 }

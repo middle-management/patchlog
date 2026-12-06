@@ -420,7 +420,7 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 		if root == nil {
 			// A row from before root_sub that the migration couldn't
 			// fill: it is plaintext until now.
-			if g, perr := grant.ParseStored([]byte(cur)); perr == nil && len(g.Blocks) > 0 {
+			if g, perr := grant.ParseStoredBlock([]byte(cur)); perr == nil && len(g.Blocks) > 0 {
 				sub, kid = g.Blocks[0].Sub, g.Blocks[0].Kid
 			}
 		}

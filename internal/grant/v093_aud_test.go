@@ -58,7 +58,7 @@ func TestV093Aud(t *testing.T) {
 	}
 	_, err = Decode(old.Encode(), 0)
 	wantStatus(t, err, 401)
-	stored, err := ParseStored(old.Stored())
+	stored, err := ParseStoredBlock(old.Stored())
 	if err != nil {
 		t.Fatalf("stored v0.92 grant: %v", err)
 	}

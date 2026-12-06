@@ -101,7 +101,7 @@ type ArchiveGrant struct {
 	NS     string
 	ID     string
 	Root   map[string]any
-	Stored []string // base64url blocks, authority first
+	Stored string // the authority SignedBlock, base64url
 	// Keys are the candidates in the order of §G.4.1: the keys of the
 	// namespace document in force at the first entry that recorded the
 	// grant, then the operator keys in force at the created time of the
@@ -295,10 +295,7 @@ func (t *tx) archiveGrant(n *nsRow, gid ids.ID, created time.Time) *ArchiveGrant
 	if !ok {
 		return nil
 	}
-	out := &ArchiveGrant{NS: n.name, ID: gid.String(), Root: g.Blocks[0].Raw}
-	for _, b := range g.SignedBlocks() {
-		out.Stored = append(out.Stored, base64.RawURLEncoding.EncodeToString(b))
-	}
+	out := &ArchiveGrant{NS: n.name, ID: gid.String(), Root: g.Blocks[0].Raw, Stored: base64.RawURLEncoding.EncodeToString(g.Stored())}
 	// The first entry that recorded the grant: in the namespace itself, or
 	// in the oldest of its local bases whose log records it, a base's only
 	// up to the at its derived namespace reads it at (§C.3.1).

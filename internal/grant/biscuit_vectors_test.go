@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"strings"
 	"testing"
 )
@@ -66,18 +65,22 @@ func TestSpecSamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := parseAnyVersion(data)
+			// test035 uses signature payload v1, the others v0, which
+			// doesn't parse (§C.8).
+			c, err := parseContainer(data)
 			if err == nil {
 				err = c.verify(root)
 			}
-			// A bearer is refused unless every block is v1 (§C.8).
-			if _, berr := parseContainer(data, true); berr == nil && c != nil && c.blocks[0].version != 1 {
-				t.Fatal("a v0 sample parses as a bearer")
-			}
-			if s.ok != (err == nil) {
+			v1 := strings.HasPrefix(s.name, "test035")
+			switch {
+			case !v1 && s.ok && (err == nil || !strings.Contains(err.Error(), "version 1 payload")):
+				t.Fatalf("a v0 sample: %v", err)
+			case v1 && s.ok != (err == nil):
 				t.Fatalf("ok %v, got %v", s.ok, err)
+			case !s.ok && err == nil:
+				t.Fatal("a sample to refuse verified")
 			}
-			if s.ok {
+			if v1 && s.ok {
 				for i, sb := range c.blocks {
 					if hex.EncodeToString(sb.sig) != s.sigs[i] {
 						t.Fatalf("block %d signature (revocation id) differs", i)
@@ -85,9 +88,9 @@ func TestSpecSamples(t *testing.T) {
 				}
 				// Ed25519 is deterministic: re-signing our payload with the
 				// sample root key reproduces the reference signature, so the
-				// payload bytes (v0 or v1) are exactly the reference's.
+				// payload bytes are exactly the reference's.
 				if sig := ed25519.Sign(priv, c.blocks[0].payload(nil)); hex.EncodeToString(sig) != s.sigs[0] {
-					t.Fatalf("authority payload v%d differs from the reference", c.blocks[0].version)
+					t.Fatal("authority payload differs from the reference")
 				}
 			}
 			// None of them is a grant: their blocks hold other Datalog.
@@ -95,44 +98,9 @@ func TestSpecSamples(t *testing.T) {
 			wantStatus(t, err, 401)
 		})
 	}
-	// test035 uses signature payload v1, the others v0.
-	c, err := parseContainer(must64(t, specSamples[4].token), true)
-	if err != nil || !strings.HasPrefix(specSamples[4].name, "test035") || c.blocks[0].version != 1 {
-		t.Fatalf("expected a v1 sample: %v", err)
+	if !strings.HasPrefix(specSamples[4].name, "test035") {
+		t.Fatal("expected sample 4 to be test035")
 	}
-	if _, err := parseContainer(must64(t, specSamples[0].token), true); err == nil || !strings.Contains(err.Error(), "version 1 payload") {
-		t.Fatalf("a v0 sample as a bearer: %v", err)
-	}
-}
-
-// parseAnyVersion parses a bearer as parseContainer does, without §C.8's
-// version 1 requirement, to check the wire format of v0 samples.
-func parseAnyVersion(data []byte) (*container, error) {
-	top, err := schemaBiscuit.parse("Biscuit", data)
-	if err != nil {
-		return nil, err
-	}
-	if len(top[2]) == 0 || len(top[4]) == 0 {
-		return nil, errors.New("incomplete")
-	}
-	c := &container{}
-	for _, f := range append(top[2], top[3]...) {
-		sb, err := parseSignedBlock(f.b)
-		if err != nil {
-			return nil, err
-		}
-		c.blocks = append(c.blocks, sb)
-	}
-	pf, err := schemaProof.parse("Proof", top[4][0].b)
-	if err != nil {
-		return nil, err
-	}
-	if len(pf[1]) == 1 {
-		c.nextSecret = pf[1][0].b
-	} else if len(pf[2]) == 1 {
-		c.finalSig = pf[2][0].b
-	}
-	return c, nil
 }
 
 func must64(t *testing.T, s string) []byte {
@@ -144,42 +112,14 @@ func must64(t *testing.T, s string) []byte {
 	return b
 }
 
-// Tokens built by biscuit-go sign over the v0 payload, so since v0.74 they
-// are refused as bearers (§C.8). Their wire format is still read: parsed
-// without that rule, they verify with the library's signatures, and their
-// authority block, as a stored form from before v0.74, still verifies.
+// Tokens built by biscuit-go sign over the v0 payload, so they are
+// refused (§C.8).
 func TestBiscuitGoTokens(t *testing.T) {
-	pub, err := base64.RawURLEncoding.DecodeString(libRootPub)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for i, tok := range libTokens {
 		_, err := Decode(tok, 8192)
 		wantStatus(t, err, 401)
 		if !strings.Contains(err.Error(), "version 1 payload") {
 			t.Fatalf("token %d: refused for another reason: %v", i, err)
-		}
-		c, err := parseAnyVersion(must64(t, tok))
-		if err != nil {
-			t.Fatalf("token %d: %v", i, err)
-		}
-		if err := c.verify(ed25519.PublicKey(pub)); err != nil {
-			t.Fatalf("token %d: %v", i, err)
-		}
-		if (c.finalSig != nil) != (i == 2) || len(c.blocks) != min(i+1, 2) {
-			t.Fatalf("token %d: shape", i)
-		}
-		for j, sb := range c.blocks {
-			if sb.version != 0 || hex.EncodeToString(sb.sig) != libSigs[j] {
-				t.Fatalf("token %d block %d: signature", i, j)
-			}
-		}
-		st, err := ParseStoredBlock(c.blocks[0].encode())
-		if err != nil {
-			t.Fatalf("token %d: stored form: %v", i, err)
-		}
-		if !st.SignedBy(ed25519.PublicKey(pub)) || st.Blocks[0].Sub != "user:bob" {
-			t.Fatalf("token %d: stored form doesn't verify", i)
 		}
 	}
 }

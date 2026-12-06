@@ -1376,10 +1376,3 @@ func (ix *Index) write(ctx context.Context, tx *sql.Tx, ns string, p prepared) e
 type logPurger struct{ logf func(string, ...any) }
 
 func (l logPurger) PurgeTags(tags []string) { l.logf("index: purge cache tags %v", tags) }
-
-// SetMinWait changes how long ?min= waits (§A.5).
-func (ix *Index) SetMinWait(d time.Duration) {
-	ix.mu.Lock()
-	ix.opt.MinWait = d
-	ix.mu.Unlock()
-}

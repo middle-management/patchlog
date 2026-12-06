@@ -336,48 +336,30 @@ func isX(k string) bool { return strings.HasPrefix(k, "x-") }
 // members, and reads stored documents too; this checks the rest, which
 // only services read, and revocation ids and key entries.
 //
-// prev is what the write keeps: for a config write the namespace's current
-// document, so a member it holds with the same value, stored under an
-// earlier version, is kept as data until a write changes or removes it,
-// and a namespace written before an upgrade can still be frozen, rotated
-// or merged; for a new branch only the members its base's document holds
-// that this version defines (definedMembers), since a new namespace holds
-// no others. Within revoked and keys, entries prev holds are kept the
-// same way, so a revocation can be added next to one an older version
-// stored. A new namespace has no prev. Removing a member is always
-// accepted: only what the document holds is checked.
-func checkMembers(doc, prev map[string]any) error {
+// Every member is checked, whatever the namespace's document held before:
+// what an earlier draft stored is refused as any other value is (§7.4,
+// "Reading this spec"). Removing a member is always accepted: only what
+// the document holds is checked.
+func checkMembers(doc map[string]any) error {
 	for _, k := range sortedKeys(doc) {
 		v := doc[k]
 		if isX(k) {
 			continue
 		}
-		if pv, ok := prev[k]; ok && jsonv.Equal(pv, v) {
-			continue
-		}
 		var err *memberError
 		switch k {
 		case "revoked":
-			// parseConfig, which reads stored documents too, checks only
-			// that they are strings, as older versions did; entries prev
-			// holds are kept.
-			kept := map[string]bool{}
-			pa, _ := prev[k].([]any)
-			for _, e := range pa {
-				if s, ok := e.(string); ok {
-					kept[s] = true
-				}
-			}
+			// parseConfig checks only that they are strings.
 			arr, _ := v.([]any)
 			for i, e := range arr {
 				s, _ := e.(string)
-				if _, perr := ids.Parse(s); perr != nil && !kept[s] {
+				if _, perr := ids.Parse(s); perr != nil {
 					err = badAt(pointer.Pointer{"revoked", strconv.Itoa(i)}, "must be a revocation id: a root block's grant id, or a narrowing block's text(trunc160(sha256(signature))) (§C.4)")
 					break
 				}
 			}
 		case "keys":
-			err = checkKeyFields(v, prev[k])
+			err = checkKeyFields(v)
 		case "merge":
 			// parseConfig checked its shape; x- members are data.
 		case "merged":
@@ -401,7 +383,7 @@ func checkMembers(doc, prev map[string]any) error {
 }
 
 // definedMembers is what a new branch keeps of its base's document as
-// stored (checkMembers): the members this version defines.
+// stored (configMode.prev): the members this version defines.
 func definedMembers(doc map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range doc {
@@ -418,24 +400,11 @@ func definedMembers(doc map[string]any) map[string]any {
 // the rules of a rule's schema (§C.4, §6.4.2), compiled as the test that
 // checks it at verification; grant.ParseKeys checks only that it is an
 // object or a boolean. A sub is a regular expression RE2 accepts as §6.6
-// reads it (grant.SubPattern); grant.ParseKeys still compiles one RE2
-// took as written, as stored documents may hold it. An entry prev holds
-// unchanged is kept.
-func checkKeyFields(v, prev any) *memberError {
-	pa, _ := prev.([]any)
+// reads it (grant.SubPattern).
+func checkKeyFields(v any) *memberError {
 	arr, _ := v.([]any)
 	for i, e := range arr {
 		m, _ := e.(map[string]any)
-		kept := false
-		for _, p := range pa {
-			if jsonv.Equal(p, e) {
-				kept = true
-				break
-			}
-		}
-		if kept {
-			continue
-		}
 		for _, f := range sortedKeys(m) {
 			if isX(f) {
 				return badAt(pointer.Pointer{"keys", strconv.Itoa(i), f}, "is not a key field; a key entry holds only the fields of §C.4")

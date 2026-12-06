@@ -123,26 +123,21 @@ func (c *Client) signBatch(ctx context.Context, ns string, items []BatchItem) ([
 }
 
 // GrantDoc is a stored grant as GET /ns/{ns}/grants/{gid} serves it
-// (§C.3.1): its id, root block and its stored SignedBlocks in base64url
-// without padding: the authority block alone, or from servers before v0.73
-// every one, authority first.
+// (§C.3.1): its id, root block and its stored authority SignedBlock in
+// base64url without padding.
 type GrantDoc struct {
 	ID     string
 	Root   map[string]any
-	Stored []string
+	Stored string
 }
 
-// Blocks decodes Stored.
-func (g *GrantDoc) Blocks() ([][]byte, error) {
-	out := make([][]byte, len(g.Stored))
-	for i, s := range g.Stored {
-		b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
-		if err != nil {
-			return nil, fmt.Errorf("client: stored[%d]: %w", i, err)
-		}
-		out[i] = b
+// Block decodes Stored.
+func (g *GrantDoc) Block() ([]byte, error) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(g.Stored, "="))
+	if err != nil {
+		return nil, fmt.Errorf("client: stored: %w", err)
 	}
-	return out, nil
+	return b, nil
 }
 
 // Grant fetches a grant recorded in ns (§C.3.1). It needs unrestricted
@@ -181,15 +176,7 @@ func (c *Client) Grant(ctx context.Context, ns, gid string) (*GrantDoc, error) {
 		return nil, fmt.Errorf("client: %s: grant %q answered for %q", r.path, g.ID, gid)
 	}
 	g.Root, _ = m["root"].(map[string]any)
-	// stored is the authority SignedBlock, one string (§C.3.1); servers
-	// before v0.73 serve every SignedBlock, authority first.
-	if s, ok := m["stored"].(string); ok {
-		g.Stored = []string{s}
-	}
-	arr, _ := m["stored"].([]any)
-	for _, x := range arr {
-		s, _ := x.(string)
-		g.Stored = append(g.Stored, s)
-	}
+	// stored is the authority SignedBlock, one string (§C.3.1).
+	g.Stored, _ = m["stored"].(string)
 	return g, nil
 }

@@ -285,7 +285,7 @@ func sealedGrantsHandler(t *testing.T, grants map[string]*grant.Grant, grantFor 
 					io.WriteString(w, `{"code":"not_found"}`)
 					return
 				}
-				doc := map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": splitStored(g.Stored())}
+				doc := map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": b64u.EncodeToString(g.Stored())}
 				body, _ := json.Marshal(doc)
 				kn, err := seal.NamespaceKey(epochKey(m[1]), m[1])
 				if err != nil {

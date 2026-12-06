@@ -16,7 +16,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"sync"
@@ -267,19 +266,6 @@ func (v *SigVerifier) history(l *Line) {
 	v.done(r)
 }
 
-// storedContainer rebuilds the Biscuit container of a grant line's stored
-// authority block, without proof: the authority block is field 2 of the
-// container (§C.8).
-func storedContainer(stored string) ([]byte, error) {
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(stored)
-	if err != nil {
-		return nil, fmt.Errorf("stored is not base64url without padding")
-	}
-	out := []byte{2<<3 | 2}
-	out = binary.AppendUvarint(out, uint64(len(raw)))
-	return append(out, raw...), nil
-}
-
 // checkGrantLine checks a grant line as §C.3.1 has a verifier do: the
 // authority block's signature under the line's key, its one grant_block
 // equal to canonical(root), the id the text of trunc160(sha256) of that
@@ -296,7 +282,7 @@ func checkGrantLine(l *Line) *grantState {
 		return bad("%v", err)
 	}
 	root := gr.Blocks[0]
-	// ParseStored read the grant_block string and checked it is canonical,
+	// ParseStoredBlock read the grant_block string and checked it is canonical,
 	// so canonical(Raw) is that string byte for byte.
 	if string(jsonv.Canonical(jsonv.FromGo(g.Root))) != string(jsonv.Canonical(root.Raw)) {
 		return bad("root is not the stored grant_block")
@@ -337,11 +323,11 @@ func checkGrantLine(l *Line) *grantState {
 // parseStoredGrant decodes the stored authority block of a grant: its
 // structure, not its signature, which needs the key.
 func parseStoredGrant(stored string) (*grant.Grant, error) {
-	data, err := storedContainer(stored)
+	data, err := base64.RawURLEncoding.Strict().DecodeString(stored)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stored is not base64url without padding")
 	}
-	gr, err := grant.ParseStored(data)
+	gr, err := grant.ParseStoredBlock(data)
 	if err != nil {
 		return nil, fmt.Errorf("stored form: %v", err)
 	}

@@ -349,8 +349,7 @@ func grantsHandler(grants map[string]*grant.Grant, grantFor func(author string) 
 					io.WriteString(w, `{"code":"not_found"}`)
 					return
 				}
-				blocks := splitStored(g.Stored())
-				body, _ := json.Marshal(map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": blocks})
+				body, _ := json.Marshal(map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": b64u.EncodeToString(g.Stored())})
 				w.Header().Set("Content-Type", "application/json")
 				w.Write(body)
 				return

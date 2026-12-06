@@ -69,7 +69,7 @@ func TestV073P20NamespaceRuleFragments(t *testing.T) {
 
 // CIS-16, CIS-21 (§C.4, §6.6): a key entry a write sets holds its sub to
 // RE2 as §6.6 reads it and its attrs to the fragment rules (422 invalid
-// at the field); an entry the write keeps unchanged is kept.
+// at the field).
 func TestV073P20KeyEntryFields(t *testing.T) {
 	t.Parallel()
 	pub, _ := grant.GenerateKey()
@@ -81,30 +81,30 @@ func TestV073P20KeyEntryFields(t *testing.T) {
 	if _, err := parseConfigIn(lone, DefaultLimits(), DefaultMaximums(), configMode{stored: true}); err == nil || !strings.Contains(err.Error(), "sub") {
 		t.Errorf("a sub with \\ud800: %v", err)
 	}
-	// RE2 took these as written: a stored document keeps them, a write
-	// that sets them is refused at the field.
+	// RE2 took these subs as written: they don't parse, stored or not.
+	for _, f := range []string{`"sub": "user:\\x{D800}"`, `"sub": "[\\x{DC00}-\\x{DFFF}]"`} {
+		if _, err := parseConfigIn(v073Doc(entry(f)), DefaultLimits(), DefaultMaximums(), configMode{stored: true}); err == nil || !strings.Contains(err.Error(), "sub") {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	// A write that sets these attrs is refused at the field.
 	for _, x := range []struct{ field, ptr string }{
-		{`"sub": "user:\\x{D800}"`, "/keys/0/sub"},
-		{`"sub": "[\\x{DC00}-\\x{DFFF}]"`, "/keys/0/sub"},
 		{`"attrs": {"$id": "x"}`, "/keys/0/attrs"},
 		{`"attrs": {"properties": {"r": {"format": "semver"}}}`, "/keys/0/attrs"},
 	} {
 		doc := v073Doc(entry(x.field))
 		if _, err := parseConfigIn(doc, DefaultLimits(), DefaultMaximums(), configMode{}); err != nil {
-			t.Errorf("%s: stored keys parse: %v", x.field, err)
+			t.Errorf("%s: keys parse: %v", x.field, err)
 			continue
 		}
-		err := checkMembers(doc, nil)
+		err := checkMembers(doc)
 		var me *memberError
 		if !errors.As(err, &me) || me.pointer != x.ptr {
 			t.Errorf("%s: %v, want an error at %s", x.field, err, x.ptr)
 		}
-		if err := checkMembers(doc, doc); err != nil {
-			t.Errorf("%s: kept: %v", x.field, err)
-		}
 	}
 	doc := v073Doc(entry(`"sub": "user:\\u00e9.*", "attrs": {"properties": {"r": {"pattern": "^\\u00e9"}}}`))
-	if err := checkMembers(doc, nil); err != nil {
+	if err := checkMembers(doc); err != nil {
 		t.Fatal(err)
 	}
 	c, err := parseConfigIn(doc, DefaultLimits(), DefaultMaximums(), configMode{})

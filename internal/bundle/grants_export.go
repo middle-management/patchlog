@@ -294,10 +294,10 @@ func (g *grantExporter) fetchSealed(ctx context.Context, ns, gid string) (*clien
 	rec := &client.GrantDoc{}
 	rec.ID, _ = m["id"].(string)
 	rec.Root, _ = m["root"].(map[string]any)
-	// The authority block, of either stored form (§C.3.1); a malformed one
-	// is reported where the record is checked.
+	// The authority block (§C.3.1); a malformed one is reported where the
+	// record is checked.
 	if s, err := StoredAuthority(m["stored"]); err == nil {
-		rec.Stored = []string{s}
+		rec.Stored = s
 	}
 	return rec, nil
 }
@@ -379,10 +379,8 @@ func (g *grantExporter) ensure(ctx context.Context, bw *Writer, ns, gid string, 
 		g.note("grant "+gid, "grant %s isn't carried: %s", gid, why)
 		return false, nil
 	}
-	// The line carries the authority block alone (§G.4.1), whichever form
-	// the source serves: one string, or before v0.73 every SignedBlock,
-	// authority first.
-	stored := storedOf(rec)
+	// The line carries the authority block (§G.4.1).
+	stored := rec.Stored
 	gr, err := parseStoredGrant(stored)
 	if err != nil {
 		g.note("grant "+gid, "grant %s isn't carried: the source's stored grant is malformed: %v", gid, err)
@@ -425,7 +423,7 @@ type foundKey struct {
 // findKey finds the key entry rec's root block verifies against at the
 // source (see the decisions above).
 func (g *grantExporter) findKey(ctx context.Context, lineRef NSRef, found bool, entry string, rec *client.GrantDoc, rev client.LogEntry, ns string) foundKey {
-	gr, err := parseStoredGrant(storedOf(rec))
+	gr, err := parseStoredGrant(rec.Stored)
 	if err != nil {
 		return foundKey{}
 	}
@@ -476,15 +474,6 @@ func (g *grantExporter) findKey(ctx context.Context, lineRef NSRef, found bool, 
 		sk.mu.Unlock()
 	}
 	return out
-}
-
-// storedOf is the authority block of a grant record: the first of its
-// SignedBlocks, "" if it has none.
-func storedOf(rec *client.GrantDoc) string {
-	if len(rec.Stored) == 0 {
-		return ""
-	}
-	return rec.Stored[0]
 }
 
 // FindRootKey picks, from candidate keys, the one that verifies the

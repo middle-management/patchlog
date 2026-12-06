@@ -258,14 +258,13 @@ func TestTampering(t *testing.T) {
 	// Tampered signature.
 	sig := append([]byte(nil), g.c.blocks[1].sig...)
 	sig[5] ^= 1
-	c = &container{blocks: []signedBlock{g.c.blocks[0], {data: g.c.blocks[1].data, nextKey: g.c.blocks[1].nextKey, sig: sig, version: 1}}, nextSecret: g.c.nextSecret}
+	c = &container{blocks: []signedBlock{g.c.blocks[0], {data: g.c.blocks[1].data, nextKey: g.c.blocks[1].nextKey, sig: sig}}, nextSecret: g.c.nextSecret}
 	_, err = Verify(decodeOK(t, b64tok(c.encode())), f.env())
 	wantStatus(t, err, 401)
 
 	// Wrong signature version: only version 1 is accepted (§C.8, v0.74),
 	// so the token is refused as it is decoded.
-	c = &container{blocks: []signedBlock{g.c.blocks[0], {data: g.c.blocks[1].data, nextKey: g.c.blocks[1].nextKey, sig: g.c.blocks[1].sig, version: 0}}, nextSecret: g.c.nextSecret}
-	_, err = Decode(b64tok(c.encode()), 0)
+	_, err = Decode(b64tok(p38Container([][]byte{g.c.blocks[0].encode(), encodeV0(g.c.blocks[1])}, g.c.nextSecret)), 0)
 	wantStatus(t, err, 401)
 
 	// Missing and wrong proof.
@@ -348,7 +347,7 @@ func TestNonCanonicalS(t *testing.T) {
 	if carry != 0 {
 		t.Fatal("overflow")
 	}
-	c := &container{blocks: []signedBlock{{data: g.c.blocks[0].data, nextKey: g.c.blocks[0].nextKey, sig: sig, version: 1}}, nextSecret: g.c.nextSecret}
+	c := &container{blocks: []signedBlock{{data: g.c.blocks[0].data, nextKey: g.c.blocks[0].nextKey, sig: sig}}, nextSecret: g.c.nextSecret}
 	_, err := Verify(decodeOK(t, b64tok(c.encode())), f.env())
 	wantStatus(t, err, 401)
 }
@@ -524,7 +523,7 @@ func TestSeal(t *testing.T) {
 		_, err = Verify(decodeOK(t, b64tok(c.encode())), f.env())
 		wantStatus(t, err, 401)
 		// The stored form of a sealed grant.
-		p, err := ParseStored(d.Stored())
+		p, err := ParseStoredBlock(d.Stored())
 		if err != nil || p.ID() != g.ID() {
 			t.Fatal(err)
 		}
@@ -764,7 +763,7 @@ func TestStored(t *testing.T) {
 	if bytes.Contains(s, g.proof.Seed()) {
 		t.Fatal("stored form contains the proof")
 	}
-	p, err := ParseStored(s)
+	p, err := ParseStoredBlock(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,11 +780,11 @@ func TestStored(t *testing.T) {
 	// A stored grant is not a bearer token, and a token is not a stored grant.
 	_, err = Decode(b64tok(s), 0)
 	wantStatus(t, err, 401)
-	if _, err := ParseStored(tokenBytes(t, g.Encode())); err == nil {
+	if _, err := ParseStoredBlock(tokenBytes(t, g.Encode())); err == nil {
 		t.Fatal("token accepted as stored form")
 	}
 	// The authority block's signature is still checked, under its key.
-	bad, err := ParseStored(replaceOnce(t, append([]byte(nil), s...), "user:bob", "user:bab"))
+	bad, err := ParseStoredBlock(replaceOnce(t, append([]byte(nil), s...), "user:bob", "user:bab"))
 	if err != nil || !p.SignedBy(f.keys[0].Pub) || bad.SignedBy(f.keys[0].Pub) {
 		t.Fatal("tampered stored form verifies")
 	}

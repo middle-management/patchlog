@@ -19,7 +19,7 @@ func TestV073P20BlockNoncharacter(t *testing.T) {
 		wantStatus(t, err, 401)
 		// The stored form of such a grant still parses: it is read as
 		// stored, not as input.
-		if s, err := ParseStored(g.Stored()); err != nil || s.Blocks[0].Sub != sub {
+		if s, err := ParseStoredBlock(g.Stored()); err != nil || s.Blocks[0].Sub != sub {
 			t.Fatalf("%q: stored form: %v", sub, err)
 		}
 	}
@@ -129,8 +129,7 @@ func TestV073P20KeySubPattern(t *testing.T) {
 	if _, err := ParseKeys(key(`(?=a)`)); err == nil {
 		t.Error("ParseKeys accepted a lookahead")
 	}
-	// Stored before §6.6 read \u: RE2 took \x{D800}, and it still loads.
-	if _, err := ParseKeys(key(`a\x{D800}`)); err != nil {
-		t.Errorf("a stored \\x{D800} sub: %v", err)
+	if _, err := ParseKeys(key(`a\x{D800}`)); err == nil {
+		t.Error(`ParseKeys accepted a lone surrogate \x{D800}`)
 	}
 }

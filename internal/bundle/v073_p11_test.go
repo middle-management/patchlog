@@ -365,24 +365,10 @@ func TestV073GrantLineStoredString(t *testing.T) {
 			if sum.Signatures == nil || sum.Signatures.Counts[bundle.SigAttested] != 1 {
 				t.Fatalf("signatures %+v", sum.Signatures)
 			}
-			// The old form: every block, authority first, read as its
-			// first; the rest isn't used.
+			_ = r1
+			// stored is one base64url string, never empty, never an array.
 			ls := lines(buf.Bytes())
-			for i, l := range ls {
-				m := jsonv.MustParse(l).(map[string]any)
-				if _, ok := m["stored"]; ok {
-					m["stored"] = []any{want, base64.RawURLEncoding.EncodeToString([]byte("a narrowing block"))}
-					ls[i] = jsonv.Canonical(m)
-				}
-			}
-			var results []bundle.SigResult
-			_, err = bundle.VerifyWith(ctx, bytes.NewReader(join(ls)), bundle.VerifyOptions{OnSignature: func(r bundle.SigResult) { results = append(results, r) }})
-			noErr(t, err)
-			if len(results) != 1 || results[0].ID != r1 || results[0].Status != bundle.SigAttested {
-				t.Fatalf("legacy stored array: %+v", results)
-			}
-			// Neither form may be empty or other than base64url.
-			for name, v := range map[string]any{"empty string": "", "empty array": []any{}, "padded": want + "=", "number": 1.0, "array of numbers": []any{1.0}} {
+			for name, v := range map[string]any{"empty string": "", "empty array": []any{}, "padded": want + "=", "number": 1.0, "array": []any{want}} {
 				for i, l := range ls {
 					m := jsonv.MustParse(l).(map[string]any)
 					if _, ok := m["stored"]; ok {

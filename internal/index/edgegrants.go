@@ -548,8 +548,8 @@ var errNoSlot = errors.New("no exp left for an edge grant of its own")
 // to and including that one, are from before the exchange and end
 // nothing of it (cookieEnds, §7.9 view: "Once an entry after its
 // exchange changes one of them"). A namespace leaves pending as the
-// index applies the document named. Rows from before v0.86's second
-// migration have none, and are judged by every document.
+// index applies the document named. A row with none is judged by every
+// document.
 //
 // chain is the bases of a local branch the row's key was drawn through,
 // as a JSON array, "" for none: a document of one of them is judged for
@@ -1169,9 +1169,8 @@ func purgedKeysHold(recorded []viewKey) error {
 // entry. A position is recorded only where the origin says the index's
 // checkpoint is in its chain (ahead), so the follower meets it. So an index catching up on several config entries
 // ends no cookie minted meanwhile for what its key was before, and the
-// first change after the exchange ends it. A row without a position,
-// one from before positions were kept among them, is judged by every
-// document.
+// first change after the exchange ends it. A row without a position is
+// judged by every document.
 //
 // It also serves a sealed namespace that is then purged, whose document
 // is 410 and judges nothing any more: its 410 is for a request that
