@@ -18,7 +18,7 @@ func TestSQLitePathOpensThatFile(t *testing.T) {
 	path := filepath.Join(dir, "a#00?b.db")
 	open := func() *Engine {
 		t.Helper()
-		e, err := Open(Options{Path: path, BlobDir: t.TempDir(), AuthDisabled: true, RetentionInterval: -1, Purger: discardPurger{}})
+		e, err := Open(Options{Path: path, BlobStore: fileBlobs(t), AuthDisabled: true, RetentionInterval: -1, Purger: discardPurger{}})
 		if err != nil {
 			t.Fatal(err)
 		}

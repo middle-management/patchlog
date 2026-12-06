@@ -42,6 +42,13 @@ import (
 //   - constraint violations (isConflict);
 //   - transactions and write serialisation (engine.go).
 
+// IsSQLiteFile reports whether a database path names a SQLite file: not
+// ":memory:" or a Postgres URL (blob stores default to a directory next to
+// such a file, internal/blobstores).
+func IsSQLiteFile(path string) bool {
+	return path != ":memory:" && !isPostgresURL(path)
+}
+
 // isPostgresURL reports whether a database path names a Postgres database.
 func isPostgresURL(path string) bool {
 	return strings.HasPrefix(path, "postgres://") || strings.HasPrefix(path, "postgresql://")

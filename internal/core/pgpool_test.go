@@ -66,7 +66,7 @@ func TestPGPoolSize(t *testing.T) {
 	url := pgtest.NewDB(t)
 	pools := func(url string) (main, buckets, commits int) {
 		t.Helper()
-		e, err := Open(Options{Path: url, BlobDir: t.TempDir(), AuthDisabled: true})
+		e, err := Open(Options{Path: url, BlobStore: fileBlobs(t), AuthDisabled: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +82,7 @@ func TestPGPoolSize(t *testing.T) {
 		t.Errorf("pool_max_conns=%d: main %d, buckets %d, commits %d; want %d, %d, %d", big, m, b, c, big, big/4, big/4)
 	}
 	bad := strings.Replace(url, "pool_max_conns=8", "pool_max_conns=1", 1)
-	if _, err := Open(Options{Path: bad, BlobDir: t.TempDir(), AuthDisabled: true}); err == nil || !strings.Contains(err.Error(), "pool_max_conns") {
+	if _, err := Open(Options{Path: bad, BlobStore: fileBlobs(t), AuthDisabled: true}); err == nil || !strings.Contains(err.Error(), "pool_max_conns") {
 		t.Errorf("pool_max_conns=1: %v, want refused", err)
 	}
 }

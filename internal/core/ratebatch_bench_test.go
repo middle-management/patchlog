@@ -37,7 +37,7 @@ func benchDraws(b *testing.B, onePrincipal bool) {
 	}
 	const namespaces = 16
 	url := strings.Replace(pgtest.NewDB(b), "pool_max_conns=8", "pool_max_conns=64", 1)
-	e, err := Open(Options{Path: url, BlobDir: b.TempDir(), AuthDisabled: true, RetentionInterval: -1,
+	e, err := Open(Options{Path: url, BlobStore: fileBlobs(b), AuthDisabled: true, RetentionInterval: -1,
 		Limits: p17Fast(), TailInterval: tailEvery, Purger: discardPurger{}})
 	if err != nil {
 		b.Fatal(err)

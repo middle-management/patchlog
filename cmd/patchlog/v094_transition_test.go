@@ -20,7 +20,13 @@ func TestServeStartupChecks(t *testing.T) {
 		os.Exit(run(append([]string{"serve"}, strings.Fields(os.Getenv("OPTIN_ARGS"))...), os.Stdout, os.Stderr))
 		return
 	}
-	db := filepath.Join(t.TempDir(), "missing", "dir", "p.db")
+	// A database under a regular file: neither it nor its blob directory
+	// can be made, so every start fails once its flags are read.
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(file, "p.db")
 	serve := func(args string, env ...string) string {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestServeStartupChecks$")
 		cmd.Env = append(append(os.Environ(), "OPTIN_SERVE=1", "OPTIN_ARGS="+args+" --addr 127.0.0.1:0 --db "+db), env...)

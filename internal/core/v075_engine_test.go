@@ -101,7 +101,7 @@ func (w *v75World) open(adjust func(o *Options)) {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	opt := Options{Path: w.path, BlobDir: w.t.TempDir(), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
+	opt := Options{Path: w.path, BlobStore: fileBlobs(w.t), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}, KeyStore: ks, Now: func() time.Time { return time.UnixMilli(w.clock.Load()) }}
 	opt.Maximums = lim
 	opt.Maximums.ExchangeRate = Rate{1e9, 1e9}
