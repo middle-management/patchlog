@@ -16,6 +16,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/keystore"
+	"github.com/middle-management/patchlog/internal/pgtest"
 	"github.com/middle-management/patchlog/internal/seal"
 )
 
@@ -26,6 +27,10 @@ import (
 //
 //	go test ./internal/client -run '^$' -bench Levels -count 6 > levels.txt
 //	benchstat -col /level levels.txt
+//
+// The database is SQLite in memory, or with PATCHLOG_TEST_PG set
+// (internal/pgtest) a Postgres database of the run's own, opened with the
+// core's default pool rather than the smaller one pgtest gives tests.
 //
 // Operations:
 //
@@ -127,9 +132,14 @@ func newLevelBench(b *testing.B, opts ...client.Option) *levelBench {
 }
 
 // newLevelBenchAt is newLevelBench on the SQLite database file path ("":
-// in memory, see clienttest.Options.Path).
+// in memory, see clienttest.Options.Path). With PATCHLOG_TEST_PG set it is
+// on Postgres whatever path says, its engine's pool sized as by default
+// (pgtest.DSN drops the bounds pgtest.NewDB sets for test runs).
 func newLevelBenchAt(b *testing.B, path string, opts ...client.Option) *levelBench {
 	b.Helper()
+	if pgtest.Enabled() {
+		path = pgtest.DSN(pgtest.NewDB(b))
+	}
 	ks, err := keystore.New(keystore.Generate())
 	if err != nil {
 		b.Fatal(err)

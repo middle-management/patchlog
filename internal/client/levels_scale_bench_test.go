@@ -22,7 +22,8 @@ import (
 //     1 KiB to 512 KiB.
 //   - axis=clients: 1 to 64 clients at once, each sending one request
 //     after another: warm reads of 64 documents of 1 KiB, and creates of
-//     1 KiB documents, on a SQLite database file (WAL). ops/s is the
+//     1 KiB documents, on a SQLite database file (WAL), or on Postgres
+//     with PATCHLOG_TEST_PG set. ops/s is the
 //     throughput; server-µs/op the time each answer spent in the
 //     server's handler, queueing included.
 //
