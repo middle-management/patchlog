@@ -280,7 +280,7 @@ func TestV081PurgeRaisedFailsClosedAcrossFailedStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad.KeyStore = other
-	if _, err := Open(bad); err == nil || !strings.Contains(err.Error(), "sealed namespaces") {
+	if _, err := Open(bad); err == nil || !strings.Contains(err.Error(), "master key") {
 		t.Fatalf("Open with the wrong key store: %v", err)
 	}
 	if raises, pending := l.tables(t); raises || pending {

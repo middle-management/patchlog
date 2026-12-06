@@ -11,7 +11,7 @@ import (
 // blobArgs are --blob-store and its shorthand --blob-dir (§7.8: where blob
 // bytes are stored), for serve and archive restore.
 type blobArgs struct {
-	BlobStore string `arg:"--blob-store,env:PATCHLOG_BLOB_STORE" placeholder:"URL" help:"where blob bytes are stored: file:///<directory>, or s3://<bucket>/<prefix>?region=…[&endpoint=…][&path-style=true] (credentials from the AWS chain). Instances sharing a database must share it"`
+	BlobStore string `arg:"--blob-store,env:PATCHLOG_BLOB_STORE" placeholder:"URL" help:"where blob bytes are stored: file:///<directory>, or s3://<bucket>/<prefix>?region=…[&endpoint=…][&path-style=true] (credentials from the AWS environment variables, ~/.aws, or a web identity, container or instance role). Instances sharing a database must share it"`
 	BlobDir   string `arg:"--blob-dir,env:PATCHLOG_BLOB_DIR" placeholder:"DIR" help:"directory blob bytes are stored in, short for --blob-store file:///<DIR>. With neither: <db>.blobs next to a SQLite file, else the database itself"`
 }
 

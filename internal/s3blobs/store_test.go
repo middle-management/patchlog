@@ -56,10 +56,14 @@ func TestOpenURL(t *testing.T) {
 }
 
 // Put, Open, ranges by seeking, List, Remove; a missing name is
-// fs.ErrNotExist.
+// fs.ErrNotExist. Against PATCHLOG_TEST_BLOBS's service, and the fake of
+// fake_test.go.
 func TestStore(t *testing.T) {
 	t.Parallel()
-	s := testStore(t)
+	checkStore(t, testStore(t))
+}
+
+func checkStore(t *testing.T, s *Store) {
 	ctx := context.Background()
 	data := []byte("0123456789abcdefghij")
 	before := time.Now().Add(-time.Minute)

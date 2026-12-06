@@ -18,7 +18,7 @@ import (
 // by default (Blobs): unset, a temporary directory per test; an s3:// URL
 // (internal/s3blobs), a prefix of that bucket per test, emptied when the
 // test ends. The bucket is created if missing, and credentials come from
-// the AWS chain:
+// the environment (internal/s3blobs):
 //
 //	AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test \
 //	PATCHLOG_TEST_BLOBS='s3://patchlog-test?region=us-east-1&endpoint=http://localhost:8333' \

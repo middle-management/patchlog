@@ -15,7 +15,9 @@ How to write an entry (each version's section becomes its GitHub release notes):
 ### Storage
 
 - Blob bytes can live in S3 or an S3-compatible store: `serve --blob-store s3://bucket/prefix?region=…[&endpoint=…]`
-  (or `PATCHLOG_BLOB_STORE`), so instances sharing a database need no shared volume.
+  (or `PATCHLOG_BLOB_STORE`), so instances sharing a database need no shared volume. Credentials
+  come from the AWS environment variables, `~/.aws` static keys, a web identity, or an ECS, EKS
+  or EC2 role ([Blob storage](docs/GUIDE.md#blob-storage)).
   `--blob-store file:///DIR` is `--blob-dir DIR`, which keeps working; `archive restore` takes both.
 
 ### Fixes

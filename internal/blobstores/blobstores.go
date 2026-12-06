@@ -6,8 +6,7 @@
 //
 // and picks a deployment's store (ForDB): -blob-store, -blob-dir, or by
 // default a directory next to a SQLite file. It is the one place that
-// knows every kind, so the engine imports none of them, nor their
-// dependencies (the AWS SDK for S3).
+// knows every kind, so the engine imports none of them.
 package blobstores
 
 import (

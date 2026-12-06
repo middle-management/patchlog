@@ -12,27 +12,25 @@
 // stream it; a seek elsewhere (an HTTP range) re-reads from there with a
 // ranged GET.
 //
-// The package depends on the AWS SDK only, not on the engine: it
-// satisfies core.BlobStore through standard library types.
+// The package doesn't depend on the engine: it satisfies core.BlobStore
+// through standard library types. It speaks S3's REST API itself
+// (client.go), signing with the AWS SDK's SigV4 signer, and finds
+// credentials as the AWS SDKs do (creds.go).
 package s3blobs
 
 import (
-	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/smithy-go"
 )
 
 // IsURL reports whether a blob store URL names an S3 bucket.
@@ -40,10 +38,9 @@ func IsURL(s string) bool { return strings.HasPrefix(s, "s3://") }
 
 // Store is a bucket, or a prefix of one.
 type Store struct {
-	Client *s3.Client
 	Bucket string
 	Prefix string // "" or ending in "/"
-	region string
+	c      *client
 }
 
 // Open connects to the bucket an s3:// URL names:
@@ -51,12 +48,14 @@ type Store struct {
 //	s3://patchlog-blobs/prod?region=eu-west-1
 //	s3://blobs?region=us-east-1&endpoint=http://localhost:8333   (SeaweedFS)
 //
-// Credentials come from the default AWS chain (environment, shared config,
-// instance profile). endpoint is an S3-compatible service's URL; with one,
+// The region defaults to $AWS_REGION, else $AWS_DEFAULT_REGION, else (with
+// an endpoint only) us-east-1. Credentials come from the AWS chain
+// (creds.go: environment, web identity, shared files, container or
+// instance role). endpoint is an S3-compatible service's URL; with one,
 // requests address the bucket in the path (path-style=false turns that
-// off) and checksums are sent and checked only where S3 requires them,
-// which every such service supports.
-func Open(ctx context.Context, rawurl string) (*Store, error) {
+// off), as they do for a bucket whose name has a dot (which a TLS
+// certificate for *.s3.amazonaws.com doesn't cover).
+func Open(_ context.Context, rawurl string) (*Store, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil || u.Scheme != "s3" || u.Host == "" {
 		return nil, fmt.Errorf("s3blobs: an S3 URL is s3://<bucket>/<prefix>?region=…&endpoint=…, got %q", rawurl)
@@ -69,37 +68,41 @@ func Open(ctx context.Context, rawurl string) (*Store, error) {
 			return nil, fmt.Errorf("s3blobs: %q: unknown parameter %q", rawurl, k)
 		}
 	}
+	region := q.Get("region")
+	for _, env := range []string{"AWS_REGION", "AWS_DEFAULT_REGION"} {
+		if region == "" {
+			region = os.Getenv(env)
+		}
+	}
 	endpoint := q.Get("endpoint")
-	pathStyle := endpoint != ""
+	pathStyle := endpoint != "" || strings.Contains(u.Host, ".")
 	if v := q.Get("path-style"); v != "" {
 		if pathStyle, err = strconv.ParseBool(v); err != nil {
 			return nil, fmt.Errorf("s3blobs: %q: path-style: %v", rawurl, err)
 		}
 	}
-	var opts []func(*config.LoadOptions) error
-	if r := q.Get("region"); r != "" {
-		opts = append(opts, config.WithRegion(r))
+	switch {
+	case endpoint != "" && region == "":
+		region = "us-east-1"
+	case endpoint == "" && region == "":
+		return nil, fmt.Errorf("s3blobs: %q: no region: give region=… or set AWS_REGION", rawurl)
+	case endpoint == "":
+		endpoint = "https://s3." + region + "." + dnsSuffix(region)
 	}
-	if endpoint != "" {
-		opts = append(opts,
-			config.WithRequestChecksumCalculation(aws.RequestChecksumCalculationWhenRequired),
-			config.WithResponseChecksumValidation(aws.ResponseChecksumValidationWhenRequired))
+	ep, err := url.Parse(endpoint)
+	if err != nil || (ep.Scheme != "http" && ep.Scheme != "https") || ep.Host == "" || strings.Trim(ep.Path, "/") != "" || ep.RawQuery != "" {
+		return nil, fmt.Errorf("s3blobs: %q: endpoint: want http(s)://host[:port], got %q", rawurl, endpoint)
 	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	ep.Path = ""
+	creds, err := defaultCredentials(region)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("s3blobs: %w", err)
 	}
-	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-		if endpoint != "" {
-			o.BaseEndpoint = aws.String(endpoint)
-		}
-		o.UsePathStyle = pathStyle
-	})
 	prefix := strings.Trim(u.Path, "/")
 	if prefix != "" {
 		prefix += "/"
 	}
-	return &Store{Client: client, Bucket: u.Host, Prefix: prefix, region: cfg.Region}, nil
+	return &Store{Bucket: u.Host, Prefix: prefix, c: newClient(ep, pathStyle, region, creds)}, nil
 }
 
 // String is the store's URL, without its parameters.
@@ -112,92 +115,109 @@ func (s *Store) Sub(prefix string) *Store {
 	return &c
 }
 
-func (s *Store) key(name string) *string { return aws.String(s.Prefix + name) }
+func (s *Store) key(name string) string { return s.Prefix + name }
 
 // Put stores data under name.
 func (s *Store) Put(ctx context.Context, name string, data []byte) error {
-	_, err := s.Client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:        &s.Bucket,
-		Key:           s.key(name),
-		Body:          bytes.NewReader(data),
-		ContentLength: aws.Int64(int64(len(data))),
-	})
+	if data == nil {
+		data = []byte{}
+	}
+	resp, err := s.c.do(ctx, request{method: "PUT", bucket: s.Bucket, key: s.key(name), body: data})
 	if err != nil {
 		return fmt.Errorf("s3blobs: put %s: %w", name, err)
 	}
+	drain(resp)
 	return nil
 }
 
 // Open opens name, reading from its start; a missing name is
 // fs.ErrNotExist.
 func (s *Store) Open(ctx context.Context, name string) (io.ReadSeekCloser, error) {
-	out, err := s.Client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.Bucket, Key: s.key(name)})
+	resp, err := s.c.do(ctx, request{method: "GET", bucket: s.Bucket, key: s.key(name)})
 	if err != nil {
 		if notFound(err) {
 			return nil, fmt.Errorf("s3blobs: %s: %w", name, fs.ErrNotExist)
 		}
 		return nil, fmt.Errorf("s3blobs: get %s: %w", name, err)
 	}
-	return &object{ctx: ctx, s: s, name: name, size: aws.ToInt64(out.ContentLength), etag: out.ETag, body: out.Body}, nil
+	if resp.ContentLength < 0 {
+		resp.Body.Close()
+		return nil, fmt.Errorf("s3blobs: get %s: no Content-Length", name)
+	}
+	return &object{ctx: ctx, s: s, name: name, size: resp.ContentLength, etag: resp.Header.Get("ETag"), body: resp.Body}, nil
 }
 
 // Remove deletes name; S3 answers a missing one as deleted.
 func (s *Store) Remove(ctx context.Context, name string) error {
-	_, err := s.Client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.Bucket, Key: s.key(name)})
-	if err != nil && !notFound(err) {
+	resp, err := s.c.do(ctx, request{method: "DELETE", bucket: s.Bucket, key: s.key(name)})
+	if err != nil {
+		if notFound(err) {
+			return nil
+		}
 		return fmt.Errorf("s3blobs: delete %s: %w", name, err)
 	}
+	drain(resp)
 	return nil
 }
 
 // List lists the objects under the prefix.
 func (s *Store) List(ctx context.Context, fn func(name string, size int64, modified time.Time) error) error {
-	p := s3.NewListObjectsV2Paginator(s.Client, &s3.ListObjectsV2Input{Bucket: &s.Bucket, Prefix: aws.String(s.Prefix)})
-	for p.HasMorePages() {
-		page, err := p.NextPage(ctx)
+	token := ""
+	for {
+		q := url.Values{"list-type": {"2"}, "prefix": {s.Prefix}}
+		if token != "" {
+			q.Set("continuation-token", token)
+		}
+		resp, err := s.c.do(ctx, request{method: "GET", bucket: s.Bucket, query: q})
+		if err != nil {
+			return fmt.Errorf("s3blobs: list %s: %w", s, err)
+		}
+		var page listPage
+		err = xml.NewDecoder(resp.Body).Decode(&page)
+		drain(resp)
 		if err != nil {
 			return fmt.Errorf("s3blobs: list %s: %w", s, err)
 		}
 		for _, o := range page.Contents {
-			name := strings.TrimPrefix(aws.ToString(o.Key), s.Prefix)
+			name := strings.TrimPrefix(o.Key, s.Prefix)
 			if name == "" {
 				continue
 			}
-			if err := fn(name, aws.ToInt64(o.Size), aws.ToTime(o.LastModified)); err != nil {
+			if err := fn(name, o.Size, o.LastModified); err != nil {
 				return err
 			}
 		}
+		if !page.IsTruncated {
+			return nil
+		}
+		if page.NextContinuationToken == "" {
+			return fmt.Errorf("s3blobs: list %s: a truncated page without a continuation token", s)
+		}
+		token = page.NextContinuationToken
 	}
-	return nil
 }
 
 // CreateBucket creates the bucket unless it exists: for development and
 // tests (deployments create theirs with its policies).
 func (s *Store) CreateBucket(ctx context.Context) error {
-	if _, err := s.Client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &s.Bucket}); err == nil {
+	if resp, err := s.c.do(ctx, request{method: "HEAD", bucket: s.Bucket}); err == nil {
+		drain(resp)
 		return nil
 	}
-	in := &s3.CreateBucketInput{Bucket: &s.Bucket}
-	if s.region != "" && s.region != "us-east-1" {
-		in.CreateBucketConfiguration = &types.CreateBucketConfiguration{LocationConstraint: types.BucketLocationConstraint(s.region)}
+	r := request{method: "PUT", bucket: s.Bucket}
+	if s.c.region != "us-east-1" {
+		r.body = []byte(`<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>` +
+			s.c.region + `</LocationConstraint></CreateBucketConfiguration>`)
 	}
-	_, err := s.Client.CreateBucket(ctx, in)
-	var owned *types.BucketAlreadyOwnedByYou
-	if err != nil && !errors.As(err, &owned) {
+	resp, err := s.c.do(ctx, r)
+	if err != nil {
+		if errorCode(err) == "BucketAlreadyOwnedByYou" {
+			return nil
+		}
 		return fmt.Errorf("s3blobs: create bucket %s: %w", s.Bucket, err)
 	}
+	drain(resp)
 	return nil
-}
-
-func notFound(err error) bool {
-	var ae smithy.APIError
-	if errors.As(err, &ae) {
-		switch ae.ErrorCode() {
-		case "NoSuchKey", "NotFound":
-			return true
-		}
-	}
-	return false
 }
 
 // object reads a stored object: the body of the GET that opened it while
@@ -207,7 +227,7 @@ type object struct {
 	s       *Store
 	name    string
 	size    int64
-	etag    *string
+	etag    string
 	off     int64         // where the next Read reads
 	body    io.ReadCloser // nil: none open
 	bodyOff int64         // where body reads
@@ -222,19 +242,18 @@ func (o *object) Read(p []byte) (int, error) {
 		o.body = nil
 	}
 	if o.body == nil {
-		out, err := o.s.Client.GetObject(o.ctx, &s3.GetObjectInput{
-			Bucket:  &o.s.Bucket,
-			Key:     o.s.key(o.name),
-			Range:   aws.String("bytes=" + strconv.FormatInt(o.off, 10) + "-"),
-			IfMatch: o.etag,
-		})
+		h := http.Header{"Range": {"bytes=" + strconv.FormatInt(o.off, 10) + "-"}}
+		if o.etag != "" {
+			h.Set("If-Match", o.etag)
+		}
+		resp, err := o.s.c.do(o.ctx, request{method: "GET", bucket: o.s.Bucket, key: o.s.key(o.name), header: h})
 		if err != nil {
 			if notFound(err) {
 				return 0, fmt.Errorf("s3blobs: %s: %w", o.name, fs.ErrNotExist)
 			}
 			return 0, fmt.Errorf("s3blobs: get %s: %w", o.name, err)
 		}
-		o.body, o.bodyOff = out.Body, o.off
+		o.body, o.bodyOff = resp.Body, o.off
 	}
 	n, err := o.body.Read(p)
 	o.off += int64(n)
