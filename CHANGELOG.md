@@ -102,7 +102,11 @@ How to write an entry (each version's section becomes its GitHub release notes):
   or signed over Biscuit's version 0 payload (before v0.74) are not read; archives in the PLAR
   format (before v0.73) don't open; a key's `sub` pattern only raw RE2 took no longer loads; JSON
   holding a Unicode noncharacter is refused wherever it is read, stored rows and other
-  deployments' answers included. The `revisions.rules` column is dropped by a migration.
+  deployments' answers included. A namespace whose stored document holds such data answers
+  `500`, a forced purge included; a bundle export stops at a document typed by such a schema.
+- **Stop instances of the previous version before upgrading:** a migration drops
+  `revisions.rules`, which their writes still name; on SQLite it rewrites `revisions` at first
+  start.
 
 ## v0.39.0
 

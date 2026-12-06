@@ -229,8 +229,18 @@ func (t *tx) nsLogIDIs(seq int64, id []byte) bool {
 // namespace of many entries, with and without statistics.
 func TestIDKeyPlans(t *testing.T) {
 	t.Parallel()
-	e := openInstance(t, pgtest.DB(t), t.TempDir())
+	// A brand-new database (dropped at the end, never pooled), whose
+	// tables this test fills get no autovacuum: an auto-analyze in the
+	// middle would give the unanalyzed plans below statistics.
+	e := openInstance(t, pgtest.FreshDB(t), t.TempDir())
 	ctx := context.Background()
+	if e.pg {
+		for _, table := range []string{"resources", "revisions", "ns_log"} {
+			if _, err := e.db.ExecContext(ctx, `ALTER TABLE `+table+` SET (autovacuum_enabled = false, toast.autovacuum_enabled = false)`); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	mkNS(t, e, "n", map[string]any{"read": "public"})
 	head := ""
 	for i := 0; i < 50; i++ {
