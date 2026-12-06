@@ -20,7 +20,7 @@ type PrincipalInfo struct {
 	Sub, Kid  string // the root block's sub and signing key (§C.1)
 	// Key is the RFC 7638 thumbprint of the key that verified the root
 	// block (§7.4, §H.7): unlike Kid, the same key in every namespace. ""
-	// with authentication disabled, and from servers before v0.56.
+	// with authentication disabled.
 	Key string
 	// Operator is set for an operator grant (§C.4), whose Can is its
 	// blocks' verbs and Roles empty.
@@ -30,8 +30,7 @@ type PrincipalInfo struct {
 	Can, Roles []string
 	// RoleDefs are its effective roles as the configuration of Config
 	// defines them (§7.4, v0.75), in the order of Roles, so a grant from
-	// a narrowed grant learns what it may do. A server before v0.75
-	// sends names only: each then has Name alone, Can and Rules nil.
+	// a narrowed grant learns what it may do.
 	RoleDefs []RoleInfo
 	Writer   WriterInfo
 	Config   string // the config revision in force (X-Config-Revision)
@@ -98,7 +97,7 @@ func (p *PrincipalInfo) HasVerb(verb string) bool {
 // only the ns check and verification apply, so a grant limited to some
 // resources, or without read, gets it too. A grant that can't be used, or
 // none, is 401 even in a public namespace; a purged namespace is 410
-// (IsPurged). A server before v0.55 answers 404. Unlike Principal, which
+// (IsPurged). Unlike Principal, which
 // decodes the bearer without verifying it, this is the server's verdict.
 func (c *Client) NSPrincipal(ctx context.Context, ns string) (*PrincipalInfo, error) {
 	if err := checkNS(ns); err != nil {
@@ -129,18 +128,14 @@ func (c *Client) NSPrincipal(ctx context.Context, ns string) (*PrincipalInfo, er
 	return p, nil
 }
 
-// parseRoles reads /principal's roles (§7.4): objects { name, can, rules }
-// from v0.75 servers, names from older ones. An entry of neither form, or
-// an object without a name, is skipped.
+// parseRoles reads /principal's roles (§7.4): objects { name, can, rules }.
+// Any other entry, or an object without a name, is skipped.
 func parseRoles(v any) (names []string, defs []RoleInfo) {
 	names, defs = []string{}, []RoleInfo{}
 	arr, _ := v.([]any)
 	for _, x := range arr {
 		var ri RoleInfo
-		switch e := x.(type) {
-		case string:
-			ri.Name = e
-		case map[string]any:
+		if e, ok := x.(map[string]any); ok {
 			ri.Name = str(e, "name")
 			ri.Can = strList(e["can"])
 			ri.Rules, _ = e["rules"].([]any)

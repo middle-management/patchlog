@@ -371,7 +371,7 @@ type LogEntry struct {
 	Author     string
 	// Via is the delegation chain of the grant the entry was written
 	// under, its delegatees in order (§7.1, §C.1); nil when there are
-	// none, and from servers before v0.63, which don't serve it.
+	// none.
 	Via       []string
 	Created   string
 	Signature string // author signature (§C.3), if served

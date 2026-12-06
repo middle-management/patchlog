@@ -214,17 +214,16 @@ func (c *Client) BaseURL() string { return c.base }
 // Root is the answer of GET /.
 type Root struct {
 	// Spec is the version of the spec the deployment implements (§7),
-	// dotted decimal, e.g. "0.38"; "" for deployments from before v0.37,
-	// which didn't publish it.
+	// dotted decimal, e.g. "0.94".
 	Spec string
 	// Auth is "grants" when the deployment authenticates requests with
 	// grants and "disabled" when it runs with authentication disabled
-	// (§1); "" for deployments from before v0.38, which didn't publish it.
+	// (§1).
 	Auth string
 	// Origin is the deployment's canonical origin (§G.1).
 	Origin string
 	// JWKSURI is where the deployment publishes its operator key history
-	// (§C.4); "" for deployments from before v0.41.
+	// (§C.4).
 	JWKSURI string
 }
 
@@ -262,8 +261,7 @@ func (c *Client) fetchRoot(ctx context.Context) (Root, error) {
 // AuthDisabled reports whether the deployment says, at GET /, that it runs
 // with authentication disabled (§1, §7). Only then do checks that match
 // merge.authors (§F.3, §F.6) match an entry with "grant": null on its
-// author alone; under "grants", and for a deployment that doesn't say
-// (before v0.38), such entries count for no one. Unlike Root, it asks
+// author alone; otherwise such entries count for no one. Unlike Root, it asks
 // every time, so a long-running tool such as the janitor notices when a
 // deployment is restarted with authentication on.
 func (c *Client) AuthDisabled(ctx context.Context) (bool, error) {

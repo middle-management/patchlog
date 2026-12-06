@@ -424,8 +424,7 @@ func (c *Client) HeadsPage(ctx context.Context, ns, nsID, after string) (items [
 
 // HeadsPrefixPage is HeadsPage with ?prefix= (§7.4, §12.4): only the
 // resources whose names start with prefix, a resource name (§3.6), or
-// every resource for "". A server before v0.75 refuses the parameter
-// (400, IsBadInput), and a row outside prefix is an error.
+// every resource for "". A row outside prefix is an error.
 //
 // fa is {NS, End: nsID} for a reader of every row. A partial reader
 // (§7.9, auto.go) reads its view's filtered /heads at the current at
@@ -563,11 +562,8 @@ func parseHeads(r *response, prefix string) (items []HeadItem, next string, err 
 
 // parseHeadsValue reads a /heads page m, the body of a 200 at path.
 func parseHeadsValue(m map[string]any, path, prefix string) (items []HeadItem, next string, err error) {
-	// { heads, next? } (§7.4); servers before v0.65 answer { items, next? }.
-	arr, ok := m["heads"].([]any)
-	if !ok {
-		arr, _ = m["items"].([]any)
-	}
+	// { heads, next? } (§7.4).
+	arr, _ := m["heads"].([]any)
 	for _, x := range arr {
 		o, _ := x.(map[string]any)
 		it := HeadItem{Resource: str(o, "resource"), Kind: str(o, "kind"), Target: str(o, "target"), Created: str(o, "created"), Digest: str(o, "digest")}

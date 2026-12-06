@@ -560,7 +560,7 @@ func (x *E2E) writeConfig(ctx context.Context, ns string) (*e2eConfig, error) {
 	case kerr != nil:
 		return nil, fmt.Errorf("client: namespace %s: sealing needs the current epoch and pad, which neither its document (%w) nor /keys (%w) gives this grant", ns, err, kerr)
 	case a.Level == "" || a.Epoch < 1:
-		// A deployment before v0.51 names neither (§E.2.3).
+		// §E.2.3 names both: an answer without them gives nothing.
 		return nil, fmt.Errorf("client: namespace %s: sealing needs the current epoch and pad, which neither its document (%w) nor /keys gives this grant", ns, err)
 	case a.Level != "e2e":
 		return nil, fmt.Errorf("%w: namespace %s (encryption.level %q)", errNotE2E, ns, a.Level)
@@ -2301,8 +2301,8 @@ func (x *E2E) prune(ctx context.Context, ns, name, horizon string) (*PruneResult
 // snapshotAt is the revision a prune's snapshot at horizon is the
 // document of (§8.6, §E.3.1): the horizon itself, or, where it is a
 // tombstone, its parent, the last live revision (§7.1), which the last of
-// the tombstone's own 410 names. Where that 410 carries no last, as an
-// older server's or a cached one doesn't, the head tombstone's parent is
+// the tombstone's own 410 names. Where that 410 carries no last, as a
+// cached one may not, the head tombstone's parent is
 // the head's last; a tombstone further down the chain, as a horizon the
 // server moves a prune to may be, is found in the log; the current
 // horizon, which the log no longer lists, by the not_offered of a
@@ -2312,8 +2312,8 @@ func (x *E2E) snapshotAt(ctx context.Context, ns, name, horizon string) (string,
 	// A tombstone's own /rev answers 410 with last, its parent (§7.1,
 	// v0.82), at the head, down the chain and at the current horizon
 	// alike. A last that isn't the tombstone's parent is refused here,
-	// before anything is sealed; a 410 without one (an older server, a
-	// cached answer) leaves the sources below.
+	// before anything is sealed; a 410 without one (a cached answer)
+	// leaves the sources below.
 	r, err := x.c.do(ctx, "GET", "/r/"+ns+"/"+name+"/rev/"+horizon, nil, nil)
 	if err != nil {
 		return "", err

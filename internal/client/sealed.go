@@ -477,7 +477,7 @@ func (c *Client) FetchKeysAnswer(ctx context.Context, ns string, epochs []int, r
 	if out.Level != "" {
 		// /keys names the level (§E.2.3): learnt, and a lower one than
 		// held is refused before any key is taken (levels.go). An answer
-		// without one, as before v0.51, teaches nothing.
+		// without one teaches nothing.
 		if _, err := c.levels.learn(ns, out.Level); err != nil {
 			return nil, fmt.Errorf("%w (POST /ns/%s/keys)", err, ns)
 		}
