@@ -43,6 +43,11 @@ How to write an entry (each version's section becomes its GitHub release notes):
   `Client.SignOut()`; a TypeScript token source returning another token clears them too.
 - `GET /` gives `"spec": "0.94"`.
 
+### Fixes
+
+- The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant
+  listens there too; `PATCHLOG_BIND=0.0.0.0` shares it with other hosts on purpose.
+
 ### Upgrading
 
 - **Grants minted before this version stop working (`401`):** mint them again with `aud`.
