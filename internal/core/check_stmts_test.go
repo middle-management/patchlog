@@ -131,6 +131,11 @@ func countCheck(t *testing.T, tx bool) checkCounts {
 	out := checkCounts{byQuery: map[string]map[string]int{}}
 	count := func(what string, f func()) counted {
 		t.Helper()
+		// Each measurement starts from the namespace's usual state: a read
+		// that refolded a document the cache dropped (slow runs, -race)
+		// makes the namespace back off into a transaction for its next
+		// read, which would land on the next measurement instead.
+		e.lone.m.Delete("n")
 		mu.Lock()
 		cur, txs = map[string]int{}, 0
 		mu.Unlock()
