@@ -250,7 +250,7 @@ func TestStorageUpgrade(t *testing.T) {
 		lim := DefaultLimits()
 		fast := Rate{1e9, 1e9}
 		lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-		return Options{Path: path, BlobDir: blobs, OperatorKeys: ops, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}}
+		return Options{Path: path, BlobStore: dirBlobs(t, blobs), OperatorKeys: ops, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}}
 	}
 	exp := time.Now().Add(time.Hour).Format(time.RFC3339)
 	mint := func(priv ed25519.PrivateKey, root map[string]any) (string, string) {

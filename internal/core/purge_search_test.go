@@ -151,7 +151,7 @@ func TestPGPurgeSearchPlans(t *testing.T) {
 	t.Parallel()
 	lim := DefaultLimits()
 	lim.BranchesPerNamespace = 1000
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, Limits: lim, Purger: discardPurger{},
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), AuthDisabled: true, Limits: lim, Purger: discardPurger{},
 		RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1})
 	if err != nil {
 		t.Fatal(err)

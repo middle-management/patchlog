@@ -28,7 +28,7 @@ How far the reference implements the spec, area by area, and what it leaves out.
 | Required nonces: `"nonce": "required"`, `422 nonce` at gate step 3 (sealed namespaces too), kept by branches, required by a base only once its branches require them (`409 in_use`), added by undo, merges, imports, schema import and release tools, and by writers that can't read the setting in private namespaces (`GET /ns/{ns}/principal` tells one that asks) | §C.7, §7.4 | ✅ |
 | Tombstone, restore, purge (with propagation), freeze, namespace purge (a sealed namespace's documents, log, long-polls and events then answer `410 purged` with `head`, which followers, services and the janitor take as the purge) | §8.1–§8.5 | ✅ |
 | Pruning with horizons, protected revisions, kept documents, archives and retention | §8.6 | ✅ (file:// archives) |
-| Blobs: uploads, copies (`Blob-From`, `Source-Authorization`), pending entries and `blobGrace`, availability (bases, batch sources), attach at write, ranges, `nosniff` and `Content-Security-Policy: sandbox` on every blob response, purge and pruning (`410`, archived as blob lines, back on restore), bundle blob lines | §7.8, §G.4.1 | ✅ (bytes in files under `--blob-dir`, encrypted per resource at rest; sealed and e2e specifics to come) |
+| Blobs: uploads, copies (`Blob-From`, `Source-Authorization`), pending entries and `blobGrace`, availability (bases, batch sources), attach at write, ranges, `nosniff` and `Content-Security-Policy: sandbox` on every blob response, purge and pruning (`410`, archived as blob lines, back on restore), bundle blob lines | §7.8, §G.4.1 | ✅ (bytes in files under `--blob-dir` or in S3 with `--blob-store`, encrypted per resource at rest; sealed and e2e specifics to come) |
 | Cache-Control classes and cache tags | §9 | ✅ (tag purges over HTTP with `--purge-url`, default: log; a local Varnish CDN in the compose stack; private content cached at the edge only for reads a verifying edge vouches for, with `--edge-secret`) |
 | Grants (Biscuit v3, §C.8), narrowing, sealing, roles, attributes, key scopes, revocation | Addendum C | ✅ |
 | Bundles: history and snapshot export and import, sealed bundles, access levels, e2e ciphertext | §G.4, §G.5.1 | ✅ (`patchlog export/import`) |
@@ -54,8 +54,7 @@ How far the reference implements the spec, area by area, and what it leaves out.
   (§G.1; v0.87 removed remote branches, so work across deployments is export and import).
   Bundles (§G.4) are implemented as `patchlog export/import`.
 - **Archives other than `file://`** (§8.6), e.g. object storage.
-- **Blob gaps** (§7.8): bytes live in files on a local or shared filesystem (`--blob-dir`, see
-  [Blob storage](GUIDE.md#blob-storage)), not in object storage (D.2, D.8); importing a private or
+- **Blob gaps** (§7.8): importing a private or
   sealed source into an e2e target, which re-encrypts each blob and rewrites its references to
   the new ids (a MAY of §G.5.1, for a client holding the target's keys), isn't implemented; no
   resumable uploads. Ranges of sealed blobs are served over the sealed bytes (§E.2.2), so a

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -67,7 +66,7 @@ func newV081Legacy(t *testing.T) *v081Legacy {
 	}
 	blobs := t.TempDir()
 	return &v081Legacy{path: path, opts: func() Options {
-		return Options{Path: path, BlobDir: blobs, AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Purger: discardPurger{}, KeyStore: ks}
+		return Options{Path: path, BlobStore: dirBlobs(t, blobs), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Purger: discardPurger{}, KeyStore: ks}
 	}}
 }
 
@@ -275,12 +274,14 @@ func TestV081PurgeRaisedFailsClosedAcrossFailedStart(t *testing.T) {
 
 	bad := l.opts()
 	bad.PurgeRaisedE2E = true
-	bad.BlobDir = filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(bad.BlobDir, []byte("x"), 0o600); err != nil {
+	// A start that fails after migrating: the wrong master key.
+	other, err := keystore.New(keystore.Generate())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(bad); err == nil || !strings.Contains(err.Error(), "blob directory") {
-		t.Fatalf("Open with a regular file as blob directory: %v", err)
+	bad.KeyStore = other
+	if _, err := Open(bad); err == nil || !strings.Contains(err.Error(), "sealed namespaces") {
+		t.Fatalf("Open with the wrong key store: %v", err)
 	}
 	if raises, pending := l.tables(t); raises || pending {
 		t.Fatalf("the failed start didn't migrate: e2e_raises %v, remote_pending_sealings %v", raises, pending)

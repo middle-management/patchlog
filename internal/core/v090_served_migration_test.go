@@ -22,7 +22,7 @@ func TestV090FilteredServedBackfill(t *testing.T) {
 	}
 	blobs := t.TempDir()
 	opts := func() Options {
-		return Options{Path: path, BlobDir: blobs, AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Purger: discardPurger{}}
+		return Options{Path: path, BlobStore: dirBlobs(t, blobs), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Purger: discardPurger{}}
 	}
 	o := opts()
 	o.migrations = migrationsUpTo(t, before)

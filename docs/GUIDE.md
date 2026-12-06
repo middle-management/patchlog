@@ -548,10 +548,11 @@ make up-pg     # the compose stack with a postgres:16 container (compose.postgre
   rest (Addendum E.1) a purge also destroys the data keys, which makes those leftovers
   unreadable: use it where purges must be final. Blob files are deleted, not erased (see
   [Blob storage](#blob-storage)).
-- **Blob files** need `--blob-dir` (or `PATCHLOG_BLOB_DIR`), a directory every instance mounts
-  (a shared volume, NFS, …). Without it the core logs so at startup and keeps blob bytes in
-  the database (`bytea`), as before; mixing is possible (rows say where their bytes are), but
-  an instance without the directory can't serve bytes stored in files.
+- **Blob files** need a store every instance shares: `--blob-store s3://bucket/prefix?region=…`
+  (no shared volume), or `--blob-dir` on a directory every instance mounts (a shared volume,
+  NFS, …). Without either the core logs so at startup and keeps blob bytes in the database
+  (`bytea`), as before; mixing is possible (rows say where their bytes are), but an instance
+  without the store can't serve bytes stored in it.
 - **Several instances** can share the database (rolling deploys, horizontal scaling). Writes
   take transaction-scoped advisory locks per namespace, `pg_advisory_xact_lock(0x504c, ns)`,
   in ascending order. Writes that change a namespace's configuration or state (config writes,
@@ -722,26 +723,35 @@ make up-pg     # the compose stack with a postgres:16 container (compose.postgre
 
 ### Blob storage
 
-Blob bytes (§7.8) are files under the blob directory; their rows in `blob_bytes` (and stored
-sealings' rows in `blob_epochs`, §E.2.2) stay in the database and decide which bytes exist
-(`internal/core/blobstore.go`).
+Blob bytes (§7.8) are files of a blob store, a directory or an S3 bucket; their rows in
+`blob_bytes` (and stored sealings' rows in `blob_epochs`, §E.2.2) stay in the database and
+decide which bytes exist (`internal/core/blobstore.go`).
 
-- **Where.** `--blob-dir DIR` (or `PATCHLOG_BLOB_DIR`); by default `<db>.blobs` next to a SQLite
-  file. `:memory:` keeps bytes in the database, and so does Postgres unless `--blob-dir` is given
-  (see above). `patchlog archive restore` takes the same flag. A directory belongs to one
-  database: the sweep deletes whatever that database doesn't name.
+- **Where.** `--blob-store URL` (or `PATCHLOG_BLOB_STORE`):
+  - `file:///var/lib/patchlog/blobs`, a directory (`internal/fsblobs`); `--blob-dir DIR` (or
+    `PATCHLOG_BLOB_DIR`) is short for it;
+  - `s3://bucket/prefix?region=eu-west-1`, an S3 bucket (`internal/s3blobs`), credentials from
+    the AWS chain (environment, shared config, instance or task role). `endpoint=URL` names an
+    S3-compatible service (SeaweedFS, Ceph, R2, …), addressed path-style unless
+    `path-style=false`.
+
+  By default `<db>.blobs` next to a SQLite file. `:memory:` keeps bytes in the database, and so
+  does Postgres without a store (see above). `patchlog archive restore` takes the same flags. A
+  store belongs to one database: the sweep deletes whatever that database doesn't name.
 - **Layout.** `{owner}/{hh}/{sha256}.{random}`: owner `0` for plaintext shared by every resource
   that names the same bytes, else the resource row whose data key encrypts them (encryption at
   rest), `hh` the hash's first two hex digits. Sealings are `e/{ns}/{hh}/{bid}.{epoch}.{random}`.
   The random suffix makes each stored copy its own file, so deleting a collected one never
   races a new upload of the same bytes on another instance.
 - **Writes** go to a temporary file in the target directory, are synced, renamed into place
-  and the directory synced, before the transaction inserting the row commits; a transaction
+  and the directory synced (S3: one `PutObject`), before the transaction inserting the row
+  commits; a transaction
   that rolls back deletes what it wrote. **Deletes** (the grace sweep, pruning, purges, a lost
   race for a sealing) happen after the deleting transaction commits. A crash in between
   leaves only orphan files: on the leader, the blob sweep (every ten minutes) also deletes
   files older than an hour that no row names, and stray temporary files.
-- **Reads** of plaintext are served from the file, ranges reading only what they ask for;
+- **Reads** of plaintext are served from the file, ranges reading only what they ask for (S3:
+  a ranged `GetObject`);
   bytes encrypted at rest are decrypted whole, sealings are served from their file.
 - **Purges.** With encryption at rest a purge destroys the resource's data key, so its files
   are unreadable even before they are deleted. Plaintext files are deleted once the purge
