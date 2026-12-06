@@ -10,140 +10,71 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
-## Unreleased
+## v0.40.0
 
 ### Spec v0.93
 
-- Grants name their deployment: a root block's `aud` must be the origin `GET /` gives, or the
-  grant is `401`. `grant mint --aud URL`; `schema import --grant-block` takes `aud` from `--api`.
-- Private plaintext is `private, no-cache` in browsers, revalidated against the current grant;
-  sealed ciphertext keeps its lifetime. `DELETE /edge-grants` answers `Clear-Site-Data: "cache"`.
-- Clients and tools send a grant over plain http to loopback only; `serve --tls-cert/--tls-key`
-  serves HTTPS.
-- Keys are wrapped with X-Wing (ML-KEM-768 + X25519) everywhere: `/keys`, e2e keyrings, sealed
-  bundles and archives. A grant's `enc` is an X-Wing key (`kty: "AKP"`).
-- E2E keyring entries are signed by an admin key; clients open only entries signed by a key they
-  trust (`--trusted-signer`, replacing `--keyring-sender` and `--trusted-sender`).
-- Author signatures and grant signers may use ML-DSA-65; `bundle keygen --alg` makes such keys.
-- Before rebasing, clients take a found revision as theirs only if their own principal wrote it.
+- Grants name their deployment: a root block's `aud` must be the origin `GET /` gives (`401`
+  otherwise). `grant mint --aud URL`; `schema import --grant-block` takes it from `--api`.
+- Private plaintext is `private, no-cache` in browsers; `DELETE /edge-grants` clears their cache.
+- Clients send a grant over plain http to loopback only; `serve --tls-cert/--tls-key` serves HTTPS.
+- Keys are wrapped with X-Wing (ML-KEM-768 + X25519) everywhere; a grant's `enc` is an X-Wing key.
+- E2E keyring entries are signed by an admin key and opened only under a `--trusted-signer`.
+- Author signatures and grant signers may use ML-DSA-65 (`bundle keygen --alg`).
+- Clients take a found revision as theirs only if their own principal wrote it.
 - The index answers a malformed or oversized grant `401`/`413` before a purged namespace's `410`.
 
 ### Spec v0.94
 
-- Declared networks: `serve --declared-network CIDR` keeps credentials over plain http from a
-  connection whose own peer is in a range, never by a forwarding header; `--origin` may be http.
-- Credentials go over plain http only to a configured origin, at an address in its ranges:
-  `--plain-http-origin ORIGIN=CIDR`, Go `client.WithPlainHTTPOrigin`, TS `plainHttpOrigins`.
-- `serve --accept-grants-without-aud-until TIME` accepts grants without `aud` within §C.1's bounds
-  (logged, clamped to the upgrade plus the longest `maxTtl`); `index --follow-aud-transition`.
-- Any present `aud` is an `aud`: an empty or non-origin one names another deployment (`401`).
-- A batch's `source.origin`, and an imported bundle's origin, must be https or loopback.
-- Grant key files (`--key-file`, `--grant-key-file`) also take an Ed25519 private JWK.
-- Sign-out clears a client's own caches: TypeScript `signOut()` and `clearCaches()`, Go
-  `Client.SignOut()`; a TypeScript token source returning another token clears them too.
-- `GET /` gives `"spec": "0.94"`.
+- `serve --declared-network CIDR` keeps credentials over plain http from a peer in those ranges.
+- Clients send them only to a configured origin at an address in its ranges:
+  `--plain-http-origin ORIGIN=CIDR`, Go `client.WithPlainHTTPOrigin`, TypeScript `plainHttpOrigins`.
+- `serve --accept-grants-without-aud-until TIME` bridges grants from before `aud`, within §C.1's
+  bound; the index follows it with `--follow-aud-transition`.
+- `signOut()` in both clients clears their own caches.
+- An empty or non-origin `aud` names another deployment (`401`); batch and bundle origins must
+  be https or loopback; grant key files also take an Ed25519 private JWK.
 
 ### Spec v0.95
 
-- `index --follow-aud-transition` asks the deployment about a grant without `aud` before any other
-  answer, for every namespace a query draws on: `401` where it refuses, never `403` or `410`;
-  `503` where it doesn't answer.
-- The TypeScript client sends credentials to a `plainHttpOrigins` origin through `node:http`,
-  connected to the address it resolved and checked (no proxy, no second lookup); with its own
-  `fetch` or in a browser, only to an IP-address host in the ranges.
-- Go clients follow a credentialed redirect from a declared-network origin only within that
-  origin (`PlainHTTPOrigins.CheckRedirect`).
-- `serve --origin` of a declared network names a host, never an IP address;
-  `--follow-purges-from` takes only origins a deployment records (https or loopback).
+- The index asks the deployment about a grant without `aud` before answering anything else.
+- The TypeScript client pins the address it checked for a declared-network origin.
+- Go clients follow a credentialed redirect from such an origin only within it.
 - `GET /` gives `"spec": "0.95"`.
 
 ### Storage
 
-- Blob bytes can live in S3 or an S3-compatible store: `serve --blob-store s3://bucket/prefix?region=…[&endpoint=…]`
-  (or `PATCHLOG_BLOB_STORE`), so instances sharing a database need no shared volume. Credentials
-  and the default region come from the usual AWS configuration ([Blob storage](docs/GUIDE.md#blob-storage)).
-  `--blob-store file:///DIR` is `--blob-dir DIR`, which keeps working; `archive restore` takes both.
-
-### Removed
-
-- `X-Schema-Rules`, the schema rules marker of a revision read (Go: `client.Doc.Rules`,
-  `Doc.RulesKnown`, `Client.SchemaRules`); every schema compiles under this version.
-- `schema import --declare-schema` (for servers before spec v0.36).
-- `patchlog e2e migrate-keyring`'s removal message: it is an unknown command.
-- `e2e rotate --yes` replacing a keyring written before v0.93, and Go `RotateEpoch` doing so.
-- A config write keeping a member, revocation or key entry an earlier draft stored unchanged:
-  every member is checked.
-- `OTEL_*_EXPORTER=logging` (OpenTelemetry's old name for `console`).
-- Sealed payloads with a `zip` header (refused as malformed); `/keys` entries' `resource` and
-  `suite`, which servers before v0.63 sent; a keyring `$nonce` not of the fresh form.
-- The client's reading of `/heads` as `{ items }` and of `/principal` roles as names; the dav
-  gateway's handling of cores before v0.56, whose `/principal` named no `key` or `operator`.
-- `grant show --json` gives `stored` as one string (Go `client.GrantDoc.Stored`).
-- Refusing a SQLite path whose database a release before v0.21, which didn't escape `#`, `?` or
-  `%` in paths, kept under another name.
-- Go: `core.Engine.ReadArchive`, `OpenArchive`, `ReadSealedBlob`, `IsPostgres`,
-  `Credentials.Viewed`, `client.Client.UnfilteredOnly`, `grant.ParseStored`, `seal.SealUncompressed`,
-  `seal.IsPadded`, `sqlitedsn.Legacy`, `CheckLegacy`.
-- `serve --purge-raised-e2e` (Go `core.Options.PurgeRaisedE2E`) and the start-up warnings about
-  earlier drafts' keyrings and snapshots: such data now keeps `serve` from starting.
-- Reading sealed data earlier drafts stored under other keys (sealings before v0.81 and v0.89,
-  blob sealings before v0.89) and their conversion; prune snapshots an earlier draft left are no
-  longer cleaned up at start.
+- Blobs can live in S3 or an S3-compatible store: `serve --blob-store s3://bucket/prefix`
+  ([Blob storage](docs/GUIDE.md#blob-storage)).
 
 ### Fixes
 
-- The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant
-  listens there too; `PATCHLOG_BIND=0.0.0.0` shares it with other hosts on purpose.
-- `verify`, `index` and `janitor --origin URL` (`follow.WithOrigin`, `client.WithOrigin`) confirm a
-  mirror's or CDN's `410 purged` at the origin before dropping anything (TOOLS §G.2).
-- A namespace purge also removes the authors and stored grants (subject ids, root grant metadata)
-  that no other namespace refers to (§8.5 Shared storage), and those earlier purges left.
+- A namespace purge also removes the authors and stored grants no other namespace refers to.
+- `follow`, `index`, `janitor` and `verify --origin URL` confirm a mirror's `410 purged` at the
+  origin before dropping anything.
+- The development Compose stack listens on 127.0.0.1 only (`PATCHLOG_BIND` to share it).
+
+### Removed
+
+- Support for data and servers from earlier drafts: old stored grant forms, the PLAR archive
+  format, keyrings from before v0.93, `zip` in sealed headers, schema rules markers
+  (`X-Schema-Rules`), and client fallbacks for older servers.
+- `schema import --declare-schema`, `serve --purge-raised-e2e`, `e2e migrate-keyring`.
+- `OTEL_*_EXPORTER=logging` (use `console`), and Go APIs that served only the above.
 
 ### Upgrading
 
-- **Grants minted before this version stop working (`401`):** mint them again with `aud`.
-  `serve --accept-grants-without-aud-until TIME` keeps those of namespace keys with a `maxTtl`
-  working for at most that `maxTtl` after the upgrade, for the switch; the upgrade time is recorded
-  by the first start of this version (a migration).
-- **TLS to the core:** outside `--dev`, `serve` ignores grants that reach it over plain http from
-  another host or container, and refuses a plain-http `--origin` that isn't loopback, unless the
-  network is declared (`--declared-network`).
-- **Branch builds with the opt-ins:** `--trust-plain-http-from` is now `--declared-network`;
-  `--allow-insecure-credential-transport` is replaced by `--plain-http-origin ORIGIN=CIDR` (Go
-  `client.WithPlainHTTPOrigin`, TypeScript `plainHttpOrigins`); index and dav no longer take
-  `--accept-grants-without-aud-until` (use `index --follow-aud-transition`).
-- **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for
-  readers; X25519 key files are refused.
-- **E2E namespaces:** a keyring written before v0.93 is neither read nor replaced, its content is
-  lost, and a database holding one doesn't start: export old epoch keys and content with the old
-  binary first, purge those namespaces there, then make an admin signing key, give readers
-  `--trusted-signer`, and keep new content in a new e2e namespace.
-- **Sealed bundles and encrypted archives written before this version can't be read.**
-- **Data from earlier drafts is refused, not read as it was:** a stored schema revision or rule
-  fragment only an earlier version accepted (a `semver` format, a pattern only raw RE2 took) makes
-  documents typed by it, and the namespace document holding it, invalid (`422`; a stored
-  namespace document that doesn't parse is a `500`); grants stored as whole chains (before v0.73)
-  or signed over Biscuit's version 0 payload (before v0.74) are not read; archives in the PLAR
-  format (before v0.73) don't open; a key's `sub` pattern only raw RE2 took no longer loads; JSON
-  holding a Unicode noncharacter is refused wherever it is read, stored rows and other
-  deployments' answers included. A namespace whose stored document holds such data answers
-  `500`; a bundle export stops at a document typed by such a schema.
-- **Stop instances of the previous version before upgrading:** a migration drops
-  `revisions.rules`, which their writes still name; on SQLite it rewrites `revisions` at first
-  start.
-- **Namespace authors:** a migration reads `ns_log`, `ns_config` and `revisions` once to record
-  each namespace's authors; writes wait for it.
-- **Encrypted data from earlier drafts stops `serve` from starting:** a database holding sealed or
-  end-to-end data this version can't read (namespaces raised to e2e before v0.78, sealings or blob
-  sealings of earlier drafts, keyrings from before v0.93, earlier drafts' prune snapshots) is
-  refused before any migration runs, naming the namespaces. Export them with the version that
-  wrote them first (spec, Upgrading to v0.93). An unencrypted database upgrades as before.
-- **Check before upgrading:** `patchlog check-upgrade --db PATH` opens the database read-only and
-  lists what this version won't read (exit 1 if anything); with migrations pending it checks
-  schema revisions only after a start has migrated it.
-- **Documents an earlier draft wrote:** a namespace whose stored document this version refuses
-  answers `500` but to an operator's forced purge (`POST /ns/{ns}/purge?force=1`, no freeze
-  needed); retention skips it, logging it once.
+- **Check first:** `patchlog check-upgrade --db PATH` lists what this version won't read.
+- **Grants:** re-mint every grant with `aud`; `--accept-grants-without-aud-until` covers the switch.
+- **TLS:** outside `--dev`, credentials must reach `serve` over TLS, loopback or a declared network.
+- **Encrypted data from earlier drafts** stops `serve` from starting, naming the namespaces: export
+  it with the old version first. Unencrypted databases upgrade as before.
+- **Sealed bundles and encrypted archives** written before this version can't be read; make new
+  X-Wing identities (`bundle keygen`) and give e2e readers `--trusted-signer`.
+- **Stop old instances first:** migrations drop `revisions.rules` (SQLite rewrites `revisions`) and
+  read `ns_log`, `ns_config` and `revisions` once to record each namespace's authors.
+- **Documents an earlier draft wrote** that this version refuses answer `500`; an operator's forced
+  purge removes their namespace.
 
 ## v0.39.0
 
