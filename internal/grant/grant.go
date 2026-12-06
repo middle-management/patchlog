@@ -11,12 +11,11 @@
 // without padding and with or without the "biscuit:" prefix). The
 // non-bearer stored form (§C.3, §C.8) is the authority block's protobuf
 // SignedBlock alone, so its signature can be checked but it is not a
-// token; rows stored before v0.73 hold the whole chain without proof.
+// token.
 package grant
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -89,7 +88,24 @@ func (e *TooManyRulesError) Is(target error) bool { return target == ErrTooManyR
 // request-shape errors (§C.8): Size bounds its decoded bytes (grantSize),
 // Rules the rule forms of its blocks (rulesPerGrant). Each is ignored when
 // <= 0.
-type Limits struct{ Size, Rules int }
+//
+// Aud is the canonical origin of the deployment the bearer is presented
+// to, as its GET / gives it (§7, §C.1): a root block whose aud isn't
+// exactly it is invalid (401), checked with the block forms, before
+// rulesPerGrant (§C.2 item 1). "" checks only that aud is there, as for a
+// tool reading its own grant.
+//
+// AcceptMissingAud accepts a root block without aud, as minted before
+// v0.93, for a deployment's transition (§C.1 Grants from before aud,
+// v0.94), whose other conditions the verifier checks (the key in force at
+// the upgrade with a maxTtl, the exp): an aud that is there must still be
+// Aud. Any string is an aud, one that isn't a canonical origin (an empty
+// one included) naming another deployment (§C.1).
+type Limits struct {
+	Size, Rules      int
+	Aud              string
+	AcceptMissingAud bool
+}
 
 // AuthError is an authentication (401) or authorisation (403) failure.
 type AuthError struct {
@@ -109,6 +125,14 @@ func forbid(format string, a ...any) error {
 
 // Block is one parsed block. Raw is the block object exactly as signed.
 type Block struct {
+	// Aud is the root block's aud (§C.1), the canonical origin of the
+	// deployment the grant is for; "" in a narrowing block, and in a root
+	// block stored before v0.93, which verifiers still read (§C.3.1).
+	// HasAud reports whether the root block carries it: any string is an
+	// aud, the empty one naming another deployment, as does any string
+	// that isn't a canonical origin (§C.1, v0.94).
+	Aud                     string
+	HasAud                  bool
 	Kid, Sub, Via           string
 	Groups, Roles, NS, Can  []string
 	Attrs                   map[string]any
@@ -116,9 +140,11 @@ type Block struct {
 	Rules                   []any
 	HasRoles, HasCan, HasNS bool
 	// Enc is the root block's recipient key for wrapped key responses
-	// (§E.2.3): { "kty": "OKP", "crv": "X25519", "x" }. Nil if absent.
+	// (§E.2.3): an X-Wing key, { "kty": "AKP", "alg": "MLKEM768-X25519",
+	// "pub" }, checked for form only (FIPS 203's check is /keys'). Nil if
+	// absent.
 	// Narrowing blocks cannot carry or change it.
-	Enc *ecdh.PublicKey
+	Enc *seal.PublicKey
 	// Signers are the root block's signer keys (§C.3.1), nil if absent.
 	// Narrowing blocks cannot carry them (401).
 	Signers []sig.Signer
@@ -191,7 +217,8 @@ func (g *Grant) rootSigID() string { return ids.Of(g.c.blocks[0].sig).String() }
 // Stored is the non-bearer form (§C.3, §C.8): the authority block's
 // SignedBlock (its block data, next key and signature), without the other
 // blocks or the token's proof. Its signature can still be checked under
-// the root key, but it is no longer a token. ParseStored reads it back.
+// the root key, but it is no longer a token. ParseStoredBlock reads it
+// back.
 func (g *Grant) Stored() []byte { return g.c.blocks[0].encode() }
 
 // SignedBlocks are the token's protobuf SignedBlock messages in order,
@@ -259,10 +286,24 @@ func ParsePrivateKey(s string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// ParseSeed parses a 32-byte Ed25519 seed written as hex (64 digits) or
-// base64url, as key files hold them, after trimming surrounding white space.
+// ParseSeed parses a grant signing key as key files hold it, after
+// trimming surrounding white space: a private JWK, OKP Ed25519 with its
+// seed in d (RFC 8037), the form TOOLS §11 names for private key files
+// (patchlog bundle keygen --alg Ed25519 writes it); or a 32-byte Ed25519
+// seed written as hex (64 digits) or base64url.
 func ParseSeed(s string) (ed25519.PrivateKey, error) {
 	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "{") {
+		k, err := sig.ParsePrivateJWK([]byte(s))
+		if err != nil {
+			return nil, fmt.Errorf("grant: a key file's JWK: %w", err)
+		}
+		priv, ok := k.(ed25519.PrivateKey)
+		if !ok {
+			return nil, errors.New("grant: a grant signing key is Ed25519 (§C.8, §12.10): an OKP JWK with d")
+		}
+		return priv, nil
+	}
 	if len(s) == 2*ed25519.SeedSize {
 		if seed, err := hex.DecodeString(s); err == nil {
 			return ed25519.NewKeyFromSeed(seed), nil
@@ -271,7 +312,7 @@ func ParseSeed(s string) (ed25519.PrivateKey, error) {
 	if seed, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "=")); err == nil && len(seed) == ed25519.SeedSize {
 		return ed25519.NewKeyFromSeed(seed), nil
 	}
-	return nil, errors.New("grant: a key must be a 32-byte ed25519 seed, in hex or base64url")
+	return nil, errors.New("grant: a key must be an Ed25519 private JWK (OKP, d), or a 32-byte ed25519 seed in hex or base64url")
 }
 
 // EncodePrivateKey is the inverse of ParsePrivateKey.
@@ -288,13 +329,34 @@ func Mint(root map[string]any, signer ed25519.PrivateKey) (*Grant, error) {
 	if err != nil {
 		return nil, err
 	}
-	blk, err := parseBlock(raw, true)
+	blk, err := parseBlock(raw, true, true)
+	if err != nil {
+		return nil, err
+	}
+	if !sig.CanonicalOrigin(blk.Aud) {
+		return nil, fmt.Errorf("aud %q is not a canonical origin: the deployment's origin exactly as its GET / gives it (§C.1)", blk.Aud)
+	}
+	data, symbols := encodeBlockData(string(jsonv.Canonical(raw)), nil)
+	sb, next := newBlock(signer, data, nil)
+	return &Grant{Blocks: []Block{blk}, symbols: symbols, proof: next,
+		c: &container{blocks: []signedBlock{sb}, nextSecret: next.Seed()}}, nil
+}
+
+// MintUnvalidated signs root like Mint without checking it is a valid
+// root block, so tests can build the grants a deployment must refuse, such
+// as one without aud, as minted before v0.93 (§C.1). Anyone holding a key
+// can do this; decoding and verification are what refuse it.
+func MintUnvalidated(root map[string]any, signer ed25519.PrivateKey) (*Grant, error) {
+	if len(signer) != ed25519.PrivateKeySize {
+		return nil, errors.New("grant: invalid signer key")
+	}
+	raw, err := normalizeInput(root)
 	if err != nil {
 		return nil, err
 	}
 	data, symbols := encodeBlockData(string(jsonv.Canonical(raw)), nil)
 	sb, next := newBlock(signer, data, nil)
-	return &Grant{Blocks: []Block{blk}, symbols: symbols, proof: next,
+	return &Grant{Blocks: []Block{{Raw: raw}}, symbols: symbols, proof: next,
 		c: &container{blocks: []signedBlock{sb}, nextSecret: next.Seed()}}, nil
 }
 
@@ -315,7 +377,7 @@ func (g *Grant) Narrow(block map[string]any) (*Grant, error) {
 	if err != nil {
 		return nil, err
 	}
-	blk, err := parseBlock(raw, false)
+	blk, err := parseBlock(raw, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -400,9 +462,15 @@ func DecodeLimited(token string, lim Limits) (*Grant, error) {
 	if maxSize > 0 && len(data) > maxSize {
 		return nil, &TooLargeError{Size: len(data), Max: maxSize}
 	}
-	g, err := decode(data, true)
+	g, err := decode(data, !lim.AcceptMissingAud)
 	if err != nil {
 		return nil, err
+	}
+	// The deployment's own: a grant for another is no usable grant here,
+	// whoever signed it (§C.1, §C.2 item 1), checked with the forms. One
+	// without aud got here only under AcceptMissingAud.
+	if lim.Aud != "" && g.Blocks[0].HasAud && g.Blocks[0].Aud != lim.Aud {
+		return nil, unauth("the grant is for another deployment: its aud is %q, this deployment's origin %q (§C.1)", g.Blocks[0].Aud, lim.Aud)
 	}
 	g.size = len(data)
 	if n := g.ruleForms(); lim.Rules > 0 && n > lim.Rules {
@@ -426,7 +494,7 @@ func (g *Grant) ruleForms() int {
 }
 
 // compileRules compiles every rule of g's blocks as written now
-// (rules.CompileStrict, §6.4.2): a grant that carries one that doesn't
+// (rules.Compile, §6.4.2): a grant that carries one that doesn't
 // compile, such as one of an unknown form, with a pattern RE2 doesn't
 // accept (§6.6), or with a schema fragment that breaks §6.4.2's rules for
 // fragments, is invalid (401), on every request that doesn't ignore it,
@@ -459,7 +527,7 @@ func compileRule(v any) (*rules.Rule, error) {
 	if ok {
 		return r, nil
 	}
-	r, err := rules.CompileStrict(v)
+	r, err := rules.Compile(v)
 	if err != nil {
 		return nil, err
 	}
@@ -488,52 +556,32 @@ func ParseStoredBlock(data []byte) (*Grant, error) {
 	return decodeContainer(&container{blocks: []signedBlock{sb}})
 }
 
-// ParseStored parses a stored grant: the authority SignedBlock of
-// ParseStoredBlock, or a row stored before v0.73, the whole chain as a
-// Biscuit without proof, of which it keeps the authority block, as the
-// stored form now has it (§C.8). The two can't be mistaken for each
-// other: a SignedBlock's field 1 is its block data, a Biscuit's the
-// integer rootKeyId. The result has the root block only, and no proof.
-func ParseStored(data []byte) (*Grant, error) {
-	if g, err := ParseStoredBlock(data); err == nil {
-		return g, nil
-	}
-	c, err := parseContainer(data, false)
-	if err != nil {
-		return nil, unauth("malformed stored grant: %v", err)
-	}
-	c.blocks = c.blocks[:1]
-	return decodeContainer(c)
-}
-
-func decode(data []byte, bearer bool) (*Grant, error) {
-	c, err := parseContainer(data, bearer)
+// decode reads a bearer token; needAud requires the root block's aud
+// (§C.1) unless Limits.AcceptMissingAud.
+func decode(data []byte, needAud bool) (*Grant, error) {
+	c, err := parseContainer(data)
 	if err != nil {
 		return nil, unauth("malformed grant: %v", err)
 	}
-	return decodeContainerIn(c, bearer)
+	return decodeContainerIn(c, needAud)
 }
 
 // decodeContainer reads the JSON blocks of a parsed stored container
 // (§C.8): decodeContainerIn as stored.
 func decodeContainer(c *container) (*Grant, error) { return decodeContainerIn(c, false) }
 
-// decodeContainerIn reads the JSON blocks of a parsed container (§C.8). A
-// bearer's grant_block strings are input, I-JSON without noncharacters
-// (§3.1, jsonv.ParseInput), so one holding a noncharacter is invalid
-// (401); a stored grant's are read as they were stored (jsonv.Parse).
-func decodeContainerIn(c *container, bearer bool) (*Grant, error) {
+// decodeContainerIn reads the JSON blocks of a parsed container (§C.8):
+// I-JSON without noncharacters (§3.1, jsonv.Parse), so one holding a
+// noncharacter is invalid (401), a stored grant's too. needAud requires a
+// root block's aud.
+func decodeContainerIn(c *container, needAud bool) (*Grant, error) {
 	strs, symbols, err := c.blockStrings()
 	if err != nil {
 		return nil, unauth("malformed grant: %v", err)
 	}
-	parse := jsonv.Parse
-	if bearer {
-		parse = jsonv.ParseInput
-	}
 	g := &Grant{c: c, symbols: symbols}
 	for i, s := range strs {
-		v, err := parse([]byte(s))
+		v, err := jsonv.Parse([]byte(s))
 		if err != nil {
 			return nil, unauth("block %d is not I-JSON: %v", i, err)
 		}
@@ -544,7 +592,9 @@ func decodeContainerIn(c *container, bearer bool) (*Grant, error) {
 		if !ok {
 			return nil, unauth("block %d must be an object", i)
 		}
-		blk, err := parseBlock(raw, i == 0)
+		// A bearer's root block carries aud (§C.1); a stored one may
+		// predate v0.93, and verifiers don't check it (§C.3.1).
+		blk, err := parseBlock(raw, i == 0, needAud)
 		if err != nil {
 			return nil, unauth("block %d: %v", i, err)
 		}
@@ -578,10 +628,12 @@ func (g *Grant) usesStar() bool {
 	return false
 }
 
-var rootFields = map[string]bool{"kid": true, "sub": true, "groups": true, "roles": true, "attrs": true, "ns": true, "can": true, "nbf": true, "exp": true, "rules": true, "enc": true, "signers": true}
+var rootFields = map[string]bool{"aud": true, "kid": true, "sub": true, "groups": true, "roles": true, "attrs": true, "ns": true, "can": true, "nbf": true, "exp": true, "rules": true, "enc": true, "signers": true}
 var narrowFields = map[string]bool{"via": true, "ns": true, "can": true, "roles": true, "nbf": true, "exp": true, "rules": true}
 
-func parseBlock(raw map[string]any, root bool) (Block, error) {
+// parseBlock reads one block; needAud requires a root block's aud, as of a
+// bearer or a grant being minted (§C.1), where a stored one may lack it.
+func parseBlock(raw map[string]any, root, needAud bool) (Block, error) {
 	b := Block{Raw: raw}
 	allowed := narrowFields
 	if root {
@@ -611,6 +663,16 @@ func parseBlock(raw map[string]any, root bool) (Block, error) {
 		return s, nil
 	}
 	if root {
+		// Any string: one that isn't a canonical origin names another
+		// deployment, refused by the comparison (§C.1, v0.94).
+		if v, ok := raw["aud"]; ok {
+			if b.Aud, ok = v.(string); !ok {
+				return b, errors.New("aud must be a string")
+			}
+			b.HasAud = true
+		} else if needAud {
+			return b, errors.New("aud is required")
+		}
 		if b.Kid, err = str("kid", true); err != nil {
 			return b, err
 		}
@@ -632,10 +694,10 @@ func parseBlock(raw map[string]any, root bool) (Block, error) {
 			b.Attrs = m
 		}
 		if v, ok := raw["enc"]; ok {
-			m, isObj := v.(map[string]any)
+			_, isObj := v.(map[string]any)
 			pub, err := seal.ParseRecipientJWK(v)
-			if !isObj || err != nil || len(m) != 3 {
-				return b, errors.New(`enc must be { "kty": "OKP", "crv": "X25519", "x" }`)
+			if !isObj || err != nil {
+				return b, errors.New(`enc must be an X-Wing key, a JWK of only { "kty": "AKP", "alg": "MLKEM768-X25519", "pub" } (§E.2.3)`)
 			}
 			b.Enc = pub
 		}

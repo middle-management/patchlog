@@ -1,79 +1,89 @@
 {
-  "section": "§E.2.3, §E.3.2",
-  "about": "keys wrapped to a reader's X25519 key with HPKE (RFC 9180): base mode for /keys, auth mode under the admin's key for keyring entries; info \"patchlog-key-v1\" LF kid LF name, wrapped = enc ‖ ct; the ephemeral key is fixed so the wrap reproduces",
+  "section": "§E.2.3, §E.3.2, §12.10",
+  "about": "keys wrapped to a reader's X-Wing key with HPKE base mode (hpke-base-0x647a-0x0001-0x0002); info \"patchlog-key-v1\" LF kid LF name, wrapped = enc ‖ ct (1168 bytes); keyring entries signed by an Ed25519 or ML-DSA-65 admin key over sha256(\"patchlog-keyring-v1\" LF c); the encapsulation seed (ML-KEM's m, then the ephemeral X25519 key) is fixed so the wrap reproduces",
   "keys": [
     {
       "name": "recipient, seq(0x20)",
       "fn": "seal.RecipientJWK, seal.Thumbprint",
-      "private": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-      "jwk": "{\"crv\":\"X25519\",\"kty\":\"OKP\",\"x\":\"NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ\"}",
-      "thumbprint": "5_RYhfysTyU1BDBnv9LSpAGNHJ_A1_UesBCKoRG370E"
+      "seed": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "pub sha-256": "a1f324bc0701f1234fbba7b11901023b3644f3bb8c6eb4ee4368d7e859eb6228",
+      "thumbprint": "Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0"
     },
     {
-      "name": "sender (admin), seq(0x40)",
+      "name": "other, seq(0x80)",
       "fn": "seal.RecipientJWK, seal.Thumbprint",
-      "private": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-      "jwk": "{\"crv\":\"X25519\",\"kty\":\"OKP\",\"x\":\"eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo\"}",
-      "thumbprint": "YKbZ9qRn_duml9RTz_7p5FNztMst4VCEVI2fzJCu4TE"
-    },
-    {
-      "name": "ephemeral, seq(0x60)",
-      "fn": "seal.RecipientJWK, seal.Thumbprint",
-      "private": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
-      "jwk": "{\"crv\":\"X25519\",\"kty\":\"OKP\",\"x\":\"Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS8\"}",
-      "thumbprint": "LiYg-5ySVLOUBN0khvkqlhjDXIjBOPo7X1XBi-3Gmxk"
+      "seed": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "pub sha-256": "50d9c65da6c62f01fc400f5784cf09df7ef8fd11343252f01ab8eee52d9c2d15",
+      "thumbprint": "q1j0shEIquf7_Gr6t67w39XbPVXpfSTw2Fd9pO84-Kw"
     }
   ],
   "vectors": [
     {
       "name": "K_e, base mode",
-      "fn": "seal.WrapKeyWithEphemeral (opened by seal.UnwrapKey)",
-      "mode": "base",
-      "suite": "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM",
-      "recipient_private": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-      "ephemeral_private": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "fn": "seal.WrapKeyWith(xwingtest.Wrapper(eseed)) (opened by seal.UnwrapKey)",
+      "suite": "hpke-base-0x647a-0x0001-0x0002",
+      "recipient_seed": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "eseed": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
       "kid": "demo#3",
-      "resource": "",
+      "name in info": "",
       "info": "patchlog-key-v1\ndemo#3\n",
       "aad": "",
       "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "enc": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f",
-      "ct": "13386e84aa77fad0af82e2a04ab738043314aabaf00288d5a7b19d2e51a286199487aff2c4b39fdd308fff2138fce511",
-      "entry": "{\"kid\":\"demo#3\",\"wrapped\":\"Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS8TOG6Eqnf60K-C4qBKtzgEMxSquvACiNWnsZ0uUaKGGZSHr_LEs5_dMI__ITj85RE\"}"
+      "enc sha-256": "5dbfdca15841e360beb93e4cfc5fa9ea55cfced56ccbe0bdd7784dee6f7aaa2e",
+      "ct": "b99fdcfe80e680f650392ea36e348ca94c2249155c53d38d2e9a66e267fe9bab6d2e087b663db1d4b05be324eeb5e9c4",
+      "wrapped sha-256": "179952e125fdef57ec3f92ba9caeaff103fa1b0f20a271ed19ceae9d413a11bf"
     },
     {
       "name": "K_r, base mode",
-      "fn": "seal.WrapKeyWithEphemeral (opened by seal.UnwrapKey)",
-      "mode": "base",
-      "suite": "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM",
-      "recipient_private": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-      "ephemeral_private": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "fn": "seal.WrapKeyWith(xwingtest.Wrapper(eseed)) (opened by seal.UnwrapKey)",
+      "suite": "hpke-base-0x647a-0x0001-0x0002",
+      "recipient_seed": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "eseed": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
       "kid": "demo#3",
-      "resource": "derby",
+      "name in info": "derby",
       "info": "patchlog-key-v1\ndemo#3\nderby",
       "aad": "",
       "key": "37a2b615272e7bdec36b97f35176a206caa2dbbef43d89b81aa5a4ee874a5c25",
-      "enc": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f",
-      "ct": "44df8b2081f0cd07201259e95859d355b4eb54fb127b63baa5008415035156c0e6edbdc1ce1e3e7f2b8d1a12bef36044",
-      "entry": "{\"kid\":\"demo#3\",\"name\":\"derby\",\"wrapped\":\"Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS9E34sggfDNByASWelYWdNVtOtU-xJ7Y7qlAIQVA1FWwObtvcHOHj5_K40aEr7zYEQ\"}"
+      "enc sha-256": "5dbfdca15841e360beb93e4cfc5fa9ea55cfced56ccbe0bdd7784dee6f7aaa2e",
+      "ct": "fd35188b1a7ffe1932bbef8df12a2b04769aa1e89e929893875c708e71c86c1037a0258af0c3e3dcc559ac695a8604c2",
+      "wrapped sha-256": "257f2318a23549af2368334ed525b78bd1e06ca1146893961d6eb74e95e87725"
     },
     {
-      "name": "K_e, auth mode (keyring entry)",
-      "fn": "seal.WrapKeyAuthWithEphemeral, seal.KeyringV2.Value (opened by seal.KeyringEntry.Open)",
-      "mode": "auth",
-      "suite": "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM",
-      "recipient_private": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-      "sender_private": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-      "ephemeral_private": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "name": "K_view, base mode",
+      "fn": "seal.WrapKeyWith(xwingtest.Wrapper(eseed)) (opened by seal.UnwrapKey)",
+      "suite": "hpke-base-0x647a-0x0001-0x0002",
+      "recipient_seed": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "eseed": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
       "kid": "demo#3",
-      "info": "patchlog-key-v1\ndemo#3\n",
+      "name in info": "view:17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm",
+      "info": "patchlog-key-v1\ndemo#3\nview:17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm",
       "aad": "",
-      "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "enc": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f",
-      "ct": "43cec1d61c3e0101e1b5c9ff5d87ffbf3b88c348d886ee56d4ac596b3d896a5e9d2f5ed1c215a94f4c9ac0b9a63d854c",
-      "keyring": "{\"keys\":[{\"from\":\"YKbZ9qRn_duml9RTz_7p5FNztMst4VCEVI2fzJCu4TE\",\"kid\":\"demo#3\",\"to\":\"5_RYhfysTyU1BDBnv9LSpAGNHJ_A1_UesBCKoRG370E\",\"wrapped\":\"Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS9DzsHWHD4BAeG1yf9dh_-_O4jDSNiG7lbUrFlrPYlqXp0vXtHCFalPTJrAuaY9hUw\"}]}",
-      "relayed by /keys": "{\"from\":\"YKbZ9qRn_duml9RTz_7p5FNztMst4VCEVI2fzJCu4TE\",\"kid\":\"demo#3\",\"wrapped\":\"Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS9DzsHWHD4BAeG1yf9dh_-_O4jDSNiG7lbUrFlrPYlqXp0vXtHCFalPTJrAuaY9hUw\"}",
-      "opens under another sender": false
+      "key": "253c74b74bb46bdccd4b05348fbb1c07be9090c3c0b7d179c922a048b90e1db4",
+      "enc sha-256": "5dbfdca15841e360beb93e4cfc5fa9ea55cfced56ccbe0bdd7784dee6f7aaa2e",
+      "ct": "d40cc98c6e00edd0a89f81544c5387b222c5b5aa040614a4b1e4ca199b057c02a3b0ec86226b369a486841dec923f0eb",
+      "wrapped sha-256": "92623a884f564d7ff159be0fc33464d01994ad9a0b825156f4bc91946ede9584"
+    },
+    {
+      "name": "keyring entry of K_e, signed by Ed25519, seq(0x40)",
+      "fn": "seal.NewKeyringEntryWith, KeyringEntry.SignDeterministic, seal.KeyringV2.Value (opened by seal.KeyringV2.EpochKey)",
+      "admin": "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"JUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0\"}",
+      "from": "WeVHjIQTOLKu-P74oC-WL-MNn_sLM5CvrzuMjDFC3-s",
+      "signed sha-256": "ea49f3db26f975d15f1b04f8b9034b9ee3a236594063adea5bde47c60121f21e",
+      "sig sha-256": "68f5c04b8bbb72fc2f31cdaa9ca0a80f3c7ddd25d9094a2222e76c5731a2f57d",
+      "keyring sha-256": "8f996a866ace16c4009c238bdc7e1ff8d7a900dc1a3356cbbae005594af72714",
+      "relayed by /keys, without wrapped and sig": "{\"alg\":\"Ed25519\",\"from\":\"WeVHjIQTOLKu-P74oC-WL-MNn_sLM5CvrzuMjDFC3-s\",\"kid\":\"demo#3\"}",
+      "opens under another signer": false
+    },
+    {
+      "name": "keyring entry of K_e, signed by ML-DSA-65, seq(0xe0), deterministic",
+      "fn": "seal.NewKeyringEntryWith, KeyringEntry.SignDeterministic, seal.KeyringV2.Value (opened by seal.KeyringV2.EpochKey)",
+      "admin": "{\"alg\":\"ML-DSA-65\",\"kty\":\"AKP\",\"pub\":\"hJIH7YsfVGHr2i8WeXG_BaQ--hlXy99ai5gkF6Rs0BW5iGotaIusHuszN1HYXK3QS-tJ7GPlDq5SD1qIOzftZzHHvWXaT6cXGgzPwlbSyFYLJ7vPZXEivvo8tYLeBqYqRAI4PJYWXU6DF22KfvK7nRadF0957kzTLGf_Yttg9VOQn8S-CKG1eYm9_eD5Nv7J0utFSkS1907oX1GTVSLFDAgP2GlX51AO6nCI9OIi6EiSEeb41PvZnl0VBnyVgBFhE0bRyXOuBkm0OH88bL40pO5JsWIWdlVtXCG6u8UEzXCd2N1_rF0m83uArC16UnP4iMGtrHlipXHEVziM3r-vgmNNksrsW6mMFlfooR1AKx4n37i_Jxn7DpxoGujHKVw0ljxety_Xd1JTcotPXKMezStEAQF4HEQ2GwMoLK8AeQmoK7MyWq48NiniOuWEqH2PvWb-EF9KuOhJ4uSpp5zmTAp96DctuQzea_vDmgp27lgYrojXoVSCB-ZPhgGuCqu48R27yqYKgzSRMMnqRmdnHOzWRIk3pfROUgDB3zt_UlTN3KBg67PNRdS8lZAArdptMwAp4LO3EuVghUfsqGE2mS-l7COXJpL7yvjHOBLCc8ZNAB7ofhFQkUyeCgIfjvnbYF0E7fN2baQZJ8fjpw_fsUaIMDFs57nnQSYxdcDHzrOlPT7yiJBBj1jaDi9fvquuSU6O4AIigcYjLE19IEKdFeQZbmQR-_u_xPJyvKVyWMrRQj61KH0Wh5cvc9g0S0tmegjXH8u-hn0Kz0onOuoG6IzhADcFTAdrMnsgEwv89YU3xWjWLPr-7CGTd0Cf6BLn5YbeDsI1k_s-WJssKOGl-W6KA3ZjyilpX4-VgOnJ9Wt3fUxj7NqTIpJaCezUsvZj3CW3NUcflua3YUuyaWPivDD0fgwGTn85LCq-VHxQ2UG2lMdxkeqx86wrIt48yuY2ENpnhjG3zCSA1KXU9ccwtdNZxzhttV0qBFWtp7SrKnyi8DMdKg2gfFY2dcj5tB2pbjNCoGR0xXEB5mub0UWdwjJRPM-IuMWIDEaVf27wFzuxvFwNOtbRtdKopgDeQ25dQk3slMwK0FrogErryKySql2-f1oTpmvS2XeUhia8uAeL3KHDGmE4fb8d3f0dXUuqBFxyL-306Ky8HpMLDuyjLan1_ymPXZFXnaoPbrpddZa2jf79LjLlkDzEDurXTR60SlAuG1NqlYszhz52X4crbzEaSdDtNM9tjBce9EMCKSrmzJ4VAWCl4t5robHwpgTecm5oG9gn4yAbFcWYH5ZXWasRF7TB9IwXiGoP6-WMCNaXr1fN0IbBp6qhIkl0TPWJvEbKwrtrYNNKAJrVo9Ig-HsiqyTpVFv7Q62LMhkLo5pt8nB3WkRrHd2rWIqa0AvOTCu7HMvEzA9jhlt5rqe6NIO5xSMCVpLDPUDkOcXsCGifhy8gAp-_CFX4uHzC6tMLlN16cprGMsC6VWMfsDaaHMhe67F_tehc09HLqOnnN81uszGgsp01IEj5-oa_5pUpzt_EMk1pvvowANpo0gII4Aq6DXQDIGZ6vCu2uR2QZF6bNg-cDp3Ow5MMkjE1IJgNf2NK8ElYCNwyAMjt3xl77z3FqWKrU90YaRJId2hZLtbl2HZm-dVgXIhLGNlrF3m8Tc0OMt2j2sTv_HoayOf8nNcOIgNYkn0k6r0XmTOC1bDAi6mPMK8DlzLrFai72c91Ba4kZRyfUsGWKJCccFn8nniNDlhiAr0oOmx0vWoYgvOrEoLQ7k8w9zemDYX2AxhpDqUA3UfcggLArizqBlvrz2fNhaZXdK6kJcQCNtZndZgXRGefP5EpJ1czkD9J7VA8jk1ul-TKDvqE5LNHqYaGk4qF1k44J3JRLlhVv17iaxNGycbEVW8Up7xa57W-W7Gus0oZfiz9kFsLSYepJ9vPklDtwi6HO6-M7OHlNhiw2bhBjNcbnHlb1hbMeLTeX24-50l6LlngV2Erk4YwSbgsJpXmI3J3hTqE6GF7DEmazd13yZuZLPCYOMw4oImYSxPtBbqGrk8EwS-jZFiDDXGNHWHr09YoN5G98Rx2RK52AI33ZTPcx3yLhXJWYg17M1qSIY95KDURor005u0DXHFQaDv6juRBQ35PK9XY85yY2bdBdr7PjSLpMi8a1F9tdmpfHwDj1gLfxBQM4X7KTIgYTNODGl99KBipLBaWXsSGxikEqo3A2K8orc3OPEC-TEeeLata7M5_gA8gZ0WDihpfUVx7IgtYz5vpH8s9sQ1KJwJG_oq5dxgAbaTuRZorGSrW2gJWWI6z2nSJXyidY4no4e5ie50MaewAGo0wIRyqQnbOFE0Jx84hWQun4ZFdvEWtGe5Kny7vxGCTmiE7MwVxX0coz3YMY5879igPtLXGAlGfZnyaBmoQeXDv1enELBPqEyKeew7iuW28ifnkwP-yPCR5F8A7wXnliavfajURcHV2y-itH-JO84ktOwH-DAzKdg3Iwp1duTohYa6meZ9BGgNukASZZLFhSlkBv-_a6Ceyt_nocQkpy7tRKmfGFsLCBay1nL8841lu1bOEyslVFMMXbXlqphAKt9YrtwNysLc\"}",
+      "from": "j7A_OnO4zgbFmRrDpaB0yEn1kbABlgMv7oPuSvUBBB0",
+      "signed sha-256": "4d4800f4b8c7ea3003e7af12916a47df6a45d76f88559fe9766c4e8e9955a95a",
+      "sig sha-256": "4d6d2208aa325c7fdcfaa1a76a88acd2c73cc879be108bd0b03bf14d2ed7c3f4",
+      "keyring sha-256": "deae422d3cf9d379e1577fb2b564b8279d9952ebd683d68bb82949a3099707e3",
+      "relayed by /keys, without wrapped and sig": "{\"alg\":\"ML-DSA-65\",\"from\":\"j7A_OnO4zgbFmRrDpaB0yEn1kbABlgMv7oPuSvUBBB0\",\"kid\":\"demo#3\"}",
+      "opens under another signer": false
     }
   ]
 }

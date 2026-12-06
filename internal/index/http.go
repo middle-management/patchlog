@@ -30,8 +30,14 @@ const (
 	ccHeadPointer = "public, max-age=0, s-maxage=1, stale-while-revalidate=5"
 	ccImmutable   = "public, max-age=86400, s-maxage=31536000, immutable"
 	ccPrivatePtr  = "private, no-store"
-	ccPrivateImm  = "private, max-age=300"
-	cdnImmutable  = "max-age=31536000"
+	// ccPrivateImm is a private namespace's result downstream: stored, but
+	// revalidated before every reuse (§9, SERVICES §A.4, v0.93).
+	ccPrivateImm = "private, no-cache"
+	// ccSealedImm is a private result that is one JWE, ciphertext only and
+	// the same for every reader of its view's URL: it keeps a lifetime
+	// (§9, §E.2.6).
+	ccSealedImm  = "private, max-age=300"
+	cdnImmutable = "max-age=31536000"
 )
 
 var validNS = client.ValidNSName
@@ -479,7 +485,8 @@ func (ix *Index) serve(w http.ResponseWriter, r *http.Request, vid, ns, at strin
 	// A purged namespace is 410 purged, with head, whatever the grant, as at
 	// the origin (§8.5, §A.4, v0.91): nothing is left to judge a grant
 	// against, and the index keeps only that it is purged. Its malformed
-	// mins are 400 first, a request-shape error.
+	// mins are 400 first, and a grant's own request-shape 401 and 413
+	// (§C.2 item 1, v0.93), request-shape errors.
 	if ix.servePurged(w, r, ns, bad) {
 		return
 	}
@@ -495,7 +502,12 @@ func (ix *Index) serve(w http.ResponseWriter, r *http.Request, vid, ns, at strin
 		return
 	}
 	if ae, ok := client.AsAPIError(err); ok && client.IsPurged(err) {
-		// Purged at the origin since: its 410, whatever the grant (§8.5).
+		// Purged at the origin since: its 410, whatever the grant (§8.5),
+		// but for the grant's request-shape errors (§C.2 item 1).
+		if gerr := ix.grantShape(ctx, r); gerr != nil {
+			ix.writeAccessErr(w, "access check for "+ns, gerr, "")
+			return
+		}
 		writePurged(w, ae.Head())
 		return
 	}
@@ -1354,12 +1366,18 @@ var errUnjudged = fmt.Errorf("%w: a revision's epoch isn't judged yet", errPurge
 var errAccessChanged = fmt.Errorf("%w: the reader's read access changed", errPurgedSince)
 
 // setResultHeaders sets a result's headers: a private one gets edge
-// lifetimes only for a read the verifying edge verified (§9).
-func (ix *Index) setResultHeaders(w http.ResponseWriter, r *http.Request, a *access, at, tags string) {
-	if a.public {
+// lifetimes only for a read the verifying edge verified (§9), and a
+// browser lifetime only where it is one JWE (sealed).
+func (ix *Index) setResultHeaders(w http.ResponseWriter, r *http.Request, a *access, at, tags string, sealed bool) {
+	switch {
+	case a.public:
 		w.Header().Set("Cache-Control", ccImmutable)
-	} else {
+	case sealed:
+		w.Header().Set("Cache-Control", ccSealedImm)
+	default:
 		w.Header().Set("Cache-Control", ccPrivateImm)
+	}
+	if !a.public {
 		ix.opt.Edge.Private(w.Header(), r, cdnImmutable)
 	}
 	w.Header().Set("Cache-Tag", tags)
@@ -1370,7 +1388,7 @@ func (ix *Index) setResultHeaders(w http.ResponseWriter, r *http.Request, a *acc
 // e2e namespace the JWE (application/jose), or for a resource-restricted
 // reader the JSON with per-hit sealed values, with its Cache-Tag.
 func (ix *Index) writeStored(w http.ResponseWriter, r *http.Request, a *access, at string, st derived.Stored) {
-	ix.setResultHeaders(w, r, a, at, st.Tags)
+	ix.setResultHeaders(w, r, a, at, st.Tags, !st.JSON)
 	if st.JSON {
 		w.Header().Set("Content-Type", "application/json")
 	} else {
@@ -1676,8 +1694,32 @@ func (ix *Index) servePurged(w http.ResponseWriter, r *http.Request, ns string, 
 		writeMinErr(w, bad)
 		return true
 	}
+	if gerr := ix.grantShape(r.Context(), r); gerr != nil {
+		ix.writeAccessErr(w, "access check for "+ns, gerr, "")
+		return true
+	}
 	writePurged(w, head)
 	return true
+}
+
+// grantShape is the refusal of the request's bearer for its own form,
+// which comes before a purged namespace's 410 as at the origin (§C.2 item
+// 1, §8.5, SERVICES §A.4, v0.93): over grantSize or rulesPerGrant (a
+// *grantcheck.LimitError, 413), or malformed, for another deployment
+// (aud), or with a rule that doesn't compile (a *grant.AuthError, 401).
+// It is nil without a bearer, for one that decodes, and where the origin
+// served can't be learnt now, which the 410 doesn't need.
+func (ix *Index) grantShape(ctx context.Context, r *http.Request) error {
+	tok := bearer(r)
+	if tok == "" {
+		return nil
+	}
+	_, err := ix.checker.Decode(ctx, tok)
+	var ae *grant.AuthError
+	if errors.As(err, &ae) { // a LimitError unwraps to one too
+		return err
+	}
+	return nil
 }
 
 // writePurged answers 410 purged with head, the namespace's purge-ns entry,

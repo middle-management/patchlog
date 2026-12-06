@@ -40,12 +40,11 @@ func TestV073IsLimitEitherStatus(t *testing.T) {
 }
 
 // GET /ns/{ns}/grants/{gid} serves stored as the authority SignedBlock,
-// one string (§C.3.1); servers before v0.73 serve every block, authority
-// first. Grant reads both (GR-31).
-func TestV073GrantStoredForms(t *testing.T) {
+// one string (§C.3.1), which Grant reads (GR-31).
+func TestV073GrantStoredForm(t *testing.T) {
 	t.Parallel()
 	gid := ids.Hash(nil, []byte("grant")).String()
-	for name, stored := range map[string]any{"string": "QUJD", "array": []any{"QUJD", "REVG"}} {
+	for name, stored := range map[string]any{"string": "QUJD"} {
 		hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]any{"id": gid, "root": map[string]any{"sub": "alice"}, "stored": stored})
@@ -56,7 +55,7 @@ func TestV073GrantStoredForms(t *testing.T) {
 		}
 		g, err := c.Grant(context.Background(), "matches", gid)
 		hs.Close()
-		if err != nil || len(g.Stored) == 0 || g.Stored[0] != "QUJD" {
+		if err != nil || g.Stored != "QUJD" {
 			t.Fatalf("%s: %+v, %v", name, g, err)
 		}
 	}

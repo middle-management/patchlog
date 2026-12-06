@@ -1,12 +1,12 @@
 package server
 
 import (
-	"crypto/ecdh"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // V01 (v0.74): key windows. Addendum E Levels, After a raise (Open 2):
@@ -62,15 +62,15 @@ func TestV074V01BaseEpochsCappedByHistoryEpochs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readers := []*ecdh.PublicKey{readerPriv.PublicKey()}
-	kr, err := seal.BuildKeyringV2(readerPriv, "b", 1, seal.NewKey(), readers)
+	readers := []*seal.PublicKey{readerPriv.PublicKey()}
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(readerPriv), "b", 1, seal.NewKey(), readers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	head := e.create("b", "keyring", kr.Value(), star)
 	for _, epoch := range []int{2, 3} {
 		e.clock.Advance(time.Hour)
-		if err := kr.Add(readerPriv, readers[0], seal.Kid("b", epoch), seal.NewKey()); err != nil {
+		if err := kr.Add(xwingtest.Admin(readerPriv), readers[0], seal.Kid("b", epoch), seal.NewKey()); err != nil {
 			t.Fatal(err)
 		}
 		r := e.do(req{method: "POST", path: "/ns/b/batch", bearer: star, body: map[string]any{

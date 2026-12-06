@@ -22,7 +22,7 @@ func TestV090DLongPollRevokedMidWaitIsRefused(t *testing.T) {
 	f := newAuthFixture(t, nil, func(o *core.Options) { o.MaxValidationSteps, o.LongPollInterval = 3000, interval })
 	e := f.tenv
 	slow := func(levels int) string {
-		g, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
 			"exp": e.clock.Now().Add(10 * time.Minute).Format(time.RFC3339)}, f.issuer.priv)
 		if err != nil {
 			t.Fatal(err)
@@ -186,7 +186,7 @@ func TestV090DLongPollSpentBudgetNeverMasksARefusal(t *testing.T) {
 	e := f.tenv
 	v1 := e.create("sec", "x", map[string]any{"v": 1.0}, f.adminG)
 	e.appendRev("sec", "x", v1, ops(op("replace", "/v", 2.0)), f.adminG)
-	g0, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
+	g0, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 	if err != nil {
 		t.Fatal(err)

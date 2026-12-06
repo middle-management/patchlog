@@ -22,7 +22,7 @@ func TestV090BLongPollRunOutIs204(t *testing.T) {
 	f := newAuthFixture(t, nil, func(o *core.Options) { o.MaxValidationSteps, o.LongPollInterval = 3000, interval })
 	e := f.tenv
 	slow := func(levels int) string {
-		g, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
 			"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 		if err != nil {
 			t.Fatal(err)

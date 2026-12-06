@@ -217,7 +217,7 @@ func TestReadOneDrawsOnce(t *testing.T) {
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal = fast, fast
 	lim.RatePerNamespace = Rate{1e-6, writes} // a namespace's first config write draws nothing
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), AuthDisabled: true, RetentionInterval: -1,
 		Limits: lim, Purger: discardPurger{}, LocalRateBuckets: true, LockedCheckBytes: -1})
 	if err != nil {
 		t.Fatal(err)

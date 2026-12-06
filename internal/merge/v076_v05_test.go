@@ -13,6 +13,7 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // OTHER-2 (§F.3 Conflicts inside arrays, v0.76): a write whose last
@@ -179,7 +180,7 @@ func v05UndeclarableBase(t *testing.T) (c *client.Client, x *client.E2E, b strin
 	c = s.Client(t, client.WithAuthor("alice"))
 	_, priv, err := seal.GenerateRecipient()
 	noErr(t, err)
-	x = c.E2E(priv)
+	x = c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(c.CreateNamespace(ctx, "m", map[string]any{"encryption": map[string]any{"level": "e2e"}, "merge": devAuthors}))
 	must(x.InitKeyring(ctx, "m"))
 	data := []byte("a picture referenced with a nonce")

@@ -70,12 +70,14 @@ func TestBlob(t *testing.T) {
 	}
 }
 
-// Of over canonical JSON: I.4's grant id and I.8's gs and combined
+// Of over canonical JSON: I.4's grant id (v0.93's, and v0.92's without
+// aud), I.8's gs and combined
 // checkpoint (§C.3, §B.11.5, §B.5).
 func TestOf(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		`{"can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`: "15swdvi5nbnlkv76v7y6k77h52atov6ru",
+		`{"aud":"https://cms.example","can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`: "17yphznwrcb5vxbfnjvdeo77q5w5nakmy",
+		`{"can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`:                             "15swdvi5nbnlkv76v7y6k77h52atov6ru",
 		`["group:match-desk","user:anna"]`: "17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm",
 		`{"cat":"1vmctae4vewju6nvxi374rkrkmyzpdrif","matches":"1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"}`: "1vwnfnoyshruyx4lul4a25rtctooiph5v",
 	} {

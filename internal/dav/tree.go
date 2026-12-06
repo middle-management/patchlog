@@ -397,6 +397,15 @@ func (st *reqState) indexGet(ctx context.Context, u string, v any) (*url.URL, er
 	if b := st.tk.c.Bearer(); b != "" {
 		req.Header.Set("Authorization", "Bearer "+b)
 	}
+	check := st.tk.c.CheckCredentials
+	if st.s.opt.IndexClient != nil {
+		// Not sent through the client's routing of its plain http
+		// origins: loopback or https only.
+		check = client.CheckCredentials
+	}
+	if err := check(req); err != nil {
+		return nil, err
+	}
 	res, err := st.s.ixc.Do(req)
 	st.sawUpstream(theIndex, req, res, err)
 	if err != nil {

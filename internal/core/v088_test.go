@@ -34,7 +34,7 @@ func TestV088OneReadBudgetPerRequest(t *testing.T) {
 		t.Fatalf("the rule takes %d steps", steps)
 	}
 	ks, _ := keystore.New(keystore.Generate())
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1,
 		MaxValidationSteps: steps + steps/2, KeyStore: ks})
 	if err != nil {
 		t.Fatal(err)
@@ -135,12 +135,12 @@ func TestV088ImportRecordsOnlyPurgeableNames(t *testing.T) {
 func TestV088LongPollIntervalWholeMilliseconds(t *testing.T) {
 	t.Parallel()
 	for _, d := range []time.Duration{time.Microsecond, 1500 * time.Microsecond, -time.Second} {
-		if e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, LongPollInterval: d}); err == nil {
+		if e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), AuthDisabled: true, LongPollInterval: d}); err == nil {
 			e.Close()
 			t.Errorf("long-poll interval %v: opened", d)
 		}
 	}
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, LongPollInterval: 1500 * time.Millisecond})
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), AuthDisabled: true, LongPollInterval: 1500 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,11 +53,24 @@ type Options struct {
 	Path string
 	// Origin is the deployment's canonical origin (§G.1), e.g. https://cms.example:
 	// scheme://host[:port] in lowercase ASCII without a default port
-	// (sig.CanonicalOrigin); Open refuses any other non-empty value.
+	// (sig.CanonicalOrigin); Open refuses any other non-empty value. Every
+	// grant presented names it in its root block's aud (§C.1), so with
+	// authentication on Open refuses an empty one too.
 	Origin string
 	// AuthDisabled accepts every request (development only). The author is
 	// taken from X-Author.
 	AuthDisabled bool
+	// AcceptGrantsWithoutAudUntil is the configured end of the transition
+	// for grants from before aud (§C.1, v0.94; serve
+	// --accept-grants-without-aud-until), zero for none: a deployment
+	// that held data from an earlier draft when it first ran v0.93 or
+	// later (the upgrade time, recorded once by a migration) accepts a
+	// root block without aud, each logged, until this end clamped to the
+	// upgrade time plus the longest maxTtl of the namespace keys then in
+	// force; only one whose key was then in force with a maxTtl, its exp
+	// no later than the upgrade time plus that maxTtl (audtransition.go).
+	// A present aud not the deployment's is 401 throughout.
+	AcceptGrantsWithoutAudUntil time.Time
 	// OperatorKeys may create namespaces (§C.4 bootstrapping). They act as
 	// keys with can ["*"] for namespace creation only.
 	OperatorKeys []grant.Key
@@ -166,11 +179,17 @@ type Options struct {
 	// deleted (§7.8, SweepBlobs), and orphan blob files (SweepBlobFiles),
 	// on the leader. Zero means ten minutes; negative disables it.
 	BlobSweepInterval time.Duration
-	// BlobDir is the directory blob bytes are stored in (blobstore.go).
-	// Empty means "<Path>.blobs" for a SQLite file, and the database itself
-	// for ":memory:" and Postgres. Instances sharing a Postgres database
-	// must share the directory too.
-	BlobDir string
+	// BlobStore is where blob bytes are stored (blobstore.go): a directory
+	// (internal/fsblobs) or an object store such as S3 (internal/s3blobs);
+	// internal/blobstores opens either from --blob-store or --blob-dir, and
+	// picks the default (a directory next to a SQLite file). Nil keeps
+	// the bytes in the database. Instances sharing a database must share
+	// the store too.
+	BlobStore BlobStore
+	// BlobOrphanGrace is how old a file of the blob store must be before
+	// the orphan sweep deletes it when no row names it (SweepBlobFiles).
+	// Zero means an hour; it must exceed the longest transaction.
+	BlobOrphanGrace time.Duration
 	// TailInterval is how often the tailer polls the namespace logs on
 	// Postgres (tailer.go, default 100 ms): it wakes live readers for
 	// writes of other instances and invalidates in-memory caches.
@@ -230,11 +249,6 @@ type Options struct {
 	// a namespace is end-to-end from its creation or never (Addendum E
 	// Levels).
 	LegacyE2ERaiseForTests bool
-	// LegacyKeyringNonceForTests lets a keyring write in an e2e namespace
-	// carry a $nonce of any form, as the gate took it before v0.76 (tests
-	// of keyrings stored then). Never set in production: a keyring write
-	// carries a fresh $nonce or none (§E.3.2, §C.7).
-	LegacyKeyringNonceForTests bool
 	// migrations, if not nil, replaces the embedded migrations (tests of
 	// a database an earlier version left).
 	migrations fs.FS
@@ -266,7 +280,7 @@ type Engine struct {
 	pg        bool // Postgres (Addendum D.8), not SQLite
 	opt       Options
 	mu        sync.Mutex // serialises write transactions
-	blobs     blobStore
+	blobs     BlobStore  // nil: in the database
 	validator *schema.Validator
 	validated validatedDocs // revisions this engine found valid (validateStep)
 	// How many typed documents step 5 validated in full, and by their
@@ -309,6 +323,9 @@ type Engine struct {
 	stmts   stmtCache
 	rc      readCache
 	bearers grantCache
+	// audT is the transition for grants from before aud, nil without one
+	// (Options.AcceptGrantsWithoutAudUntil, audtransition.go).
+	audT atomic.Pointer[audTransition]
 	// liveReads shares long-poll reads of a namespace log among their
 	// waiters (live.go), and liveDone keeps their recent answers;
 	// liveJoins counts the reads asked of them, and liveShared those made.
@@ -387,6 +404,9 @@ func Open(opt Options) (*Engine, error) {
 	// bundles imported or its signatures verified elsewhere.
 	if opt.Origin != "" && !sig.CanonicalOrigin(opt.Origin) {
 		return nil, fmt.Errorf("core: origin %q is not a canonical origin (§C.3): scheme://host[:port] in lowercase ASCII, an IDN host as its A-label, without a default port, path or trailing slash", opt.Origin)
+	}
+	if opt.Origin == "" && !opt.AuthDisabled {
+		return nil, errors.New("core: authentication needs the deployment's canonical origin (Options.Origin), which every grant names in aud (§C.1)")
 	}
 	if opt.Limits == (Limits{}) {
 		opt.Limits = DefaultLimits()
@@ -485,10 +505,9 @@ func Open(opt Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	blobs, err := openBlobStore(opt.BlobDir, opt.Path, pg)
-	if err != nil {
-		db.Close()
-		return nil, err
+	blobs := opt.BlobStore
+	if blobs == nil && pg {
+		log.Print("blob bytes are stored in the database: give --blob-store (an s3:// bucket, or a file:// directory every instance shares) to store them outside it")
 	}
 	if opt.RetentionInterval == 0 {
 		opt.RetentionInterval = time.Hour
@@ -522,7 +541,7 @@ func Open(opt Options) (*Engine, error) {
 		e.firsts = true
 	}
 	// ns_authors and ref_floors (nspurge.go collectShared) are migration
-	// 036's (SQLite), 038's (Postgres).
+	// 038's (SQLite), 040's (Postgres).
 	if rows, err := db.Query(`SELECT author FROM ns_authors WHERE 1 = 0`); err == nil {
 		rows.Close()
 		e.collects = e.refs && e.firsts
@@ -633,6 +652,10 @@ func Open(opt Options) (*Engine, error) {
 		e.bg.Add(1)
 		go e.purgeFollowLoop(e.opt.FollowPurges.Interval)
 	}
+	if err := e.loadAudTransition(context.Background()); err != nil {
+		e.Close()
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -662,7 +685,7 @@ func (e *Engine) Ping(ctx context.Context) error { return e.db.PingContext(ctx) 
 // SpecVersion is the version of the Patch Log specification this
 // implementation follows, published at GET / as { "spec" } (§7, §7.4), in
 // dotted decimal numbers compared component by component.
-const SpecVersion = "0.92"
+const SpecVersion = "0.94"
 
 // AuthMode is what GET / publishes as "auth" (§1, §7): "grants" when
 // requests authenticate with grants (Addendum C), "disabled" for a

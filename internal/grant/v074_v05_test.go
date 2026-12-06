@@ -25,13 +25,8 @@ func TestV074BearerVersion0Refused(t *testing.T) {
 	// authority block's next key: a valid signature for that payload.
 	b0 := n.c.blocks[0]
 	sb := n.c.blocks[1]
-	sb.version = 0
-	sb.sig = ed25519.Sign(m.proof, sb.payload(b0.sig))
-	if !ed25519.Verify(b0.nextKey, sb.payload(b0.sig), sb.sig) {
-		t.Fatal("the v0 signature should be valid for its payload")
-	}
-	c := &container{blocks: []signedBlock{b0, sb}, nextSecret: n.c.nextSecret}
-	_, err = Decode(b64tok(c.encode()), 0)
+	sb.sig = ed25519.Sign(m.proof, v0Payload(sb))
+	_, err = Decode(b64tok(p38Container([][]byte{b0.encode(), encodeV0(sb)}, n.c.nextSecret)), 0)
 	wantStatus(t, err, 401)
 	if !strings.Contains(err.Error(), "version 1 payload") {
 		t.Fatalf("refused for another reason: %v", err)
@@ -40,16 +35,12 @@ func TestV074BearerVersion0Refused(t *testing.T) {
 	// The authority block signed over the version 0 payload by the
 	// namespace key.
 	a := m.c.blocks[0]
-	a.version = 0
-	a.sig = ed25519.Sign(f.priv, a.payload(nil))
-	c = &container{blocks: []signedBlock{a}, nextSecret: m.c.nextSecret}
-	_, err = Decode(b64tok(c.encode()), 0)
+	a.sig = ed25519.Sign(f.priv, v0Payload(a))
+	_, err = Decode(b64tok(p38Container([][]byte{encodeV0(a)}, m.c.nextSecret)), 0)
 	wantStatus(t, err, 401)
 
-	// The same authority block as a stored form (§C.3) from before v0.74
-	// still parses and verifies under the key.
-	st, err := ParseStoredBlock(a.encode())
-	if err != nil || !st.SignedBy(f.priv.Public().(ed25519.PublicKey)) {
-		t.Fatalf("stored v0 authority block: %v", err)
+	// The same authority block as a stored form (§C.3) doesn't parse.
+	if _, err := ParseStoredBlock(encodeV0(a)); err == nil {
+		t.Fatal("a stored v0 authority block parsed")
 	}
 }

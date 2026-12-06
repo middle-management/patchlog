@@ -86,17 +86,17 @@ func TestV081PlaygroundOpensDerivedViews(t *testing.T) {
 	plain, _ := derived.Marshal(body)
 	whole := map[string]string{
 		"view": must(derived.SealView(k, v, body)),
-		"ke":   must(seal.SealUncompressed(ke, kid, v.PL(), plain)),
-		"kn":   must(seal.SealUncompressed(kn, kid, v.PL(), plain)),
+		"ke":   must(seal.Seal(ke, kid, v.PL(), plain)),
+		"kn":   must(seal.Seal(kn, kid, v.PL(), plain)),
 		// The view key of K_n for the view without its query.
-		"other": must(seal.SealUncompressed(viewKey(kn, strings.Split(view, "?")[0]), kid, v.PL(), plain)),
+		"other": must(seal.Seal(viewKey(kn, strings.Split(view, "?")[0]), kid, v.PL(), plain)),
 	}
 	title := func(name string) []byte { b, _ := derived.Marshal(map[string]any{"title": "T " + name}); return b }
 	entries := map[string]any{"children": []any{
 		map[string]any{"name": "x", "id": xRev, "sealed": must(derived.SealItem(k, v, "x", xRev, map[string]any{"title": "T x"}))},
-		map[string]any{"name": "y", "sealed": must(seal.SealUncompressed(kr["y"], kid, v.ItemPL(ns, "y"), title("y")))},
-		map[string]any{"name": "z", "sealed": must(seal.SealUncompressed(ke, kid, v.ItemPL(ns, "z"), title("z")))},
-		map[string]any{"name": "w", "sealed": must(seal.SealUncompressed(viewKey(kn, view), kid, v.ItemPL(ns, "w"), title("w")))},
+		map[string]any{"name": "y", "sealed": must(seal.Seal(kr["y"], kid, v.ItemPL(ns, "y"), title("y")))},
+		map[string]any{"name": "z", "sealed": must(seal.Seal(ke, kid, v.ItemPL(ns, "z"), title("z")))},
+		map[string]any{"name": "w", "sealed": must(seal.Seal(viewKey(kn, view), kid, v.ItemPL(ns, "w"), title("w")))},
 		// An index hit names its resource "resource".
 		map[string]any{"resource": "x", "id": xRev, "sealed": must(derived.SealItem(k, v, "x", xRev, map[string]any{"title": "T x"}))},
 	}}

@@ -72,7 +72,7 @@ func TestV081LegacySealingResealed(t *testing.T) {
 	plain := e.get("/ns/s/rev/" + h1)
 	expect(t, plain, 200)
 	doc := open(t, string(plain.Body), nsKey(t, ke1, "s"), "s#1", seal.NamespaceDocPL("s", h1))
-	legacy, err := seal.SealUncompressed(ke1, "s#1", seal.NamespaceDocPL("s", h1), doc)
+	legacy, err := seal.Seal(ke1, "s#1", seal.NamespaceDocPL("s", h1), doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestV081LegacySealingResealed(t *testing.T) {
 	// never its old bytes.
 	h2 := e.nsHead("s")
 	expect(t, e.get("/ns/s/rev/"+h2), 200)
-	gone, _ := seal.SealUncompressed(ke1, "s#9", seal.NamespaceDocPL("s", h2), doc)
+	gone, _ := seal.Seal(ke1, "s#9", seal.NamespaceDocPL("s", h2), doc)
 	if _, err := db.Exec(`UPDATE sealed SET jwe = `+ph(1)+`, kver = 0 WHERE kind = 'config' AND key = `+ph(2), gone, h2); err != nil {
 		t.Fatal(err)
 	}

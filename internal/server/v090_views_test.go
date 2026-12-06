@@ -92,7 +92,7 @@ func TestV090PublicViewRouteTable(t *testing.T) {
 	maps.Copy(h, map[string]string{edge.DefaultHeader: "s3cret", edge.DefaultPrefixHeader: base})
 	r = w.do(req{method: "GET", path: base + "/at/" + nsHead + "/heads", hdr: h})
 	expect(t, r, 200)
-	if r.H.Get("Cache-Control") != "private, max-age=300" || r.H.Get("CDN-Cache-Control") != "max-age=86400, s-maxage=31536000, immutable" {
+	if r.H.Get("Cache-Control") != "private, no-cache" || r.H.Get("CDN-Cache-Control") != "max-age=86400, s-maxage=31536000, immutable" {
 		t.Fatalf("the cookie's read the edge verified: %v", r.H)
 	}
 

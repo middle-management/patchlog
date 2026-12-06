@@ -92,7 +92,7 @@ func (t *tx) grantRef(id []byte) map[string]any {
 				}
 				blocks = plain
 			}
-			g, err := grant.ParseStored(blocks)
+			g, err := grant.ParseStoredBlock(blocks)
 			if err != nil || len(g.Blocks) == 0 {
 				return nil
 			}

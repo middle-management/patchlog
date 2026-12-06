@@ -192,7 +192,7 @@ func encScenario(t *testing.T, e *tenv, dir string, enc bool) []string {
 		t.Fatalf("archive plaintext: %v, want %v", bytes.Contains(raw, []byte(encMarker)), !enc)
 	}
 	f, _ := os.Open(p)
-	plain, err := e.e.ReadArchive(context.Background(), "m", "a", f)
+	plain, err := e.e.ArchiveReader(context.Background(), "m", "a")(f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func encScenario(t *testing.T, e *tenv, dir string, enc bool) []string {
 	expectCode(t, e.get("/r/br/b2"), 410, "gone")
 	f, _ = os.Open(kept)
 	defer f.Close()
-	rd, err := e.e.ReadArchive(context.Background(), "m", "b2", f)
+	rd, err := e.e.ArchiveReader(context.Background(), "m", "b2")(f)
 	if enc {
 		if !errors.Is(err, core.ErrArchiveKeyDestroyed) {
 			t.Fatalf("purged archive opened: %v", err)
@@ -459,7 +459,7 @@ func TestEncryptionWrongMasterKey(t *testing.T) {
 	e.create("p", "a", map[string]any{"v": 1.0})
 	e.close()
 
-	_, err := core.Open(core.Options{Path: path, KeyStore: newKeyStore(t), RetentionInterval: -1})
+	_, err := core.Open(core.Options{Path: path, Origin: "https://cms.example", KeyStore: newKeyStore(t), RetentionInterval: -1})
 	if err == nil || !strings.Contains(err.Error(), "master key") {
 		t.Fatalf("open with a wrong master key: %v", err)
 	}

@@ -18,7 +18,6 @@ package client
 
 import (
 	"context"
-	"crypto/ecdh"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -46,7 +45,7 @@ var ErrKeyFetch = errors.New("client: fetching keys failed")
 // clients with the same grant.
 type Keys struct {
 	mu        sync.Mutex
-	recipient *ecdh.PrivateKey
+	recipient *seal.PrivateKey
 	epoch     map[string][]byte // kid -> K_e
 	nsKeys    map[string][]byte // kid -> K_n, derived from K_e
 	res       map[string][]byte // kid "\n" resource -> K_r
@@ -76,7 +75,7 @@ const anyGrant = "\x00"
 
 // NewKeys returns an empty key cache. recipient, if not nil, unwraps keys
 // the server wraps to the grant's enc (§E.2.3).
-func NewKeys(recipient *ecdh.PrivateKey) *Keys {
+func NewKeys(recipient *seal.PrivateKey) *Keys {
 	return &Keys{recipient: recipient, epoch: map[string][]byte{}, nsKeys: map[string][]byte{}, res: map[string][]byte{},
 		sub: map[string][]byte{}, view: map[string][]byte{}, noView: map[string]bool{},
 		bound: map[string]bool{}, gave: map[string]bool{}, asked: map[string]bool{}}
@@ -382,7 +381,7 @@ func (k *Keys) fetch(ctx context.Context, c *Client, ns string, epoch int, resou
 	for _, e := range got {
 		if e.From != "" {
 			// A keyring entry an e2e namespace relays (§E.3.2): E2E opens
-			// those, with the senders it knows.
+			// those, under the signing keys it trusts.
 			continue
 		}
 		key := e.Key
@@ -420,7 +419,8 @@ type KeyEntry struct {
 	// K_view (§E.2.3, v0.89).
 	View string
 	// From is set for a keyring entry an e2e namespace relays (§E.3.2):
-	// the thumbprint of the admin key that wrapped it in HPKE auth mode.
+	// the thumbprint of the admin key that signed it (Wrapped carries its
+	// alg and sig).
 	From    string
 	Key     []byte
 	Wrapped seal.WrappedKey
@@ -477,7 +477,7 @@ func (c *Client) FetchKeysAnswer(ctx context.Context, ns string, epochs []int, r
 	if out.Level != "" {
 		// /keys names the level (§E.2.3): learnt, and a lower one than
 		// held is refused before any key is taken (levels.go). An answer
-		// without one, as before v0.51, teaches nothing.
+		// without one teaches nothing.
 		if _, err := c.levels.learn(ns, out.Level); err != nil {
 			return nil, fmt.Errorf("%w (POST /ns/%s/keys)", err, ns)
 		}
@@ -489,11 +489,7 @@ func (c *Client) FetchKeysAnswer(ctx context.Context, ns string, epochs []int, r
 	arr, _ := obj["keys"].([]any)
 	for _, x := range arr {
 		m, _ := x.(map[string]any)
-		// A K_r's resource is "name"; servers before v0.63 said "resource".
 		e := KeyEntry{Kid: str(m, "kid"), Resource: str(m, "name"), View: str(m, "view")}
-		if e.Resource == "" {
-			e.Resource = str(m, "resource")
-		}
 		if ks, ok := m["key"].(string); ok {
 			if e.Key, err = base64.RawURLEncoding.DecodeString(ks); err != nil || len(e.Key) != seal.KeySize {
 				return nil, fmt.Errorf("client: %s: malformed key", e.Kid)

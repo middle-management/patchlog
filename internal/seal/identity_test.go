@@ -22,8 +22,8 @@ func TestParseRecipientPrivate(t *testing.T) {
 	}
 	_, other, _ := GenerateRecipient()
 	bad := RecipientPrivateJWK(priv)
-	bad["x"] = RecipientJWK(other.PublicKey())["x"]
-	for _, in := range [][]byte{jsonv.Canonical(bad), []byte("xx"), []byte(`{"kty":"OKP","crv":"Ed25519","d":"AA"}`)} {
+	bad["pub"] = RecipientJWK(other.PublicKey())["pub"]
+	for _, in := range [][]byte{jsonv.Canonical(bad), []byte("xx"), []byte(`{"kty":"OKP","crv":"X25519","d":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`)} {
 		if _, err := ParseRecipientPrivate(in); err == nil {
 			t.Fatalf("%s: parsed", in)
 		}

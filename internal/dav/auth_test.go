@@ -14,6 +14,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/dav"
+	"github.com/middle-management/patchlog/internal/grant"
 )
 
 // authEnv: a core with authentication, namespace docs readable with a
@@ -175,6 +176,8 @@ func TestGatewayVerifies(t *testing.T) {
 	}
 	e.expect(e.doAs(alice, "GET", "/docs/.x.json.swp", ""), 200, "alice's swap file, kept")
 	e.expect(e.doAs(k.Grant(t, e.s.Now(), "user:bob", []string{"other"}, []string{"read"}), "GET", "/", ""), 401, "a grant naming no served namespace")
+	// A grant for another deployment: its aud isn't the core's origin (§C.1, v0.93).
+	e.expect(e.doAs(k.Grant(t, e.s.Now(), "user:alice", []string{"docs"}, []string{"read"}, map[string]any{"aud": "https://other.example"}), "GET", "/docs/.x.json.swp", ""), 401, "a grant for another deployment")
 
 	// A public namespace.
 	op := e.s.Client(t, client.WithBearer(e.s.OperatorGrant(t, "pub")))
@@ -478,4 +481,34 @@ func TestGatewayScratchUnnamed(t *testing.T) {
 	e.expect(e.doAs(carol, "PUT", "/secret/.scratch.swp", "x"), 201, "carol's scratch file in secret")
 	e.expect(e.doAs(carol, "MOVE", "/secret/.scratch.swp", "", "Destination", "/docs/.moved"), 403, "carol's scratch file moved to docs")
 	e.expect(e.doAs(carol, "PUT", "/.DS_Store", "x"), 201, "carol's scratch file at the root")
+}
+
+// A gateway takes a grant without aud as a password and leaves it to the
+// core, whose transition it follows (§C.1 Grants from before aud: "Its
+// services follow the same end, none of their own"); the core here has
+// none, so refuses it. A grant for another deployment, or with an aud
+// that isn't an origin, the gateway refuses itself.
+func TestGatewayMissingAud(t *testing.T) {
+	t.Parallel()
+	e, k := authEnv(t, true)
+	g, err := grant.MintUnvalidated(map[string]any{"kid": "k", "sub": "user:alice", "ns": []any{"docs"}, "can": []any{"read"},
+		"exp": e.s.Now().Add(time.Hour).Format(time.RFC3339)}, k.Priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := e.doAs(g.Encode(), "GET", "/docs/", "")
+	if r.status != 401 || strings.Contains(r.body, "must be a grant") {
+		t.Errorf("without aud: %d %s", r.status, r.body)
+	}
+	for _, aud := range []string{"https://other.example", "", "cms"} {
+		g, err := grant.MintUnvalidated(map[string]any{"aud": aud, "kid": "k", "sub": "user:alice", "ns": []any{"docs"}, "can": []any{"read"},
+			"exp": e.s.Now().Add(time.Hour).Format(time.RFC3339)}, k.Priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = e.doAs(g.Encode(), "GET", "/docs/", "")
+		if r.status != 401 || !strings.Contains(r.body, "another deployment") {
+			t.Errorf("aud %q: %d %s", aud, r.status, r.body)
+		}
+	}
 }

@@ -102,7 +102,7 @@ func TestV081ViewKeyOtherResource(t *testing.T) {
 	krev, _ := seal.RevKey(kr, testRev)
 	kv, _ := seal.ViewKey(krev, v.Target)
 	h, pt, err := seal.Open(file, kv)
-	if err != nil || h.Expect("files#2", seal.PL{"ns": "files", "name": "notes", "view": v.Target}) != nil || !seal.IsPadded(h, pt) {
+	if err != nil || h.Expect("files#2", seal.PL{"ns": "files", "name": "notes", "view": v.Target}) != nil || !seal.Padded(pt) {
 		t.Fatalf("a value of files/notes in a view of cat: %+v %v", h, err)
 	}
 	if _, _, err := seal.Open(file, kr); !errors.Is(err, seal.ErrDecrypt) {

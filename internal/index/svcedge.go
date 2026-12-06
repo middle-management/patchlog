@@ -110,7 +110,7 @@ func svcBearer(r *http.Request) string {
 //     CORS preflight, and would set cookies of its own grant in the
 //     reader's browser;
 //   - a body that isn't I-JSON, noncharacters included (§3.1,
-//     jsonv.ParseInput), or isn't of that shape, is 400 bad_input.
+//     jsonv.Parse), or isn't of that shape, is 400 bad_input.
 func svcBearers(r *http.Request, grantSize int) ([]string, *svcError) {
 	max := svcBodyMax(grantSize)
 	body, err := io.ReadAll(io.LimitReader(r.Body, int64(max)+1))
@@ -131,7 +131,7 @@ func svcBearers(r *http.Request, grantSize int) ([]string, *svcError) {
 	if !jsonv.MediaType(r.Header.Get("Content-Type"), "application/json") {
 		return nil, svcRefuse(http.StatusUnsupportedMediaType, "unsupported_type", "use application/json") // §12.1
 	}
-	v, err := jsonv.ParseInput(body)
+	v, err := jsonv.Parse(body)
 	if err != nil {
 		return nil, svcRefuse(http.StatusBadRequest, "bad_input", "malformed body: "+err.Error())
 	}
@@ -216,7 +216,7 @@ func svcMint(w http.ResponseWriter, c *edge.Cookies, now time.Time, issues []svc
 // svcWithdraw answers DELETE /edge-grants?prefix=… for a service's own edge
 // grants (§C.5.3, §C.5.4): 204, no-store, with an expired Set-Cookie of
 // the same name and attributes for each prefix named, once even if named
-// twice. prefix is its only parameter, repeatable, and each must be one
+// twice, and Clear-Site-Data: "cache" (v0.93). prefix is its only parameter, repeatable, and each must be one
 // the service mints, which ours reports (400 bad_input otherwise, form
 // naming its prefixes in the message): the origin's DELETE /edge-grants
 // takes only core prefixes, so a service withdraws its own. It needs no
@@ -255,6 +255,7 @@ func svcWithdraw(w http.ResponseWriter, r *http.Request, c *edge.Cookies, ours f
 	for _, p := range prefixes {
 		http.SetCookie(w, c.Withdraw(p))
 	}
+	edge.ClearCache(w.Header())
 	w.WriteHeader(http.StatusNoContent)
 }
 

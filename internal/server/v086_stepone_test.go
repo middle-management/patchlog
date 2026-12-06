@@ -27,7 +27,7 @@ func stepOneFixture(t *testing.T) (*authFixture, func(sub string, can ...string)
 		if can == nil {
 			can = []string{"read", "create", "append", "restore", "config", "branch", "prune"}
 		}
-		g, err := grant.Mint(map[string]any{"kid": "issuer", "sub": sub, "ns": []any{"sec"}, "can": strs(can),
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": sub, "ns": []any{"sec"}, "can": strs(can),
 			"exp": f.tenv.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 		if err != nil {
 			t.Fatal(err)
@@ -103,7 +103,7 @@ func TestV086StepOneOutrightFirst(t *testing.T) {
 	// A role whose rule fails outright, the only one that lists create.
 	roleDoc := map[string]any{"picky": map[string]any{"can": []any{"read", "create"}, "rules": []any{slowName(), onlyX}}}
 	expect(t, e.patchNS("sec", ops(op("add", "/roles/picky", roleDoc["picky"])), f.adminG), 201)
-	role, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:w", "ns": []any{"sec"}, "roles": []any{"picky"},
+	role, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:w", "ns": []any{"sec"}, "roles": []any{"picky"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 	if err != nil {
 		t.Fatal(err)
@@ -289,7 +289,7 @@ func TestV086BranchReadCheckRunsOut(t *testing.T) {
 	expect(t, e.patchNS("sec", ops(op("add", "/roles/brancher", map[string]any{"can": []any{"read", "branch"}, "rules": []any{rule}}),
 		op("add", "/roles/quick", map[string]any{"can": []any{"read", "branch"}, "rules": []any{map[string]any{"op": "test", "path": "/principal", "schema": doubling(4)}}})), f.adminG), 201)
 	with := func(role string) string {
-		g, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:br", "ns": []any{"sec", "sec-b"}, "roles": []any{role},
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:br", "ns": []any{"sec", "sec-b"}, "roles": []any{role},
 			"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 		if err != nil {
 			t.Fatal(err)

@@ -24,7 +24,8 @@ import (
 // only in gone.
 type collectFix struct {
 	t                     *testing.T
-	path, blobs           string
+	path                  string
+	blobs                 BlobStore
 	ops                   []grant.Key
 	op, admin, shared     string
 	unique, uniqueID      string
@@ -39,9 +40,10 @@ func newCollectFix(t *testing.T, path string) *collectFix {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &collectFix{t: t, path: path, blobs: t.TempDir(), ops: ops}
+	f := &collectFix{t: t, path: path, blobs: fileBlobs(t), ops: ops}
 	exp := time.Now().Add(time.Hour).Format(time.RFC3339)
 	mint := func(priv ed25519.PrivateKey, root map[string]any) (string, string) {
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, priv)
 		if err != nil {
 			t.Fatal(err)
@@ -66,7 +68,7 @@ func (f *collectFix) opts() Options {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	return Options{Path: f.path, BlobDir: f.blobs, OperatorKeys: f.ops, RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1,
+	return Options{Path: f.path, Origin: "https://cms.example", BlobStore: f.blobs, OperatorKeys: f.ops, RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1,
 		Limits: lim, Purger: discardPurger{}, TailInterval: time.Hour}
 }
 
@@ -304,10 +306,10 @@ func mustGrantID(t *testing.T, bearer string) (*grant.Grant, string) {
 // removes the authors and grants of namespaces purged before it.
 func TestPurgeCollectMigration(t *testing.T) {
 	path := pgtest.FreshDB(t)
-	before := 37 // Postgres: 037_revisions_found_by_their_ids_first_8_bytes
+	before := 39 // Postgres: 039_drop_revisions_rules
 	if !pgtest.Enabled() {
 		path = filepath.Join(t.TempDir(), "old.db")
-		before = 35 // SQLite: 035_…
+		before = 37 // SQLite: 037_…
 	}
 	f := newCollectFix(t, path)
 	o := f.opts()

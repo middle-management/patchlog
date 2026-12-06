@@ -2,7 +2,6 @@ package seal
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"errors"
 	"io"
 	"strings"
@@ -29,7 +28,7 @@ func TestV082NamespaceEventPL(t *testing.T) {
 		t.Fatalf("pl = %v", pl)
 	}
 	k := NewKey()
-	ev, err := SealUncompressed(k, "cat#1", pl, []byte(`{"id":"id1"}`))
+	ev, err := Seal(k, "cat#1", pl, []byte(`{"id":"id1"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +40,7 @@ func TestV082NamespaceEventPL(t *testing.T) {
 		if _, err := OpenExpect(ev, k, "cat#1", other); !errors.Is(err, ErrMismatch) {
 			t.Fatalf("the event opened as %v: %v", other, err)
 		}
-		o, _ := SealUncompressed(k, "cat#1", other, []byte(`{"id":"id1"}`))
+		o, _ := Seal(k, "cat#1", other, []byte(`{"id":"id1"}`))
 		if _, err := OpenExpect(o, k, "cat#1", pl); !errors.Is(err, ErrMismatch) {
 			t.Fatalf("%v opened as the event: %v", other, err)
 		}
@@ -55,7 +54,7 @@ func TestV082BundleWriterLineBound(t *testing.T) {
 	v082Lines(t, 3)
 	_, id, _ := GenerateRecipient()
 	var buf bytes.Buffer
-	w, err := NewBundleWriter(&buf, []*ecdh.PublicKey{id.PublicKey()})
+	w, err := NewBundleWriter(&buf, []*PublicKey{id.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +87,7 @@ func TestV082BundleWriterLineBound(t *testing.T) {
 	// Exactly the bound's worth of lines is a whole bundle; Close itself
 	// refuses the line that would be numbered at it.
 	buf.Reset()
-	w, _ = NewBundleWriter(&buf, []*ecdh.PublicKey{id.PublicKey()})
+	w, _ = NewBundleWriter(&buf, []*PublicKey{id.PublicKey()})
 	plain := strings.Repeat(`{"a":1}`+"\n", 3)
 	if _, err := w.Write([]byte(plain)); err != nil {
 		t.Fatal(err)
@@ -104,7 +103,7 @@ func TestV082BundleWriterLineBound(t *testing.T) {
 		t.Fatalf("%q, %v", got, err)
 	}
 	buf.Reset()
-	w, _ = NewBundleWriter(&buf, []*ecdh.PublicKey{id.PublicKey()})
+	w, _ = NewBundleWriter(&buf, []*PublicKey{id.PublicKey()})
 	if _, err := w.Write([]byte(plain + `{"a":1}` + "\n")); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +121,7 @@ func TestV082BundleWriterLineBound(t *testing.T) {
 func TestV082BundleReaderLineBound(t *testing.T) {
 	_, id, _ := GenerateRecipient()
 	var buf bytes.Buffer
-	w, err := NewBundleWriter(&buf, []*ecdh.PublicKey{id.PublicKey()})
+	w, err := NewBundleWriter(&buf, []*PublicKey{id.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +160,7 @@ func TestV082BundleLineBoundAt2To32(t *testing.T) {
 	}
 	_, id, _ := GenerateRecipient()
 	var buf bytes.Buffer
-	w, err := NewBundleWriter(&buf, []*ecdh.PublicKey{id.PublicKey()})
+	w, err := NewBundleWriter(&buf, []*PublicKey{id.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}

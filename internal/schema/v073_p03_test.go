@@ -38,7 +38,7 @@ func TestV073WrittenID(t *testing.T) {
 		if err := writeCheck(doc); !isSchemaErr(err) {
 			t.Errorf("%s: got %T %v, want SchemaError", doc, err, err)
 		}
-		if err := CheckSchemaDocument(j(doc), ""); !isSchemaErr(err) {
+		if err := CheckSchemaDocument(j(doc)); !isSchemaErr(err) {
 			t.Errorf("check %s: got %T %v, want SchemaError", doc, err, err)
 		}
 	}
@@ -57,13 +57,13 @@ func TestV073WrittenNestedSchema(t *testing.T) {
 		if err := writeCheck(doc); !isInvalid(err) {
 			t.Errorf("%s: got %T %v, want invalid", doc, err, err)
 		}
-		if err := CheckSchemaDocument(j(doc), ""); !isSchemaErr(err) {
+		if err := CheckSchemaDocument(j(doc)); !isSchemaErr(err) {
 			t.Errorf("check %s: got %T %v, want SchemaError", doc, err, err)
 		}
 	}
 	// The root's own $schema is the dialect's; anything else stays schema_ref.
 	var re *RefError
-	if err := CheckSchemaDocument(j(`{"$schema":"`+pathAddress+`"}`), ""); !errors.As(err, &re) {
+	if err := CheckSchemaDocument(j(`{"$schema":"` + pathAddress + `"}`)); !errors.As(err, &re) {
 		t.Errorf("root $schema: got %v, want RefError", err)
 	}
 }
@@ -137,10 +137,9 @@ func TestV073RevisionAnchors(t *testing.T) {
 }
 
 // CIS-15: a format draft 2020-12 doesn't define makes a schema invalid;
-// V073 asserts exactly that set, idn-email and idn-hostname by RFC 5890
-// (§6.2 step 5). Since v0.74 every schema compiles so, whatever its
-// marker (§6.1): Legacy selects nothing, and a stored revision naming
-// another format is invalid.
+// every schema asserts exactly that set, idn-email and idn-hostname by
+// RFC 5890 (§6.2 step 5), whenever it was stored (§6.1): a stored revision
+// naming another format is invalid.
 func TestV073Formats(t *testing.T) {
 	for f := range formats2020 {
 		doc := `{` + d073 + `,"format":"` + f + `"}`
@@ -163,9 +162,9 @@ func TestV073Formats(t *testing.T) {
 	s.docs[p] = j(`{` + d073 + `,"properties":{
 		"e":{"format":"idn-email"},"h":{"format":"idn-hostname"}}}`)
 	v := NewValidator()
-	check := func(rules Rules, member, value string, ok bool) {
+	check := func(rules string, member, value string, ok bool) {
 		t.Helper()
-		err := v.ValidateRules(map[string]any{"$schema": p, member: value}, s.load, rules)
+		err := v.Validate(map[string]any{"$schema": p, member: value}, s.load)
 		var ve *ValidationError
 		if ok && err != nil || !ok && !errors.As(err, &ve) {
 			t.Errorf("%v: %s %q: got %v, want ok %v", rules, member, value, err, ok)
@@ -197,19 +196,18 @@ func TestV073Formats(t *testing.T) {
 		{"h", "", false},
 		{"h", strings.Repeat("a", 64) + ".example", false},
 	} {
-		check(V073, c.member, c.value, c.ok)
-		check(Legacy, c.member, c.value, c.ok)
+		check("current", c.member, c.value, c.ok)
 	}
 	if err := v.Validate(map[string]any{"$schema": p, "e": "not an email"}, s.load); err == nil {
 		t.Error("Validate doesn't assert idn-email")
 	}
 	// A stored revision naming a format outside the set is an invalid
-	// schema, under either marker.
+	// schema.
 	for i, f := range []string{"semver", "period", "x-unknown"} {
 		q := "/r/schemas/formats" + f + "/rev/" + rev(byte('a'+i))
 		s.docs[q] = j(`{` + d073 + `,"properties":{"v":{"format":"` + f + `"}}}`)
-		for _, rules := range []Rules{Legacy, V073} {
-			if err := v.ValidateRules(map[string]any{"$schema": q, "v": "x"}, s.load, rules); !isSchemaErr(err) {
+		for _, rules := range []string{"current"} {
+			if err := v.Validate(map[string]any{"$schema": q, "v": "x"}, s.load); !isSchemaErr(err) {
 				t.Errorf("%v: stored format %s: got %v, want SchemaError", rules, f, err)
 			}
 		}
@@ -231,12 +229,12 @@ func TestV073Patterns(t *testing.T) {
 	s := newStore()
 	s.docs[p] = j(doc)
 	v := NewValidator()
-	for _, rules := range []Rules{Legacy, V073} {
-		if err := v.ValidateRules(j(`{"$schema":"`+p+`","a":"éé","b":"ÿ","e":"😀","r":"^\\u00e9$","ña":1}`), s.load, rules); err != nil {
+	for _, rules := range []string{"current"} {
+		if err := v.Validate(j(`{"$schema":"`+p+`","a":"éé","b":"ÿ","e":"😀","r":"^\\u00e9$","ña":1}`), s.load); err != nil {
 			t.Errorf("%v: valid: %v", rules, err)
 		}
 		var ve *ValidationError
-		err := v.ValidateRules(j(`{"$schema":"`+p+`","a":"e","b":"a","e":"x","r":"(?=a)","ño":"1"}`), s.load, rules)
+		err := v.Validate(j(`{"$schema":"`+p+`","a":"e","b":"a","e":"x","r":"(?=a)","ño":"1"}`), s.load)
 		if !errors.As(err, &ve) || len(ve.Errors) != 5 {
 			t.Errorf("%v: invalid: %v", rules, err)
 		}
@@ -249,7 +247,7 @@ func TestV073Patterns(t *testing.T) {
 			if err := writeCheck(doc); !isInvalid(err) {
 				t.Errorf("%s: got %v, want invalid", doc, err)
 			}
-			if err := CheckSchemaDocument(j(doc), ""); !isSchemaErr(err) {
+			if err := CheckSchemaDocument(j(doc)); !isSchemaErr(err) {
 				t.Errorf("check %s: got %v, want SchemaError", doc, err)
 			}
 		}
@@ -262,7 +260,7 @@ func TestV073Patterns(t *testing.T) {
 	// makes the schema invalid: every schema compiles under this version
 	// (§6.1, v0.74).
 	s.docs[p] = j(`{` + d073 + `,"properties":{"a":{"pattern":"^a\\x{D800}?$"}}}`)
-	if err := CheckSchemaDocument(s.docs[p], p); !isSchemaErr(err) {
+	if err := CheckSchemaDocument(s.docs[p]); !isSchemaErr(err) {
 		t.Errorf("stored: %v", err)
 	}
 	if err := NewValidator().Validate(j(`{"$schema":"`+p+`","a":"a"}`), s.load); !isSchemaErr(err) {
@@ -282,7 +280,7 @@ func TestV073StoredModeAndMarker(t *testing.T) {
 		`{` + d073 + `,"properties":{"v":{"format":"semver"}}}`,
 		`{` + d073 + `,"properties":{"x":{"format":"x-mine"}}}`,
 	} {
-		if err := CheckSchemaDocument(j(doc), p); !isSchemaErr(err) {
+		if err := CheckSchemaDocument(j(doc)); !isSchemaErr(err) {
 			t.Errorf("%s: stored check %v, want SchemaError", doc, err)
 		}
 		if err := checkStoredSchema(j(doc), p); !isSchemaErr(err) {
@@ -291,8 +289,8 @@ func TestV073StoredModeAndMarker(t *testing.T) {
 		s := newStore()
 		s.docs[p] = j(doc)
 		v := NewValidator()
-		for _, r := range []Rules{Legacy, V073} {
-			if err := v.ValidateRules(map[string]any{"$schema": p, "v": "x"}, s.load, r); !isSchemaErr(err) {
+		for _, r := range []string{"current"} {
+			if err := v.Validate(map[string]any{"$schema": p, "v": "x"}, s.load); !isSchemaErr(err) {
 				t.Errorf("%s: %v: %v, want SchemaError", doc, r, err)
 			}
 		}
@@ -359,7 +357,7 @@ func TestV073Definitions(t *testing.T) {
 		if err := writeCheck(doc); !isInvalid(err) {
 			t.Errorf("%s: got %v, want invalid", doc, err)
 		}
-		if err := CheckSchemaDocument(j(doc), ""); !isSchemaErr(err) {
+		if err := CheckSchemaDocument(j(doc)); !isSchemaErr(err) {
 			t.Errorf("check %s: got %v, want SchemaError", doc, err)
 		}
 	}
@@ -376,7 +374,7 @@ func TestV073SchemaSuccessor(t *testing.T) {
 		p := "/r/schemas/moved/rev/" + rev('o')
 		s := newStore()
 		s.docs[p] = j(doc)
-		if err := CheckSchemaDocument(s.docs[p], p); err != nil {
+		if err := CheckSchemaDocument(s.docs[p]); err != nil {
 			t.Errorf("stored %s: %v", succ, err)
 		}
 		if err := NewValidator().Validate(j(`{"$schema":"`+p+`"}`), s.load); err != nil {
@@ -432,7 +430,7 @@ func TestV073CheckFragment(t *testing.T) {
 			t.Errorf("%s: got %T %v, want SchemaError", f, err, err)
 		}
 	}
-	sch := compileOpts(t, V073.Options(), j(`{"properties":{"a":{"pattern":"^\\u00e9$"},"e":{"format":"idn-email"}}}`))
+	sch := compileOpts(t, Options(), j(`{"properties":{"a":{"pattern":"^\\u00e9$"},"e":{"format":"idn-email"}}}`))
 	if err := sch.Validate(map[string]any{"a": "é", "e": "ü@example.com"}); err != nil {
 		t.Errorf("valid: %v", err)
 	}
@@ -456,7 +454,7 @@ func TestV073EncodedSlashFragment(t *testing.T) {
 	}
 	p := "/r/schemas/old/rev/" + rev('q')
 	doc := j(`{` + d073 + `,"type":"object","properties":{"zip":{"$ref":"` + ref + `"}}}`)
-	if err := CheckSchemaDocument(doc, p); err != nil {
+	if err := CheckSchemaDocument(doc); err != nil {
 		t.Errorf("stored: %v", err)
 	}
 	if err := writeCheck(`{` + d073 + `,"type":"object","properties":{"zip":{"$ref":"` + ref + `"}}}`); err != nil {
@@ -533,8 +531,8 @@ func TestV073RevalidateStoredSchemaDocument(t *testing.T) {
 		"p":{"type":"string","pattern":"^a\\x{D800}?$"},
 		"n":{` + d073 + `,"type":"string"}}}`
 	v, s := NewValidator(), newStore()
-	for _, r := range []Rules{Legacy, V073} {
-		if err := v.ValidateRules(j(old), s.load, r); !isInvalid(err) {
+	for _, r := range []string{"current"} {
+		if err := v.Validate(j(old), s.load); !isInvalid(err) {
 			t.Errorf("%v: got %v, want invalid", r, err)
 		}
 	}
@@ -549,11 +547,11 @@ func TestV073RevalidateStoredSchemaDocument(t *testing.T) {
 		`{` + d073 + `,"pattern":"(?=a)"}`,
 		`{` + d073 + `,"type":"nope"}`,
 	} {
-		if err := v.ValidateRules(j(doc), s.load, Legacy); !isInvalid(err) {
+		if err := v.Validate(j(doc), s.load); !isInvalid(err) {
 			t.Errorf("%s: got %v, want invalid", doc, err)
 		}
 	}
-	if err := v.ValidateRules(j(`{`+d073+`,"$ref":"`+pathMissing+`"}`), s.load, Legacy); RefPath(err) != pathMissing {
+	if err := v.Validate(j(`{`+d073+`,"$ref":"`+pathMissing+`"}`), s.load); RefPath(err) != pathMissing {
 		t.Errorf("unavailable: %v", err)
 	}
 }

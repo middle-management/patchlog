@@ -4,13 +4,10 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/pgtest"
-	"github.com/middle-management/patchlog/internal/seal"
 )
 
 // Spec v0.91: a purged namespace keeps only its name and the id of its
@@ -325,129 +322,6 @@ func TestV091StorageUnavailable(t *testing.T) {
 	testStorageFault = nil
 	if _, err := e.ResourceLog(ctx, "docs", "derby", v, "", 10, Credentials{}); err != nil {
 		t.Fatalf("once reachable again: %v", err)
-	}
-}
-
-// Migration 035_purged_namespaces_keep_name_and_purge_id (Postgres; 033_…
-// on SQLite): the namespaces purged before it, which kept their log,
-// document chain and resources' ids, keep only their name and purge-ns id
-// afterwards, a purged branch whose rows point at its live base's included,
-// and answer as any purged namespace does; the base is untouched.
-func TestV091PurgedNamespacesTrimmedOnUpgrade(t *testing.T) {
-	path := pgtest.FreshDB(t)
-	before := 34 // Postgres: 034_ns_log_first_entries_by_grant_and_config
-	if !pgtest.Enabled() {
-		path = filepath.Join(t.TempDir(), "old.db")
-		before = 32 // SQLite: 032_…
-	}
-	blobs := t.TempDir()
-	ks, err := keystore.New(keystore.Generate())
-	if err != nil {
-		t.Fatal(err)
-	}
-	opts := func() Options {
-		lim := DefaultLimits()
-		fast := Rate{1e9, 1e9}
-		lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-		return Options{Path: path, BlobDir: blobs, AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}, KeyStore: ks}
-	}
-	ctx := context.Background()
-	o := opts()
-	o.migrations = migrationsUpTo(t, before)
-	old, err := Open(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testLegacyNSPurge = true
-	t.Cleanup(func() { testLegacyNSPurge = false })
-	// A sealed namespace, whose read seals its revision (rev_epochs,
-	// sealed), as an old purge left them.
-	mkNS(t, old, "sec", map[string]any{"encryption": map[string]any{"level": "sealed"}})
-	r := who
-	r.NS = "sec"
-	sres, err := old.WriteResource(ctx, r, Item{Resource: "a", IfNoneMatch: true, Steps: []Step{{Patches: []any{map[string]any{"op": "add", "path": "", "value": map[string]any{"n": 1.0}}, map[string]any{"op": "add", "path": "/$nonce", "value": seal.NewNonce()}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rev, err := old.ResourceRev(ctx, "sec", "a", sres.Items[0].IDs[0], Credentials{}); err != nil || rev.Status != 200 || rev.JWE == "" {
-		t.Fatalf("sec/a sealed: %+v %v", rev, err)
-	}
-	mkNS(t, old, "old", map[string]any{})
-	if _, err := put(old, "old", "a", "", 1); err != nil {
-		t.Fatal(err)
-	}
-	mkNS(t, old, "docs", map[string]any{})
-	x, err := put(old, "docs", "x", "", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := put(old, "docs", "y", "", 1); err != nil {
-		t.Fatal(err)
-	}
-	r.NS = "docs"
-	if _, err := old.CreateBranch(ctx, r, BranchRequest{Name: "d-1", IfNoneMatch: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := put(old, "d-1", "z", "", 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.Purge(ctx, r, "x", x, false); err != nil {
-		t.Fatal(err)
-	}
-	heads := map[string]string{"d-1": v091PurgeNS(t, old, "d-1"), "old": v091PurgeNS(t, old, "old"), "sec": v091PurgeNS(t, old, "sec")}
-	testLegacyNSPurge = false
-	// Before the migration the rows are there.
-	if n := v091Rows(t, old, "d-1"); n["ns_log"] == 0 || n["revisions"] == 0 || n["head_history"] == 0 {
-		t.Fatalf("the legacy purge kept no rows: %v", n)
-	}
-	if n := v091Rows(t, old, "sec"); n["rev_epochs"] == 0 || n["ns_config"] == 0 {
-		t.Fatalf("the legacy purge of sec kept no rows: %v", n)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	e, err := Open(opts())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { e.Close() })
-	for ns, head := range heads {
-		for table, n := range v091Rows(t, e, ns) {
-			if n != 0 {
-				t.Errorf("%s keeps %d rows of purged %s after the upgrade", table, n, ns)
-			}
-		}
-		_, err := e.NamespaceHead(ctx, ns, Credentials{})
-		v091Gone(t, ns+" after the upgrade", err, head)
-		_, err = e.ResourceHead(ctx, ns, "a", Credentials{})
-		v091Gone(t, ns+"'s resource after the upgrade", err, head)
-	}
-	if h, err := e.ResourceHead(ctx, "docs", "y", Credentials{}); err != nil || h.State != Live {
-		t.Fatalf("docs/y after the upgrade: %+v %v", h, err)
-	}
-	if h, err := e.ResourceHead(ctx, "docs", "x", Credentials{}); err != nil || h.State != Purged {
-		t.Fatalf("docs/x after the upgrade: %+v %v", h, err)
-	}
-	bl, err := e.BranchList(ctx, "docs", "", Credentials{})
-	if err != nil || len(bl.List) != 1 || bl.List[0]["purged"] != true || bl.List[0]["frozen"] != true || len(bl.List[0]) != 4 {
-		t.Fatalf("docs' branches after the upgrade: %+v %v", bl, err)
-	}
-	// The base still works: writes, and its log.
-	if _, err := put(e, "docs", "w", "", 1); err != nil {
-		t.Fatal(err)
-	}
-	info, err := e.NamespaceHead(ctx, "docs", Credentials{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lg, err := e.NamespaceLog(ctx, "docs", info.Head, "", 100, Credentials{}); err != nil || lg.Status != 200 {
-		t.Fatalf("docs' log: %+v %v", lg, err)
-	}
-	r.NS = "old"
-	_, err = e.WriteConfig(ctx, r, ConfigChange{IfNoneMatch: true, Patches: []any{map[string]any{"op": "add", "path": "", "value": map[string]any{}}}})
-	if status(err) != 412 {
-		t.Errorf("creating old again after the upgrade: %v, want 412", err)
 	}
 }
 

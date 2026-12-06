@@ -22,7 +22,7 @@ func countRefusedPurge(t *testing.T, schemaNS string, branches, page int) (int, 
 	lim.BranchesPerNamespace = 1 << 20
 	max := DefaultMaximums()
 	max.LogPageSize = page
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, Limits: lim, Maximums: max, Purger: discardPurger{},
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), AuthDisabled: true, Limits: lim, Maximums: max, Purger: discardPurger{},
 		RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1})
 	if err != nil {
 		t.Fatal(err)

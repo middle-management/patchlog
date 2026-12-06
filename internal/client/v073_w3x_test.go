@@ -10,13 +10,12 @@ import (
 )
 
 // W3X (P27 CIS-17 x P29 ENC-25; §6.1, §E.3.2): a typed document is
-// validated under the rules marker of each schema revision its closure
-// reaches, which the server serves with the revision (Doc.Rules). A schema
-// written now asserts idn-email, so the core refuses a plain namespace's
+// validated under this version's rules (§6.1). A schema written now
+// asserts idn-email, so the core refuses a plain namespace's
 // document whose e isn't one; at E3 the writer's own client refuses it
 // before sealing, and a reader's fold flags it when a writer skipped
 // validation.
-func TestW3XE3ValidatesUnderSchemaRules(t *testing.T) {
+func TestW3XE3ValidatesUnderCurrentRules(t *testing.T) {
 	ctx := context.Background()
 	v := newP29Env(t, nil)
 	for _, ns := range []string{"schemas", "plain"} {
@@ -25,17 +24,12 @@ func TestW3XE3ValidatesUnderSchemaRules(t *testing.T) {
 	admin := v.s.Client(t, client.WithBearer(v.k.Grant(t, v.s.Now(), "user:a", []string{"schemas", "plain"}, p29Verbs)))
 	sch := must(admin.CreateDoc(ctx, "schemas", "contact", map[string]any{"$schema": schema.Dialect2020,
 		"type": "object", "properties": map[string]any{"e": map[string]any{"type": "string", "format": "idn-email"}}}))
-	if d := must(admin.Doc(ctx, "schemas", "contact", sch.ID)); !d.RulesKnown || d.Rules != schema.V073 {
-		t.Fatalf("a schema revision written now: Rules %v known %v, want v0.73", d.Rules, d.RulesKnown)
-	}
 	doc := map[string]any{"$schema": "/r/schemas/contact/rev/" + sch.ID, "e": "not an email"}
 	var ae *client.APIError
 	if _, err := admin.CreateDoc(ctx, "plain", "c", doc); !errors.As(err, &ae) || ae.Status != 422 {
 		t.Fatalf("plain namespace: %v, want 422", err)
 	}
-	if d := must(admin.Doc(ctx, "plain", "ok", must(admin.CreateDoc(ctx, "plain", "ok", map[string]any{"$schema": "/r/schemas/contact/rev/" + sch.ID, "e": "a@b.example"})).ID)); d.RulesKnown {
-		t.Errorf("a typed document, which isn't a schema: Rules %v known", d.Rules)
-	}
+	must(admin.CreateDoc(ctx, "plain", "ok", map[string]any{"$schema": "/r/schemas/contact/rev/" + sch.ID, "e": "a@b.example"}))
 	if w, err := v.x.CreateDocSealed(ctx, "e", "c", doc); err == nil {
 		t.Errorf("the E3 writer sealed %s, a document its schema (written now, idn-email asserted) refuses", w.ID)
 	}

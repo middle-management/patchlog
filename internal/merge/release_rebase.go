@@ -2,7 +2,6 @@ package merge
 
 import (
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/release"
 	"github.com/middle-management/patchlog/internal/schema"
+	"github.com/middle-management/patchlog/internal/seal"
 )
 
 // RebaseReleaseOptions configure RebaseRelease.
@@ -30,7 +30,7 @@ type RebaseReleaseOptions struct {
 	// SuccessorReaders): readers of the old branches that Plan.E2E
 	// doesn't know, which a switch would otherwise drop
 	// (ErrReadersDropped, §F.8.1, §E.3.2).
-	SuccessorReaders []*ecdh.PublicKey
+	SuccessorReaders []*seal.PublicKey
 	// LeaveOut is passed to each Rebase (RebaseOptions.LeaveOut): a
 	// person gives up the resources a replay leaves unrecorded in a
 	// successor, which then switches all the same (§F.5).

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/ecdh"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,6 +19,9 @@ import (
 	"github.com/middle-management/patchlog/internal/grant"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
+	"github.com/middle-management/patchlog/internal/sig"
+	"github.com/middle-management/patchlog/internal/testenv"
 )
 
 // keyEntries returns the entries of a 200 POST /ns/{ns}/keys answer.
@@ -88,7 +90,7 @@ func TestV073KeyringDocument(t *testing.T) {
 	_, admin, _ := seal.GenerateRecipient()
 	readerPub, _ := seal.ParseRecipientJWK(f.readerJWK)
 	k1 := seal.NewKey()
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, k1, []*ecdh.PublicKey{admin.PublicKey(), readerPub})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, k1, []*seal.PublicKey{admin.PublicKey(), readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,17 +102,15 @@ func TestV073KeyringDocument(t *testing.T) {
 		}
 		return m
 	}
-	legacy, _ := seal.BuildKeyring("e", 1, k1, []*ecdh.PublicKey{readerPub})
-	other, _ := seal.BuildKeyringV2(admin, "x", 1, k1, []*ecdh.PublicKey{readerPub})
-	ahead, _ := seal.BuildKeyringV2(admin, "e", 2, k1, []*ecdh.PublicKey{readerPub})
+	other, _ := seal.BuildKeyringV2(xwingtest.Admin(admin), "x", 1, k1, []*seal.PublicKey{readerPub})
+	ahead, _ := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 2, k1, []*seal.PublicKey{readerPub})
 	withSuite := entry(0)
 	withSuite["suite"] = seal.Suite
 	noFrom := entry(0)
 	delete(noFrom, "from")
 	badTo := entry(0)
-	badTo["to"] = seal.RecipientID(readerPub)
+	badTo["to"] = "1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	for name, doc := range map[string]any{
-		"format before v0.63": legacy.Value(),
 		"another member":      map[string]any{"keys": good["keys"], "ns": "e"},
 		"entry with a suite":  map[string]any{"keys": []any{withSuite}},
 		"entry without from":  map[string]any{"keys": []any{noFrom}},
@@ -127,9 +127,6 @@ func TestV073KeyringDocument(t *testing.T) {
 		if r.Code != 422 || r.Str("code") != "invalid" {
 			t.Errorf("%s: %d %s", name, r.Code, r.Body)
 		}
-		if name == "format before v0.63" && !strings.Contains(r.Str("message"), "before v0.63") {
-			t.Errorf("legacy: %s", r.Body)
-		}
 	}
 	// Two entries for one kid and different recipients, with a $nonce.
 	withNonce := map[string]any{"keys": good["keys"], "$nonce": seal.NewNonce()}
@@ -138,8 +135,10 @@ func TestV073KeyringDocument(t *testing.T) {
 	if r := e.get("/r/e/keyring/rev/"+krID, f.readerG); r.Code != 200 || r.H.Get("X-E2E") != "" || r.Obj()["$nonce"] == nil {
 		t.Fatalf("keyring read %d %v %s", r.Code, r.H, r.Body)
 	}
-	// Appending an old-format keyring onto it is refused too.
-	expectCode(t, e.write("PATCH", "e", "keyring", krID, ops(op("replace", "", legacy.Value())), f.adminG), 422, "invalid")
+	// Appending a malformed keyring onto it is refused too.
+	expectCode(t, e.write("PATCH", "e", "keyring", krID, ops(op("replace", "", map[string]any{"keys": []any{noFrom}})), f.adminG), 422, "invalid")
+	// So is a $nonce not of the fresh form (§C.7).
+	expectCode(t, e.write("PATCH", "e", "keyring", krID, ops(op("replace", "", map[string]any{"keys": good["keys"], "$nonce": "x"})), f.adminG), 422, "invalid")
 }
 
 // P18, ENC-9 and ENC-11 (§E.2.3, §E.3.2): /keys relays the keyring
@@ -153,14 +152,14 @@ func TestV073KeysRelayByThumbprint(t *testing.T) {
 	otherJWK, other, _ := seal.GenerateRecipient()
 	strangerJWK, _, _ := seal.GenerateRecipient()
 	k1 := seal.NewKey()
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, k1, []*ecdh.PublicKey{f.readerPriv.PublicKey(), other.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, k1, []*seal.PublicKey{f.readerPriv.PublicKey(), other.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.create("e", "keyring", kr.Value(), f.adminG)
 	for _, c := range []struct {
 		jwk  map[string]any
-		priv *ecdh.PrivateKey
+		priv *seal.PrivateKey
 	}{{f.readerJWK, f.readerPriv}, {otherJWK, other}} {
 		g := e.grant(f.writer, "user:r", []string{"e"}, []string{"read"}, map[string]any{"enc": c.jwk})
 		_, r := e.keysOf("e", nil, g)
@@ -173,10 +172,10 @@ func TestV073KeysRelayByThumbprint(t *testing.T) {
 			t.Fatal(err)
 		}
 		want, _ := kr.Entry("e#1", seal.Thumbprint(c.priv.PublicKey()))
-		if w.From != seal.Thumbprint(admin.PublicKey()) || string(w.Wrapped) != string(want.Wrapped) || len(entries[0]) != 3 {
+		if w.From != xwingtest.AdminPub(admin).Thumbprint() || w.Alg != "Ed25519" || string(w.Sig) != string(want.Sig) || string(w.Wrapped) != string(want.Wrapped) || len(entries[0]) != 5 {
 			t.Fatalf("relayed entry %v", entries[0])
 		}
-		if k, err := seal.UnwrapKeyAuth(c.priv, admin.PublicKey(), w); err != nil || string(k) != string(k1) {
+		if k, err := seal.UnwrapRelayed(c.priv, w, []sig.PublicKey{xwingtest.AdminPub(admin)}); err != nil || string(k) != string(k1) {
 			t.Fatalf("unwrap: %v", err)
 		}
 	}
@@ -231,6 +230,7 @@ func TestV073KeysEpochWindow(t *testing.T) {
 	keys := func(root map[string]any, narrow ...map[string]any) string {
 		t.Helper()
 		root = mapsMerge(map[string]any{"kid": k.kid, "sub": "user:r", "ns": []any{"s"}, "can": []any{"read"}, "exp": at(3 * time.Hour)}, root)
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, k.priv)
 		if err != nil {
 			t.Fatal(err)
@@ -387,7 +387,7 @@ func TestV073KeysBranchBases(t *testing.T) {
 	admin := f.readerPriv // wraps the keyrings; the reader is a recipient too
 	readerPub := f.readerPriv.PublicKey()
 	k1, k2, k3, kb := seal.NewKey(), seal.NewKey(), seal.NewKey(), seal.NewKey()
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, k1, []*ecdh.PublicKey{readerPub})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, k1, []*seal.PublicKey{readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +395,7 @@ func TestV073KeysBranchBases(t *testing.T) {
 	head := e.create("e", "keyring", kr.Value(), adm())
 	rotate := func(epoch float64, key []byte) {
 		t.Helper()
-		if err := kr.Add(admin, readerPub, seal.Kid("e", int(epoch)), key); err != nil {
+		if err := kr.Add(xwingtest.Admin(admin), readerPub, seal.Kid("e", int(epoch)), key); err != nil {
 			t.Fatal(err)
 		}
 		g := adm()
@@ -439,7 +439,7 @@ func TestV073KeysBranchBases(t *testing.T) {
 
 	// The branch writes its own keyring, of the epoch its document copied:
 	// both are relayed.
-	bk, err := seal.BuildKeyringV2(admin, "eb", 2, kb, []*ecdh.PublicKey{readerPub})
+	bk, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "eb", 2, kb, []*seal.PublicKey{readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -782,10 +782,10 @@ func TestV073HistoryEpochsZero(t *testing.T) {
 // not of a public or plain namespace's.
 func TestV073GrantCachesPurgedOnUpgrade(t *testing.T) {
 	t.Parallel()
-	path, blobs := v073DB(t), t.TempDir()
+	path, blobs := v073DB(t), testenv.FileBlobs(t)
 	ks := newKeyStore(t)
 	p := &recPurger{}
-	at := func(o *core.Options) { o.Path, o.BlobDir, o.Purger = path, blobs, p }
+	at := func(o *core.Options) { o.Path, o.BlobStore, o.Purger = path, blobs, p }
 	e := newEnv(t, withKeyStore(ks), withEncTuning, at)
 	e.mkNS("g", sealedDoc(map[string]any{"read": "grant"}))
 	e.mkNS("x", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})

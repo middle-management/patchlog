@@ -49,10 +49,11 @@ func (s *Server) edgeCred(r *http.Request) *http.Request {
 
 // referrerCache sets Cache-Control for a schema revision served under
 // schemaReads to a reader of a referrer (§6.1, core.Rev.Referrer). It
-// depends on the referrer, so it is private, and no shared cache stores
-// it, whatever the edge's headers say (§9).
+// depends on the referrer, so it is private, revalidated before every
+// reuse, and no shared cache stores it, whatever the edge's headers say
+// (§9).
 func referrerCache(w http.ResponseWriter) {
-	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("Cache-Control", ccPrivate)
 	edge.NoStore(w.Header())
 }
 

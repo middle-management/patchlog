@@ -49,7 +49,7 @@ func authEngine(t testing.TB, clock *atomic.Int64) (*Engine, func(root map[strin
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
 	clock.Store(time.Now().UnixMilli())
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), OperatorKeys: ops, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		Limits: lim, TailInterval: authTailEvery, Purger: discardPurger{}, Now: func() time.Time { return time.UnixMilli(clock.Load()) }})
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +60,7 @@ func authEngine(t testing.TB, clock *atomic.Int64) (*Engine, func(root map[strin
 		if _, ok := root["exp"]; !ok {
 			root["exp"] = time.UnixMilli(clock.Load()).Add(time.Hour).UTC().Format(time.RFC3339)
 		}
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, priv)
 		if err != nil {
 			t.Fatal(err)
@@ -229,7 +230,7 @@ func TestGrantCacheVerifiedOnly(t *testing.T) {
 		empties[i] = []any{}
 	}
 	for i := 0; i < 50; i++ {
-		g, err := grant.Mint(map[string]any{"kid": "k", "sub": fmt.Sprintf("user:%d", i), "ns": []any{"n"}, "can": []any{"read"},
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "k", "sub": fmt.Sprintf("user:%d", i), "ns": []any{"n"}, "can": []any{"read"},
 			"exp":   time.UnixMilli(clock.Load()).Add(time.Hour).UTC().Format(time.RFC3339),
 			"rules": []any{map[string]any{"op": "test", "path": "/x", "value": empties}}}, evil)
 		if err != nil {

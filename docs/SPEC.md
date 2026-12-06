@@ -1,6 +1,6 @@
 # Patch Log — Specification
 
-Status: draft v0.92 · 2026-12-02. See Changes at the end, and CHANGELOG.md for the full history.
+Status: draft v0.94 · 2026-12-05. See Changes at the end, and CHANGELOG.md for the full history.
 
 **Scope.** This document is the protocol: what a server stores, checks and answers. The core (§1–§10, §12, §13) specifies, implementation-neutrally, identity, validation, rules, the HTTP API with its filtered reads, caching, deletion, namespaces, atomic batches and branches for collaboratively edited JSON documents. Its addenda cover:
 
@@ -48,6 +48,8 @@ Terms in §2 and §2.1 are defined there.
 
 -
 Drafts promise no compatibility with data written under an earlier draft: a deployment may refuse or discard such data, and MUST NOT serve it under less protection than this draft gives that namespace's content, or where that would otherwise break one of this draft's invariants.
+
+  - **Upgrading to v0.93.** Sealed and end-to-end data, bundles and archives from before v0.93 are such data. End-to-end content and sealed bundles and archives are lost unless their keys are first exported with an earlier implementation. No migration path is defined, but a server may convert a sealed row as §E.2.2 Stored once allows, and grants without `aud` may have a transition (§C.1).
 
 ---
 
@@ -334,8 +336,6 @@ An id has two forms:
 -
 **Text form:** 33 characters, used in URLs, headers and JSON.
 
- 
-
 ```
 text(id) = "1" + base32lower(bytes(id))      -- 1 version char + 32 base32 chars
 ```
@@ -407,7 +407,7 @@ Config revision ids use the revision formula (§3.3) over the namespace document
 **Branch entries** are written in the **base's** chain (§7.6).
 
 -
-**`source`** is hashed with the entry. `origin` is present only for a source in another deployment (Addendum G), as that deployment's canonical origin in the form of §C.3, and `ids` has at most one member per batch item, named by its resource. A `source` of any other shape is `400` (`bad_input`), a request-shape error (§6.2).
+**`source`** is hashed with the entry. `origin` is present only for a source in another deployment (Addendum G), as that deployment's canonical origin in the form of §C.3, `https` or on loopback (one recorded before v0.93 is kept as recorded), and `ids` has at most one member per batch item, named by its resource. A `source` of any other shape is `400` (`bad_input`), a request-shape error (§6.2).
 
 -
 **Batch entries** (§7.5) list the batch's config change first, if it has one, then one `head` or `tombstone` entry per resource, in request order, each with the resource's **final** entry. Intermediate revisions are in the resource logs.
@@ -541,7 +541,7 @@ for branches, persist `base` and answer "what was this resource's head as of nam
 -
 after a namespace purge, retain its name and the id of its `purge-ns` entry, and nothing else of it: no chain, entry, author, grant reference, id or parent link (§8.5). A base's `branch` entry (§3.5), its name, `at` and `target` included, is the base's, kept while the base is (§7.4 `/branches`)
 
-How things are stored is the implementation's choice, compressed or encrypted (§E.1) included, as long as nothing observable changes: reads serve the exact canonical bytes, and ids and limits are computed over them. Storage that can't be reached for now answers `503` (`unavailable`, §12.1), and a log page may end early (§7.1).
+How things are stored is the implementation's choice, compressed or encrypted (§E.1) included, as long as nothing observable changes: reads serve the exact canonical bytes, and ids and limits are computed over them. Storage that can't be reached for now, the database included, answers `503` (`unavailable`, §12.1), and a log page may end early (§7.1). A fault that waiting won't mend is `500`.
 
 ---
 
@@ -601,7 +601,7 @@ A referrer in a listed namespace that is public, and neither sealed nor end-to-e
 A read under a grant carries it in `Authorization` (no edge cookie's path covers `N`).
 
   -
-An edge that knows only prefixes forwards such a read to the origin unrefused, which serves it `private`.
+An edge that knows only prefixes forwards such a read to the origin unrefused, which serves it `private, no-cache` (§9).
 
 That is all it opens: never the schema resource's head, log or other revisions, a non-schema document, or a draft in a branch (§7.6).
 
@@ -729,7 +729,7 @@ Without them the revision is unreadable by the writer.
 The order of checks at the gate is normative.
 
 -
-Only request-shape errors, which no state influences, may come before step 1. They do come there, as the request's own answer, never a batch item's: malformed names or URLs, content types, header and body syntax, and the size of what is read (`400`, `413`, `415`, and a grant's request-shape `401`s of §C.2 item 1).
+Only request-shape errors, which no state influences, may come before step 1. They do come there, as the request's own answer, never a batch item's: malformed names or URLs, content types, header and body syntax, and the size of what is read (`400`, `413`, `415`, and a grant's request-shape `401`s of §C.2 item 1). A request that ignores the grant (§7) gets none of the grant's, a `413` included, except at a purged namespace (§8.5).
 
 -
 This holds unless an endpoint fixes its own order, as blob uploads do (§7.8).
@@ -1349,7 +1349,22 @@ At E2, a sealed revision's, namespace document's or blob's `ETag` adds `.{e}`, t
 In `X-Revision`, `X-Namespace-Revision`, `X-Config-Revision`, `X-Log-Next` and `Last-Event-ID`, an id is unquoted.
 
 -
-**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.92", "auth": "grants" }`: the deployment's canonical origin (§C.3), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
+**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.94", "auth": "grants" }`: the deployment's canonical origin (§C.3), which its grants name in `aud` (§C.1), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
+
+-
+**Transport.** Every request carrying a credential (a grant in `Authorization` or `Source-Authorization`, an edge-grant cookie or signed URL, an edge's verification headers, §C.5.3), every response of a private namespace, and every read of keys a verifier trusts (`GET /`, `jwks_uri`, §C.4) travels over TLS on every hop, the onward hop after a proxy, load balancer or edge ends TLS included, but one over loopback (`127.0.0.0/8`, `::1`, or `localhost` resolved only to them), a Unix-domain socket or a declared network.
+
+  -
+A **declared network** is address ranges whose traffic an operator protects by other means, such as an encrypting mesh, WireGuard or a private link. It is configuration, off by default, and SHOULD be logged at startup. A hop is in it when its connection's own TCP peer address is in a range and it arrived over the protecting mesh, tunnel or link; a forwarding header (`X-Forwarded-For`, `Forwarded`) never counts. A range holds no address that relays plain traffic from outside it, such as a NAT gateway, a node port or a proxy listening outside it.
+
+  -
+A canonical origin is `https`, or `http` on loopback only, for development, or where every client reaches the deployment from within its declared network, its host a name no other deployment uses, as `aud` tells deployments apart by origin alone (§C.3).
+
+  -
+Clients, services and tools never send a credential over plain `http`, nor trust keys read so (`GET /`, `jwks_uri`, §C.4), but to loopback, or to an origin each is configured for with its declared network's ranges, that origin alone (a `jwks_uri` outside it never) and only at an address in those ranges, never by default for every host (§11). Origins, edges and services treat one that reaches them so other than over loopback, a Unix-domain socket or their own declared network as absent.
+
+  -
+TLS SHOULD use a hybrid post-quantum key exchange, such as X25519MLKEM768.
 
 -
 **Answers,** a service's too, may carry members this spec doesn't define, which clients ignore.
@@ -1573,7 +1588,7 @@ that entry was written by the **same principal**, the same root `sub` and `kid` 
 -
 the retry passes the verb check of §C.2 item 2.
 
-The lookup covers the resource's log in the namespace written back to at least the retry window (§6.6, §8.6), where it always works, and MAY stop there. A retry beyond its reach is answered as though nothing were found, so never applied twice: that entry moved the head on (§4 Linear). A client resending after a lost answer looks for that id in the log before rebasing on a `412` (§11). It doesn't cover entries a branch reads through (§7.6), nor a purged resource, whose answer is `410` (§6.2).
+The lookup covers the resource's log in the namespace written back to at least the retry window (§6.6, §8.6), where it always works, and MAY stop there. A retry beyond its reach is answered as though nothing were found, so never applied twice: that entry moved the head on (§4 Linear). A client resending after a lost answer looks for that id in the log, written by its own principal, before rebasing on a `412` (§11). It doesn't cover entries a branch reads through (§7.6), nor a purged resource, whose answer is `410` (§6.2).
 
 -
 
@@ -1636,7 +1651,7 @@ It also ends, at the latest, when the grant or cookie it was admitted under expi
 | `GET /ns/{ns}/events?since={ns_id}` | SSE of namespace entries (§7.3) | `no-store` |
 | `GET /ns/{ns}/principal` | `200` describing the grant in `Authorization` here, with `X-Config-Revision`; body and checks below | `no-store` |
 | `GET /ns/{ns}/gestures/{gesture}` | `400` or `404` as below; otherwise `200` with `[{ resource, id, kind, gesture?, undoes?, author, ns_id }]` | `no-store` |
-| `GET /ns/{ns}/grants/{gid}` | `200` with `{ id, root, stored }`, served as §C.3.1 says | immutable (`private` at E3) |
+| `GET /ns/{ns}/grants/{gid}` | `200` with `{ id, root, stored }`, served as §C.3.1 says | immutable (`private, no-cache` at E3) |
 | `GET /ns/{ns}/branches?after={name}` | `200` with `{ "branches": [ … ], "next"? }`, a page of `{ name, at, frozen, purged, successor?, drafts? }` for the namespace's direct branches, as below. Requires unrestricted `read` (§2.1) | head pointer |
 
 **`GET /ns?after={name}`.** For operators and admin tools.
@@ -1692,7 +1707,7 @@ It is `Cache-Control: no-store`.
 Each entry is `{ id, prev, kind, resource?, name?, at?, target?, schema?, entries?, source?, forced?, author, via?, grant?, gesture?, undoes?, gestures?, created }`. `prev` is the previous entry's id, `""` on the chain's first.
 
 -
-`schema`, on a `head` entry, a batch's included, is the `$schema` of its revision's document (§6.1), absent where it has none and at E3. It is recorded when the entry is written, kept through pruning and purge, and not hashed, in a batch's `entries` either (§3.5), so it is a hint: a consumer that verifies what it fetches (§10, §G.2) checks it against the revision before relying on it. Entries written before the server recorded it lack it.
+`schema`, on a `head` entry, a batch's included (one per resource, each on its head item), is the `$schema` of its revision's document (§6.1), absent where it has none and while the namespace is at E3, whatever the level it was written at. It is recorded when the entry is written, kept through pruning and purge, and not hashed, in a batch's `entries` either (§3.5), so it is a hint: a consumer that verifies what it fetches (§10, §G.2) checks it against the revision before relying on it. Entries written before the server recorded it lack it.
 
 -
 A single write's `head` or `tombstone` entry is derivable from its target: it hashes exactly `{ resource, kind, target }` (§3.5), and its `author`, `via` and `grant` are the target's (§5).
@@ -1753,7 +1768,7 @@ Pages carry the tag `heads:{ns}` (§8.3).
 It answers as that revision's `/heads` row for `{name}` says: the `302` for a `head`; for a `tombstone`, `410` as at the tombstone's `/rev/{id}` (§7.1); `404` where there is no row, or where `ns_id` isn't in the namespace's own chain (a base's is asked of the base). In a branch, `Location` is under the branch, read-through names included (§7.6).
 
 -
-It is one of the resource's URLs (§7 step 4, §C.2 item 5, §C.5): it needs `read` on the resource, judged on the revision the row names (§6.4.1), a failure answered as at that revision's `/rev/{id}`. A `purge` row answers `410` as the resource's other URLs do (§8.3), never `302`; a pruned target keeps its `302` (§8.6).
+It is one of the resource's URLs (§7 step 4, §C.2 item 5, §C.5): the read check for the URL, its rules on `/doc` set aside (§6.4.1 `read`), comes before `ns_id` and the row are looked up, as at `/r/{ns}/{name}/rev/{id}`; then it needs `read` on the resource, judged on the revision the row names (§6.4.1), a failure answered as at that revision's `/rev/{id}`. A `purge` row answers `410` as the resource's other URLs do (§8.3), never `302`; a pruned target keeps its `302` (§8.6).
 
 -
 Of edge grants, only a `/ns/{ns}` cookie covers it (§2.1); other readers send their grant in `Authorization` (§9).
@@ -2569,7 +2584,7 @@ To recreate from scratch, restore with a root `replace`, if namespace rules allo
 **Responses.** All `/r/{ns}/{name}/…` URLs then return `410`, before a `not_offered`. They do so once the caller passes the read check for that URL, its rules on `/doc` set aside (§6.4.1 `read`), or, for a write, step 1 of §6.2. Until then a read answers as for a resource the caller can't read (§7 step 4).
 
 -
-**CDN.** The CDN is purged by tag (§9), `heads:{ns}` included (§7.4), and `ns:{ns}` once a view of the namespace has been served (§7.9), never by id, in each branch a purge reaches too, or by the base's tags where §9 Branches allows.
+**CDN.** The CDN is purged by tag (§9), `heads:{ns}` included (§7.4), and `ns:{ns}` once a view of the namespace has been served (a request admitted under its prefix, §7.9), never by id, in each branch a purge reaches too, or by the base's tags where §9 Branches allows.
 
 -
 **Branches.** A purge propagates to the **same name in every branch** of the namespace, recursively, successor generations included, whether the branch reads it through or has its own chain for it.
@@ -2828,7 +2843,7 @@ The first rule whose `select` matches a resource applies. `select` is a name `pr
 | Response | Cache-Control | Tag (`Cache-Tag` / `Surrogate-Key`) |
 |---|---|---|
 | Head pointer (resource or namespace `302`, head `410`) | `public, max-age=0, s-maxage=1, stale-while-revalidate=5` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
-| Immutable (`/rev/{id}`, `/rev/{id}/log`, `/ns/{ns}/rev/{ns_id}`, its `/heads` pages and `/r/{name}` answers (also tagged `heads:{ns}`, §7.4), namespace log ranges (sealed ones may be sealed again with other bytes, §E.2.2), `/ns/{ns}/grants/{gid}` (`private` at E3, §C.3.1), `/blob/{bid}`, `/blob/{bid}/e/{e}` and their ranges) | `public, max-age=86400, s-maxage=31536000, immutable` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
+| Immutable (`/rev/{id}`, `/rev/{id}/log`, `/ns/{ns}/rev/{ns_id}`, its `/heads` pages and `/r/{name}` answers (also tagged `heads:{ns}`, §7.4), namespace log ranges (sealed ones may be sealed again with other bytes, §E.2.2), `/ns/{ns}/grants/{gid}` (`private, no-cache` at E3, §C.3.1), `/blob/{bid}`, `/blob/{bid}/e/{e}` and their ranges) | `public, max-age=86400, s-maxage=31536000, immutable` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
 | Short (unknown id `404`; at E3 a `not_offered` `/rev/{id}`, §7.1) | `public, max-age=5` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
 | Long (`410` of a purged resource or namespace, on a URL that isn't `no-store`, §8.3, §8.5) | `public, max-age=86400, s-maxage=31536000` | `ns:{ns}`, and `r:{ns}/{name}` for resources |
 | Pruned (`410` below a horizon) | `public, max-age=3600` | `r:{ns}/{name}`, `ns:{ns}` |
@@ -2866,7 +2881,13 @@ Once no cache its purges reach holds a branch's response without them, those cac
 **Private namespaces** (Addendum C §C.5):
 
 -
-**Downstream** responses carry `Cache-Control: private`, with a `max-age` no longer than their public class's.
+**Downstream** responses that aren't `no-store` carry `Cache-Control: private, no-cache`: a browser may store them, but revalidates before every reuse. A conditional read (§7.1) is answered `304` only where the answer its own grant or cookie gets now carries the validator it names, and otherwise as without the condition. A filtered answer (§7.9) carries no validator its unfiltered form or another view's has.
+
+  -
+A body that is ciphertext only (a JWE or a sealed blob, §E.2.2) and alike for every reader its URL admits carries `private` with a `max-age` no longer than its public class's instead, as opening it needs keys (§E.2.3). Those are a sealed revision or namespace document, a sealed grant (`/ns/{ns}/grants/{gid}`), a sealed or end-to-end blob, an end-to-end snapshot, the unfiltered namespace log's sealed ranges, and an index result sealed whole. Filtered answers (§7.9), a resource's log range or long-poll answer among them, stay `private, no-cache`.
+
+  -
+Neither retracts a copy a reader saved. Clients clear their cache at sign-out (§C.5.4, §11).
 
 -
 **Edge caching needs an edge that verifies an edge grant on every request** (§C.5):
@@ -2893,7 +2914,7 @@ The origin still authorises the read itself, from the forwarded cookie or grant 
 
 -
 
-**Without one** (no CDN, or a CDN that doesn't verify grants), every private response is therefore `no-store`. The origin is configured with which deployment it is in.
+**Without one** (no CDN, or a CDN that doesn't verify grants), every private response is therefore `CDN-Cache-Control: no-store`. The origin is configured with which deployment it is in.
 
 - **Making a namespace private**, or raising it to sealed, requires the origin to purge the tag `ns:{ns}`, which every tagged response of the namespace carries, with the configuration write. Copies already in browsers remain until their `max-age` expires.
 
@@ -2983,7 +3004,7 @@ In TOOLS.md.
 
 ## 12. Registries
 
-§12.1 (errors), §12.2 (limits) and §12.3 (namespace-document members) define what they list; where a §12.3 row states no shape, or only names a structure, the cited section gives it. The other registries are indexes: the cited section governs, and a row adds no requirement, so which query parameters an endpoint accepts is decided by §7 and the section defining the endpoint.
+§12.1 (errors), §12.2 (limits), §12.3 (namespace-document members) and §12.10 (algorithms) define what they list; where a §12.3 row states no shape, or only names a structure, the cited section gives it. The other registries are indexes: the cited section governs, and a row adds no requirement, so which query parameters an endpoint accepts is decided by §7 and the section defining the endpoint.
 
 ### 12.1 Errors
 
@@ -3187,6 +3208,7 @@ Headers this spec defines, and standard headers it gives a particular use.
 | `Cache-Control`, `CDN-Cache-Control`, `Surrogate-Control` | response | §9 |
 | `Cache-Tag`, `Surrogate-Key` | response: cache tags | §9 |
 | `Set-Cookie` | response: edge grants | §C.5.2, §C.5.4 |
+| `Clear-Site-Data` | response: `DELETE /edge-grants` | §C.5.4 |
 | `Vary`, `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`, `Access-Control-Expose-Headers`, `Access-Control-Max-Age`, `Access-Control-Allow-Credentials` | response: browsers | §7, §C.5.2 |
 | `X-Edge-Verified`, `X-Edge-Prefix` | edge to origin, the default names | §C.5.3 |
 | `X-Purge-Tags` | purge request to a self-hosted CDN, by convention | §9 |
@@ -3248,6 +3270,25 @@ Tags are `{kind}:{value}` (§9).
 | `x-ref` | schema keyword | §6.5 |
 | `x-index` | schema keyword (Addendum A) | §A.2 |
 
+### 12.10 Algorithms
+
+**Signatures.** Every signing key and signature names its `alg` (§C.3.1, §C.4, §C.8, §E.3.2); one of another `alg`, compared exactly, is refused as the citing section says. Lengths are of base64url without padding.
+
+| `alg` | Algorithm | JWK | `pub`, signature | Signs |
+|---|---|---|---|---|
+| `Ed25519` | Ed25519 (RFC 8032), verified strictly (`S < L`) | `OKP`: `crv: "Ed25519"`, `x` (RFC 8037) | 43, 86 characters | grants (§C.8), author signatures (§C.3.1), `keyring` entries (§E.3.2) |
+| `ML-DSA-65` | ML-DSA-65 (FIPS 204), pure, empty context | `AKP`: `alg`, `pub` (RFC 9964) | 2603, 4412 characters | author signatures and `keyring` entries; grants only in an encoding that carries it (§C.8, §C.9) |
+
+**Key encapsulation.** Every HPKE wrap (§E.2.3, §E.3.2, §G.5.1.1) uses the suite `hpke-base-0x647a-0x0001-0x0002`: base mode, X-Wing (`0x647a`), HKDF-SHA256 (`0x0001`), AES-256-GCM (`0x0002`).
+
+-
+X-Wing is draft-connolly-cfrg-xwing-kem-11's, which WebCrypto calls `MLKEM768-X25519`. Its private key is a 32-byte seed that SHAKE256 expands to 96 bytes, ML-KEM-768's `d` and `z` then the X25519 key.
+
+-
+Its public key is ML-KEM-768's 1184 bytes then X25519's 32 (1216), its encapsulated key ML-KEM's 1088-byte ciphertext then the ephemeral X25519 key (1120), and its shared secret `SHA3-256(ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ 5c2e2f2f5e5c)`.
+
+**Sizes.** An `enc` takes about 1.7 KB of a grant and an `ML-DSA-65` signer about 2.7 KB, against `grantSize` (§12.2); in `Authorization` a grant takes 4/3 of that, and front ends often cap a header field at 8 KiB. A `keyring` entry (§E.3.2) takes about 1.8 KB with an `Ed25519` `sig` and 6.1 KB with an `ML-DSA-65` one, against `patchSetSize` per write and `documentSize` in all: at the defaults, about 145 or 42 entries a write and 580 or 170 in all. A deployment using E3 raises them, or an admin splits a rotation over several writes and drops entries of epochs no reader needs.
+
 ---
 
 ## 13. Open questions
@@ -3296,7 +3337,8 @@ A **grant** is a signed token presented as `Authorization: Bearer <grant>`. It c
 
 ```
 // root block, signed by key "kid"
-{ "kid": "ops-2026", "sub": "user:bob", "groups": ["match-desk"],
+{ "kid": "ops-2026", "aud": "https://cms.example",
+  "sub": "user:bob", "groups": ["match-desk"],
   "roles": ["desk"], "attrs": { "regions": ["se", "no"] },
   "ns": ["matches", "docs"], "can": ["read", "append"],
   "nbf": "2026-10-04T08:00:00Z", "exp": "2026-10-05T00:00:00Z",
@@ -3312,6 +3354,9 @@ A **grant** is a signed token presented as `Authorization: Bearer <grant>`. It c
 
 -
 `kid`: the signing key's id in the namespace document
+
+-
+`aud`: in the root block only, a string: the canonical origin of the deployment the grant is for, exactly as its `GET /` gives it (§7, §C.3), checked as §C.2 and §C.6 say. A string of any other form simply names another deployment
 
 -
 `sub`, `groups`: the principal's identity, taken from the **root block only**
@@ -3341,11 +3386,15 @@ A **grant** is a signed token presented as `Authorization: Bearer <grant>`. It c
 `signers`: in the root block only, the principal's signing keys (§C.3.1)
 
 -
-`enc`: in the root block only, the principal's X25519 public key that keys are wrapped to (§E.2.3); one of another form is `401`
+`enc`: in the root block only, the principal's X-Wing public key that keys are wrapped to (§E.2.3); one of another form is `401`
 
 -
 
-**Narrowing only restricts.** A narrowing block may reduce `ns`, `can` and `roles`, set a later `nbf` or an earlier `exp`, and add `rules` and a `via`. It carries no other member, and one it leaves out restricts nothing. A root block MUST carry `kid`, `sub`, `ns` and `exp`, and only members listed above for it. A block that breaks this makes the grant invalid (`401`); values that don't narrow, other than `"*"`, restrict nothing more (§C.2). In `ns`, `"*"` is `401` in a narrowing block, an operator grant's included, and in a root block no operator key signs (§C.4).
+**Narrowing only restricts.** A narrowing block may reduce `ns`, `can` and `roles`, set a later `nbf` or an earlier `exp`, and add `rules` and a `via`. It carries no other member, and one it leaves out restricts nothing. A root block MUST carry `kid`, `aud` (but as Grants from before `aud` allows), `sub`, `ns` and `exp`, and only members listed above for it. A block that breaks this makes the grant invalid (`401`); values that don't narrow, other than `"*"`, restrict nothing more (§C.2). In `ns`, `"*"` is `401` in a narrowing block, an operator grant's included, and in a root block no operator key signs (§C.4).
+
+-
+
+**Grants from before `aud`.** A deployment that accepted grants under an earlier draft MAY, after upgrading to v0.93, accept a root block without `aud` as if it carried its own, logging each. Its upgrade time is when it first ran v0.93 or later, recorded once. This lasts until a configured end no later than that time plus the longest `maxTtl` its keys then in force had, and only for a grant whose key was then in force with a `maxTtl` (§C.4), its `exp` no later than that time plus that `maxTtl`. An edge grant exchanged for one expires by then. Its services follow the same end, none of their own. A root block whose `aud` is present and isn't the deployment's is always `401`. After the end this has no effect.
 
 -
 
@@ -3421,7 +3470,7 @@ first, without verifying anything, these request-shape errors (§6.2), in this o
 ```
 - `grantSize` (`413`, §C.8);
 
-- blocks that can't be parsed or break the forms of §C.1 and §C.8 (`401`);
+- blocks that can't be parsed or break the forms of §C.1 and §C.8, or a root `aud` that isn't the deployment's canonical origin, a service's being the one it serves (`401`, §C.6);
 
 - `rulesPerGrant` (`413`);
 
@@ -3452,7 +3501,7 @@ revocation (§C.4)
 
 the key's scope, including `can`, `sub`, `maxTtl`, `groups`, `roles`, `attrs` and `readScope`, in that order. A grant that fails any of them, as one that breaks `readScope` (§2.1 Fixes `/resource`) does, is `403` on every request that doesn't ignore the grant, writes included, but `404` for a read of a resource in a private namespace (§7 step 4)
 
-Failures are `401` when there is no usable grant: missing, malformed, badly signed, revoked, expired, or not yet valid (`nbf`). They are `403` when a valid grant doesn't allow the request.
+Failures are `401` when there is no usable grant: missing, malformed, for another deployment (`aud`), badly signed, revoked, expired, or not yet valid (`nbf`). They are `403` when a valid grant doesn't allow the request.
 
 -
 
@@ -3540,7 +3589,7 @@ This guard runs first at step 6, after any namespace-document validation (§7.4)
 **Stored grant form.** The server stores each grant in a **non-bearer** form that no longer verifies as a credential (§C.8).
 
 -
-**Optional author signatures.** A client MAY sign `sha256("patchlog-sig-v2\n" ‖ origin ‖ 0x0A ‖ ns ‖ 0x0A ‖ name ‖ 0x0A ‖ bytes(parent) ‖ 0x0A ‖ canonical(patches))` with its own key and send `Signature: <alg>:<kid>:<sig>`. `origin` is the deployment's canonical origin in RFC 6454 ASCII serialisation (`scheme://host[:port]`, the scheme `https` or `http`, lowercase, default port omitted), as published at `GET /` (§7).
+**Optional author signatures.** A client MAY sign `sha256("patchlog-sig-v2\n" ‖ origin ‖ 0x0A ‖ ns ‖ 0x0A ‖ name ‖ 0x0A ‖ bytes(parent) ‖ 0x0A ‖ canonical(patches))` with its own key and send `Signature: <alg>:<kid>:<sig>`. `origin` is the deployment's canonical origin in RFC 6454 ASCII serialisation (`scheme://host[:port]`, the scheme `https`, or `http` on loopback or for a declared network only (§7 Transport), lowercase, default port omitted), as published at `GET /` (§7).
 
   -
 The input is the **full** digest.
@@ -3571,10 +3620,10 @@ or a deployment operator key in force at its `created` time (§C.4);
 the namespace log for a namespace key, or the deployment's operator key history (§C.4) for an operator key.
 
 -
-**Signer keys live in grants.** A root block may list `signers: [{ "kid", "alg", "pub" }]`, with `alg: "Ed25519"` and `pub` the public key in base64url.
+**Signer keys live in grants.** A root block may list `signers: [{ "kid", "alg", "pub" }]`, with `alg` one of §12.10 and `pub` the public key in base64url.
 
   -
-`kid`s are unique within `signers` and contain no `:`. `pub` and the `<sig>` of a signature are base64url without padding (43 and 86 characters). An entry that breaks these rules, or has any other member or `alg`, makes the grant invalid (`401`).
+`kid`s are unique within `signers` and contain no `:`. `pub` and the `<sig>` of a signature are base64url without padding, of the lengths §12.10 gives their `alg`. An entry that breaks these rules, or has any other member or `alg`, makes the grant invalid (`401`).
 
   -
 Issuers MUST list a key only after the principal has proved possession of it, and MUST NOT list one `pub` for two subjects.
@@ -3592,7 +3641,7 @@ Narrowing blocks MUST NOT carry `signers` (`401`), and namespace documents can't
 **The parent** in the input is the one the write's precondition names: its `If-Match` id, empty for a create, and in a batch the item's `ifMatch` (empty with `ifNoneMatch`) for its first step and the previous step's id for each later one. A write without a usable precondition isn't checked here.
 
   -
-A `Signature` header or step member that isn't `<alg>:<kid>:<sig>` with an 86-character base64url `<sig>` is `400` (`bad_input`), as a request-shape error.
+A `Signature` header or step member that isn't `<alg>:<kid>:<sig>` with a base64url `<sig>` of a length §12.10 gives (86 or 4412 characters) is `400` (`bad_input`), as a request-shape error.
 
   -
 **Retries.** An idempotent retry (§7.2) answers the entry as first recorded, whatever well-formed signature it carries or lacks, even after `required` was turned on.
@@ -3625,10 +3674,10 @@ It serves the grants recorded by namespace log entries of this namespace and, in
 As everyone has unrestricted `read` of a public namespace, issuers keep the `groups` and `attrs` of grants for public namespaces to what may be public.
 
   -
-Sealed namespaces seal it as §E.2.2 says, a grant recorded only by a branch's base under the branch's current epoch. End-to-end namespaces serve it in the clear (§E.4), with `Cache-Control: private` instead of the immutable class (§9), and `no-store` for shared caches (`CDN-Cache-Control`, `Surrogate-Control`).
+Sealed namespaces seal it as §E.2.2 says, a grant recorded only by a branch's base under the branch's current epoch. End-to-end namespaces serve it in the clear (§E.4), with `Cache-Control: private, no-cache` instead of the immutable class (§9), and `no-store` for shared caches (`CDN-Cache-Control`, `Surrogate-Control`).
 
 -
-**Verifiers** follow the chain with the namespace document's history, and in a branch its bases' too (from their logs, or the key entries a bundle carries) and the operator key history. Verifiers don't check `revoked` (§C.4): a later revocation doesn't unsign history. A signature that fails, or whose chain can't be completed, is reported as such, and says nothing about the content (invariant 4).
+**Verifiers** follow the chain with the namespace document's history, and in a branch its bases' too (from their logs, or the key entries a bundle carries) and the operator key history. Verifiers don't check `revoked` (§C.4) or `aud`: a later revocation doesn't unsign history, and the signing input binds the origin (§C.3). A signature that fails, or whose chain can't be completed, is reported as such, and says nothing about the content (invariant 4).
 
 ## C.4 Keys, scopes and revocation
 
@@ -3640,7 +3689,7 @@ Sealed namespaces seal it as §E.2.2 says, a grant recorded only by a branch's b
 `kid`, unique within `keys`;
 
 -
-`alg: "Ed25519"`;
+`alg: "Ed25519"`, the one algorithm grants carry (§C.8, §12.10);
 
 -
 `pub`, the public key in base64url without padding (43 characters);
@@ -3726,7 +3775,7 @@ Under an operator grant, a forced purge and `GET /ns/{ns}/principal` answer `404
 **Operator key history.** A deployment publishes its operator keys as a JWK Set (RFC 7517) at the `jwks_uri` it gives at `GET /` (§7), by default `/.well-known/patchlog-keys`; verifiers take the URI from `GET /` rather than guess. Only a `200` whose body is a JWK Set with a `keys` array is a read of the history; anything else is a failed read, never an empty history.
 
 -
-Each key is an OKP Ed25519 JWK with `kid` and `use: "sig"`, plus `"patchlog": { "from", "until"? }`, the RFC 3339 period it was in force. The set is served as `application/jwk-set+json`, publicly cached for minutes, e.g. `public, max-age=300`.
+Each key is an OKP Ed25519 JWK with `kid`, `use: "sig"` and `alg: "Ed25519"` (§12.10), plus `"patchlog": { "from", "until"? }`, the RFC 3339 period it was in force. Grants that a key with another `alg`, or none, would sign are `401`. The set is served as `application/jwk-set+json`, publicly cached for minutes, e.g. `public, max-age=300`.
 
 -
 `from` MUST be no later than the first entry written under a grant the key signed; a deployment publishing a key it already used gives the time it was configured, or else of the deployment's first entry. A key authorises only within its period: grants it signed are refused (`401`) before its `from` and after its `until`, and verify only for revisions created within it. An operator grant is revoked everywhere only by ending its key's period with `until`, so operator grants are kept short.
@@ -3739,6 +3788,10 @@ It lists no namespace keys.
 
 -
 Trust in it rests on TLS and the origin, unless a verifier pins operator keys obtained out of band.
+
+-
+
+**Key lifetimes.** Until grants are post-quantum (§C.9), a key may one day be recovered from its public half. Operator key periods SHOULD end (`until`) within months, namespace keys SHOULD be replaced as often, and `maxTtl`s SHOULD be short, so that a key recovered later signs nothing still accepted; TLS as §7 recommends.
 
 ## C.5 Reading
 
@@ -3783,8 +3836,8 @@ Otherwise a reader limited to some documents follows them through a filtering pr
 - **Two ways.** Read rules may test `/doc`: the origin judges them per revision (§C.2 item 5), and a reader they limit follows the namespace through §7.9. Or an **issuer** that follows the namespace evaluates the policy per document and issues grants fixed to the resources that pass, with `nbf`/`exp` for time windows, which edges can serve from cache (§C.5.2). "Readers see matches in their own regions" becomes a role rule `{ "op": "compare", "path": "/doc/region", "in": { "path": "/principal/attrs/regions" } }`, or issued grants:
 
 ```
-{ "kid": "access-01", "sub": "user:li", "attrs": { "regions": ["se"] },
-  "ns": ["matches"], "can": ["read"],
+{ "kid": "access-01", "aud": "https://cms.example", "sub": "user:li",
+  "attrs": { "regions": ["se"] }, "ns": ["matches"], "can": ["read"],
   "nbf": "2026-10-04T18:00:00Z", "exp": "2026-10-04T18:15:00Z",      // embargo lifts at 18:00
   "rules": [ { "op": "test", "path": "/resource", "value": "derby" } ] }
 ```
@@ -3897,7 +3950,7 @@ the origin's for the core edge prefixes (§2.1);
 -
 a service's for prefixes under a root of its own, which never overlaps `/r/` or `/ns/`.
 
-Origins and edges SHOULD accept several keys at once and mint with the newest. A key is rotated by adding the next one, to edges before the minter, and dropping the old one once its cookies have expired.
+Keys are never shared between deployments, so a cookie, like a grant (`aud`, §C.1), holds only at its own. Origins and edges SHOULD accept several keys at once and mint with the newest. A key is rotated by adding the next one, to edges before the minter, and dropping the old one once its cookies have expired.
 
 -
 
@@ -3951,7 +4004,7 @@ One covering cookie is enough. A request that fails any check is forwarded witho
 
 ### C.5.4 Withdrawing edge grants
 
-`DELETE /edge-grants?prefix=…`, `prefix` repeatable and taken from the `prefixes` issuance returned, answers `204`, `no-store`, with an expired `Set-Cookie` of the same name and attributes for each prefix named, once even if it is named twice.
+`DELETE /edge-grants?prefix=…`, `prefix` repeatable and taken from the `prefixes` issuance returned, answers `204`, `no-store`, with an expired `Set-Cookie` of the same name and attributes for each prefix named, once even if it is named twice, and `Clear-Site-Data: "cache"`, so a browser that applies it also drops its stored responses from that origin (§9); clients don't rely on it (TOOLS §11).
 
 -
 A request without `prefix`, or with one that isn't an edge prefix (§2.1), is `400` (`bad_input`).
@@ -3969,7 +4022,7 @@ A client calls it at sign-out, or before another user signs in on the same brows
 
 -
 
-**Services verify as the origin does.** A service that verifies grants locally applies keys, scopes, revocations, `grantSize` and `rulesPerGrant` exactly as §C.2 does, `readScope` included.
+**Services verify as the origin does.** A service that verifies grants locally applies keys, scopes, revocations, `grantSize` and `rulesPerGrant` exactly as §C.2 does, `readScope` included, and `aud` against the canonical origin of the deployment it serves.
 
 -
 
@@ -4044,7 +4097,13 @@ Grants are Biscuit v3 tokens: chains of signed blocks to which any **holder** ca
 A block with anything else (other facts, rules, checks, scopes, public keys, a non-empty context, or a symbol it adds that its own fact doesn't use), a third-party block, or a signature not over Biscuit's version 1 payload makes the token invalid (`401`).
 
   -
-Biscuit's Datalog is not evaluated. The server verifies the signature chain with a Biscuit library, extracts the JSON blocks and applies §C.2 to them, with validity times from the blocks' `nbf` and `exp`.
+Biscuit's Datalog is not evaluated. Whoever checks a grant verifies the signature chain with a Biscuit implementation (a library, or one of just this subset), extracts the JSON blocks and applies §C.2 to them, with validity times from the blocks' `nbf` and `exp`, never a Biscuit authorizer, which finds no checks and so would ignore every narrowing block.
+
+  -
+A library that signs a new token's authority block over version 0 can still verify and narrow grants, but can't mint them.
+
+-
+**Block version.** Blocks are minted at Biscuit version 3. A verifier accepts any version Biscuit defines, refusing a block by what it carries (above), not by its version.
 
 -
 **Keys.** Every signature in the token is Ed25519, including the ephemeral keys that sign narrowing blocks, verified strictly (RFC 8032, with `S < L`). A token using any other algorithm is `401`. The root key is named by `kid` inside the root block, not by Biscuit's numeric `rootKeyId`. A wrong `kid` fails verification like any bad signature.
@@ -4059,9 +4118,33 @@ Biscuit's Datalog is not evaluated. The server verifies the signature chain with
 **Stored form** (§C.3). The server stores the authority block with its signature and next key, without the other blocks or the token's `proof`. Its signature can still be checked.
 
 -
-**Transport.** `Authorization: Bearer <token>`, the token as Biscuit's URL-safe base64, with or without the `biscuit:` prefix. Any other `Authorization` field is a malformed grant (`401`). `grantSize` (§6.6), counted in decoded bytes, and `rulesPerGrant` are `413` (`code: "limit"`), checked as §C.2 item 1 orders them on every request that doesn't ignore the grant (§7).
+**Transport.** `Authorization: Bearer <token>`, the token as Biscuit's URL-safe base64, with or without the `biscuit:` prefix, over TLS as §7 Transport requires. Any other `Authorization` field is a malformed grant (`401`). `grantSize` (§6.6), counted in decoded bytes, and `rulesPerGrant` are `413` (`code: "limit"`), checked as §C.2 item 1 orders them on every request that doesn't ignore the grant (§7).
+
+-
+**Other encodings.** Biscuit v3 is the one encoding defined. Any other must give:
+
+  -
+an append-only chain of signed blocks, each carrying exactly one block of §C.1 as its canonical JSON, none of which can be removed, reordered or altered;
+
+  -
+narrowing by any holder, offline;
+
+  -
+verification of every block from public keys alone (§C.1);
+
+  -
+an `alg` (§12.10) for every key, the ephemeral ones that sign narrowing blocks included;
+
+  -
+sealing, after which no block can be added;
+
+  -
+a revocation id per block (§C.4), and a stored form of the authority block whose signature can still be checked but which no longer verifies as a credential (§C.3).
 
 ## C.9 Open questions
+
+-
+**Post-quantum grants.** Grants stay Ed25519 while Biscuit's are; a post-quantum encoding will follow Biscuit's choice or, failing that, be a patchlog encoding meeting §C.8's list, with `ML-DSA-65` keys (§12.10).
 
 -
 Should revocation lists be shared across unrelated namespaces, e.g. per issuer? A base's already reach its branches (§C.4).
@@ -4250,7 +4333,7 @@ The epoch in force at a namespace entry is the `encryption.epoch` of the namespa
 
 -
 
-**Stored once, served forever.** Sealed bytes for a revision, a document, a resource log entry or a grant are produced once, stored, and served identically forever, so `304`s and caching work as without sealing. A sealed revision or namespace document has `ETag: "{id}.{e}"`, as a sealed blob does (§7).
+**Stored once, served forever.** Sealed bytes for a revision, a document, a resource log entry or a grant are produced once, stored, and served identically forever, so `304`s and caching work as without sealing. A row an earlier draft sealed MAY be converted instead (Reading this spec), if the resource's cache tags are purged before the converted bytes are served, and a conditional read naming the row's `ETag` gets the converted bytes (`200`), never `304`, so that no cache keeps the old bytes as current, a browser's included. A sealed revision or namespace document has `ETag: "{id}.{e}"`, as a sealed blob does (§7).
 
 -
 Namespace log ranges (§7.4) are the exception. A deployment MAY keep only some, oldest evicted first, and seal an evicted range again on request, with fresh bytes, under the `K_n` and `pad` setting current then, from the same plaintext.
@@ -4427,28 +4510,28 @@ They reach back no more than that base's `historyEpochs` at `at` before its epoc
 **Wrapping.** Keys are wrapped to `enc` with HPKE's single-shot Seal and Open (RFC 9180, section 6.1).
 
   -
-`enc` is an X25519 public key as a JWK of only `kty: "OKP"`, `crv: "X25519"` and `x`, its 32 bytes in base64url without padding (43 characters), in the grant's root block. An `enc` of another form, or in a narrowing block, is `401` (§C.1). A grant without one is answered as **Responses** says.
+`enc` is an X-Wing public key (§12.10) as a JWK of only `kty: "AKP"`, `alg: "MLKEM768-X25519"` and `pub`, its 1216 bytes in base64url without padding (1622 characters), in the grant's root block. An `enc` of another form, or in a narrowing block, is `401` (§C.1), and so, at `/keys`, is one whose ML-KEM-768 key fails FIPS 203's encapsulation key check (section 7.2); no client wraps to one either. A grant without one is answered as **Responses** says.
 
   -
-HPKE runs in base mode (auth mode for `keyring` entries, §E.3.2), with the suite DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM, and an empty `aad`.
+HPKE runs in base mode, for `keyring` entries too (§E.3.2), with the suite X-Wing (`0x647a`), HKDF-SHA256 (`0x0001`) and AES-256-GCM (`0x0002`) of §12.10, and an empty `aad`.
 
   -
 The plaintext is the key's 32 bytes, and the `info` is `"patchlog-key-v1" ‖ 0x0A ‖ kid ‖ 0x0A ‖ name`, with `name` empty for `K_e` and `view:{view}` for a `K_view`, which no resource name can be (§3.6).
 
   -
-`wrapped` is HPKE's 32-byte encapsulated key followed by the ciphertext.
+`wrapped` is HPKE's 1120-byte encapsulated key followed by the ciphertext, 1168 bytes in all.
 
   -
-A public key's thumbprint is its JWK's RFC 7638 SHA-256 thumbprint.
+A public key's thumbprint is its JWK's RFC 7638 SHA-256 thumbprint, over the members RFC 9964 requires of an `AKP` key (`alg`, `kty`, `pub`) or RFC 8037 of an `OKP` one (`crv`, `kty`, `x`).
 
   -
 Both `wrapped` and the thumbprint are base64url without padding.
 
 -
-**Responses** are `{ "epoch", "level", "pad", "keys": [{ "kid", "name"?, "view"?, "from"?, "wrapped" }] }`, `Cache-Control: no-store`.
+**Responses** are `{ "epoch", "level", "pad", "keys": [{ "kid", "name"?, "view"?, "from"?, "alg"?, "sig"?, "wrapped" }] }`, `Cache-Control: no-store`.
 
   -
-`name` is there for a `K_r`, `view` for a `K_view`, and `from` for a keyring entry (§E.3.2).
+`name` is there for a `K_r`, `view` for a `K_view`, and `from`, `alg` and `sig` for a keyring entry, as stored (§E.3.2).
 
   -
 `epoch` is the current epoch.
@@ -4465,7 +4548,7 @@ A request draws a token from `exchangeRate` (§6.6), as `/edge-grants` does.
 ### E.2.4 Revocation, honestly
 
 -
-**Future content.** Revoking or narrowing read access means rotating the epoch of the namespace and, recursively, of its branches, which the base's `*` keys can do (§7.6); the revoked reader gets no keys for the new epochs, so can't read what is written afterwards.
+**Future content.** Revoking or narrowing read access means rotating the epoch of the namespace and, recursively, of its branches, which the base's `*` keys can do (§7.6); the revoked reader gets no keys for the new epochs, so can't read what is written afterwards. At E3 only the server reports the epoch in force and relays the `keyring` (§E.2.3), so it can keep writers on a revoked reader's epoch; a writer that must rule this out learns of rotations from the key holder too.
 
 -
 **Past content.** What was sealed under epochs the reader already held stays readable to them, from their copies or the CDN's.
@@ -4621,19 +4704,22 @@ Invariant 3 becomes a property checked by readers rather than enforced by the ga
 **Keys.** Key distribution uses §E.2.3, except that the server only relays **wrapped** keys.
 
   -
-Epoch keys are wrapped per recipient public key by a key-holding admin client, as in §E.2.3 but in HPKE auth mode under the admin's X25519 key. They are stored in the namespace's `keyring` resource.
+Epoch keys are wrapped per recipient public key by a key-holding admin client, as in §E.2.3, and each wrap is signed with the admin's signing key. They are stored in the namespace's `keyring` resource.
 
     -
-Its document is `{ "keys": [{ "kid": "{ns}#{e}", "to", "from", "wrapped" }] }`, with no other members but a `$nonce` (§C.7), new random bits on every write that carries one; the server checks only its form.
+Its document is `{ "keys": [{ "kid": "{ns}#{e}", "to", "from", "alg", "wrapped", "sig" }] }`, with no other members but a `$nonce` (§C.7), new random bits on every write that carries one; the server checks only its form.
 
     -
-Each entry has only these members: `kid` naming this namespace and an epoch no later than `encryption.epoch`, `to` and `from` the thumbprints (§E.2.3) of the recipient and of the admin's key, and `wrapped` 80 bytes (§E.2.3).
+Each entry has only these members: `kid` naming this namespace and an epoch no later than `encryption.epoch`; `to`, the thumbprint of the recipient's `enc`, and `from`, of the admin's signing key as its JWK (§E.2.3, §12.10); `alg`, that key's (§12.10); `wrapped`, 1168 bytes (§E.2.3); and `sig`, of its `alg`'s length (§12.10).
 
     -
-No two entries are for one `kid` and `to`. A document that breaks this or the two rules above is `422` (`invalid`), so a branch's first `keyring` write drops the entries it reads through.
+`sig` signs the 32 bytes of `sha256("patchlog-keyring-v1" ‖ 0x0A ‖ c)`, `c` the entry's canonical JSON (§3.1) without `sig`, so it binds the namespace and epoch, the recipient, the signer and the wrapped key with its encapsulation.
 
     -
-A client opens and seals only under a key whose `from` it trusts to distribute keys, configured out of band with that key's public key: anyone can wrap to a thumbprint, the server included.
+No two entries are for one `kid` and `to`. A document that breaks this or the form above is `422` (`invalid`), so a branch's first `keyring` write drops the entries it reads through.
+
+    -
+A client opens and seals only under a key whose `sig` verifies under a signing key it trusts to distribute keys at this deployment for the namespace the entry's `kid` names, or for every namespace of the deployment, which `from` names, configured out of band with its public key and `alg`, the entry's `alg` being that one: anyone can wrap to a thumbprint, the server included.
 
     -
 The `keyring` is written in plaintext, and checked and pruned as outside E3, without `snapshot` (§6.2, §8.6). Rules on `/resource` (§6.4) decide who may write it.
@@ -4687,6 +4773,9 @@ Should E3 let clients reveal a **plaintext `writes` list** beside the sealed pat
 -
 Should `view` digests (§7.9) be fixed byte for byte, so that an index could seal a whole response for a partial reader under a key its `K_view` gives, aggregates included (§E.2.6)?
 
+-
+Should a second HPKE suite, with ML-KEM-1024 (`0x0042`), serve deployments that must meet CNSA 2.0? X-Wing is the one suite now (§12.10).
+
 ---
 
 # Addendum G — Federation and portability (optional)
@@ -4724,7 +4813,7 @@ Its hooks in the core are in §3.5, §6.5, §7, §7.5 and §8.6.
 -
 **Names are stable across environments.** Keep them the same everywhere (§11.1), and let the origin say which environment it is.
 
-**Purges follow imports.** A namespace imported from another deployment, as full history or snapshots, records that deployment's origin in its import batches' `source` (§7.5, §G.4.4). Its operator may trust that origin and name the principals that import from it. Any writer can assert a `source` (§7.5), so only import batches whose `author` is such a principal count (§7.2), whenever written, under a grant that could `purge` the names they write when written (§C.2). Its deployment SHOULD then follow that origin's namespace log from the first such batch's `source.at`, and apply each `purge` there of a name such a batch wrote, and each `purge-ns`, or a `410` `purged` from that log (§8.5), to every such name, as §8.3 does locally: its own chains for the name, its upstream namespace's (§G.4.4), its branches and its cache tags. Once the deployment has applied a `purge-ns` or its `410`, in any of its namespaces, a later batch that counts and names that namespace in `source` is `410` (`purged`) in all of them, as for a local one (§7.5), even after the one that followed is purged. It writes these entries itself (§7.4); one that §6.1 refuses as `in_use` waits for an operator.
+**Purges follow imports.** A namespace imported from another deployment, as full history or snapshots, records that deployment's origin in its import batches' `source` (§7.5, §G.4.4). Its operator may trust that origin and name the principals that import from it. Any writer can assert a `source` (§7.5), so only import batches whose `author` is such a principal count (§7.2), whenever written, under a grant that could `purge` the names they write when written (§C.2, its `aud` unchecked as by verifiers, §C.3.1). Its deployment SHOULD then follow that origin's namespace log from the first such batch's `source.at`, and apply each `purge` there of a name such a batch wrote, and each `purge-ns`, or a `410` `purged` from that log (§8.5), to every such name, as §8.3 does locally: its own chains for the name, its upstream namespace's (§G.4.4), its branches and its cache tags. Once the deployment has applied a `purge-ns` or its `410`, in any of its namespaces, a later batch that counts and names that namespace in `source` is `410` (`purged`) in all of them, as for a local one (§7.5), even after the one that followed is purged. It writes these entries itself (§7.4); one that §6.1 refuses as `in_use` waits for an operator.
 
 ## G.2 External consumers
 
@@ -4887,14 +4976,14 @@ A sealed bundle (`application/vnd.patchlog.sealed-bundle+jsonl`) encrypts a bund
 
 ```
 { "sealedBundle": 1, "id": "",
-  "recipients": [ { "kid": "", "suite": "hpke-base-0x0020-0x0001-0x0002", "wrapped": "" } ] }
+  "recipients": [ { "kid": "", "suite": "hpke-base-0x647a-0x0001-0x0002", "wrapped": "" } ] }
 
 …
 ```
 
 -
 
-**Envelope line.** `id` is 128 random bits, base64url without padding. The content key `K_b` is 256 random bits, wrapped for each recipient as keys are in §E.2.3, but with the `info` `"patchlog-bundle-v1" ‖ 0x0A ‖ id`, `id` as its 22 ASCII characters. A recipient's `kid` is its thumbprint (§E.2.3).
+**Envelope line.** `id` is 128 random bits, base64url without padding. The content key `K_b` is 256 random bits, wrapped for each recipient as keys are in §E.2.3, but with the `info` `"patchlog-bundle-v1" ‖ 0x0A ‖ id`, `id` as its 22 ASCII characters. A recipient's `kid` is its thumbprint (§E.2.3), and its `suite` names that HPKE suite (§12.10); a reader skips a recipient with another `suite`, which doesn't make the envelope malformed, and a bundle with no recipient it can open can't be opened.
 
 -
 
@@ -4942,7 +5031,7 @@ Should bundles carry namespace configuration (roles, rules, limits, `schemaReads
 Absolute pinned references, in `$schema` (§13) and `x-ref`, so a bundle can point back at its origin instead of carrying schemas.
 
 -
-Signed bundles, covering the header and every line.
+Signed bundles, covering the header and every line, under a key of an `alg` of §12.10.
 
 -
 A namespace flag such as `export: false`, a policy statement that well-behaved deployments respect.
@@ -4951,7 +5040,7 @@ A namespace flag such as `export: false`, a policy statement that well-behaved d
 
 # Addendum I — Test vectors (normative)
 
-Values that §1 requires implementations to agree on byte for byte, each computed by the reference implementation and recomputed independently from the text, unless its section says it awaits the reference's confirmation. IVs and other random values are fixed for reproducibility. Byte strings are hex unless marked otherwise, and JSON is in canonical form (§3.1). A conforming implementation reproduces every value here for each part it implements, and rejects every input marked as rejected. An input marked illustrative or as a test only, such as I.9's lines, is a byte input only, not content a conforming deployment writes or accepts.
+Values that §1 requires implementations to agree on byte for byte, each computed by the reference implementation and recomputed independently from the text, unless §I.28 says it is a construction from the text. IVs and other random values are fixed for reproducibility. Byte strings are hex unless marked otherwise, and JSON is in canonical form (§3.1). A conforming implementation reproduces every value here for each part it implements, and rejects every input marked as rejected. An input marked illustrative or as a test only, such as I.9's lines, is a byte input only, not content a conforming deployment writes or accepts.
 
 ## I.1 Canonical JSON (§3.1)
 
@@ -5015,10 +5104,10 @@ For the 15 bytes `hello patchlog\n` with `type` `text/plain`:
 Root block:
 
 ```
-{"can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}
+{"aud":"https://cms.example","can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}
 ```
 
-Grant id: `15swdvi5nbnlkv76v7y6k77h52atov6ru`.
+Grant id: `17yphznwrcb5vxbfnjvdeo77q5w5nakmy`.
 
 Signing input for `origin` `https://cms.example`, `ns` `matches`, `name` `derby`, parent `g` and `patches₂`:
 
@@ -5032,6 +5121,14 @@ The Ed25519 signature (RFC 8032) over the 32 raw bytes of that digest verifies u
 ```
 Ed25519:key-1:Zdm2HSg4Fefj9ZaOYm2nYdW7xyLjKc_6T8CruK76EDEL_H6rnZd_sKdQrlevjtIQDGpiudAJjyHigradmHXXCA
 ```
+
+An `ML-DSA-65` signer (FIPS 204) of seed ξ `e0 e1 … ff`, listed under `kid` `key-2`, has a 1952-byte `pub` (sha-256 `038ac795d20158e76eb81acff2c81c3350140ef26504e9627b2e1d460d03d8d5`). Its signature over the same 32 bytes, deterministic (`rnd` 32 zero bytes, for this test only) with the empty context, is 3309 bytes (sha-256 `ac61cada3fb410c0cd9c1bf4ae8ae4a371e6d0e4e3f734383ea1428b8f320e64`), 4412 characters in the header:
+
+```
+ML-DSA-65:key-2:EOS4x4hRILAzX3gM…
+```
+
+A signer `ML-DSA-65` whose `pub` has 43 characters makes the grant invalid (`401`, §C.3.1).
 
 A tombstone's signature uses the ASCII bytes `tombstone` in place of `canonical(patches)`.
 
@@ -5142,27 +5239,35 @@ With escapes, `{"esc":"\"\\\/\b\f\n\r\t\u0000\u001f\u007f\u2028\ud83d\ude00\u00e
 
 ## I.12 Wrapped keys (§E.2.3, §E.3.2, §G.5.1.1)
 
-X25519 keys and their JWK thumbprints:
+The recipient is the X-Wing key (§12.10) of seed `20 21 … 3f`, as draft-connolly-cfrg-xwing-kem-11's `GenerateKeyPairDerand` makes it, and the admin's signing key the Ed25519 key of seed `40 41 … 5f`:
 
-| Private key | `x` | Thumbprint |
+| Private key | Public key | Thumbprint |
 |---|---|---|
-| `20 21 … 3f`, recipient | `NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ` | `5_RYhfysTyU1BDBnv9LSpAGNHJ_A1_UesBCKoRG370E` |
-| `40 41 … 5f`, admin | `eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo` | `YKbZ9qRn_duml9RTz_7p5FNztMst4VCEVI2fzJCu4TE` |
-| `60 61 … 7f`, ephemeral | `Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS8` | — |
+| `20 21 … 3f`, recipient | `pub`, 1216 bytes, sha-256 `a1f324bc0701f1234fbba7b11901023b3644f3bb8c6eb4ee4368d7e859eb6228` | `Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0` |
+| `40 41 … 5f`, admin | `x` `JUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0` | `WeVHjIQTOLKu-P74oC-WL-MNn_sLM5CvrzuMjDFC3-s` |
 
-HPKE seals to the recipient with the ephemeral key, `enc` `675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f`, and in auth mode under the admin's key; the plaintexts are I.7's `K_e`, `K_r` and `K_view`, `kid` `demo#3`:
+The thumbprints are over `{"alg":"MLKEM768-X25519","kty":"AKP","pub":…}` and `{"crv":"Ed25519","kty":"OKP","x":…}`.
 
-| Wrapped | `info` | Ciphertext after `enc` |
+HPKE seals to the recipient in base mode, its `EncapsulateDerand` taking the 64 bytes `60 61 … 9f` (ML-KEM's `m`, then the ephemeral X25519 key). The encapsulated key is 1120 bytes, sha-256 `5dbfdca15841e360beb93e4cfc5fa9ea55cfced56ccbe0bdd7784dee6f7aaa2e`, ending in `ct_X` `493e82fc74464a59268817623d2053c5eb8e2cc4a988b4fee179ec6b010d531d`, and the X-Wing shared secret is `6a1ad02b1952c1851b95ff6ae0644ac70737bf0f5527b43bf5f5638866284a24`. The plaintexts are I.7's `K_e`, `K_r` and `K_view`, `kid` `demo#3`:
+
+| Wrapped | `info` | Ciphertext after the encapsulated key |
 |---|---|---|
-| `K_e`, base mode | `"patchlog-key-v1\ndemo#3\n"` | `13386e84aa77fad0af82e2a04ab738043314aabaf00288d5a7b19d2e51a286199487aff2c4b39fdd308fff2138fce511` |
-| `K_r`, base mode | `"patchlog-key-v1\ndemo#3\nderby"` | `44df8b2081f0cd07201259e95859d355b4eb54fb127b63baa5008415035156c0e6edbdc1ce1e3e7f2b8d1a12bef36044` |
-| `K_view`, base mode | `"patchlog-key-v1\ndemo#3\nview:17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm"` | `84e146c9c1e73365e83dec3586b5779b7e3b68b034ba9fc0ff1cf49119d67e2a8df3fc06872979f87646026dd7560841` |
-| `K_e`, auth mode | `"patchlog-key-v1\ndemo#3\n"` | `43cec1d61c3e0101e1b5c9ff5d87ffbf3b88c348d886ee56d4ac596b3d896a5e9d2f5ed1c215a94f4c9ac0b9a63d854c` |
+| `K_e` | `"patchlog-key-v1\ndemo#3\n"` | `b99fdcfe80e680f650392ea36e348ca94c2249155c53d38d2e9a66e267fe9bab6d2e087b663db1d4b05be324eeb5e9c4` |
+| `K_r` | `"patchlog-key-v1\ndemo#3\nderby"` | `fd35188b1a7ffe1932bbef8df12a2b04769aa1e89e929893875c708e71c86c1037a0258af0c3e3dcc559ac695a8604c2` |
+| `K_view` | `"patchlog-key-v1\ndemo#3\nview:17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm"` | `d40cc98c6e00edd0a89f81544c5387b222c5b5aa040614a4b1e4ca199b057c02a3b0ec86226b369a486841dec923f0eb` |
 
-`wrapped` is `enc` followed by the ciphertext, and the auth-mode one opens under no other sender. A `keyring` entry without `kid` or `wrapped`, or with a `from` that isn't a thumbprint (`"admin"`), is `422` (§E.3.2). This sealed-bundle envelope wraps `K_b` `dbe5882e2579683432c1bfc525454add0cd87274d67084caaf0e0d36c8496db7` to the recipient:
+`wrapped` is the encapsulated key followed by the ciphertext, 1168 bytes. The admin signs the `K_e` wrap as the `keyring` entry whose `c` (with that `wrapped` in full; `c`'s sha-256 `b61ca03128c052e42785175c936deddd2190484aa7fd929b82d5ca47ab59636a`) is
 
 ```
-{"id":"auZ4P0-96RtuuItzpI7SRw","recipients":[{"kid":"5_RYhfysTyU1BDBnv9LSpAGNHJ_A1_UesBCKoRG370E","suite":"hpke-base-0x0020-0x0001-0x0002","wrapped":"qOEsrFfQ5Y0IhiuiliORWAQzhGlJcMKuQw90ZdV851fEb8UlPgrdP1U8de6PBjNaodTtMiXXXGFcMBEQ3tDUBPy8Q4SkD88eVuu5cHhiB_U"}],"sealedBundle":1}
+{"alg":"Ed25519","from":"WeVHjIQTOLKu-P74oC-WL-MNn_sLM5CvrzuMjDFC3-s","kid":"demo#3","to":"Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0","wrapped":"…"}
+sha256("patchlog-keyring-v1\n" ‖ c) = ea49f3db26f975d15f1b04f8b9034b9ee3a236594063adea5bde47c60121f21e
+sig = UIXcI-_yprY1xEo2ujFlwZLCWNJa1gKfg_DMMpczpje0yH2jU-dh0jj_0USxjsNlfELmuxMBD7rlctOyH51BDQ
+```
+
+A `keyring` entry without `kid`, `wrapped` or `alg`, with a `from` that isn't a thumbprint (`"admin"`), or with a `sig` that isn't of its `alg`'s length, is `422` (§E.3.2). This sealed-bundle envelope wraps `K_b` `dbe5882e2579683432c1bfc525454add0cd87274d67084caaf0e0d36c8496db7` to the recipient with the same 64 bytes and the `info` `"patchlog-bundle-v1\nauZ4P0-96RtuuItzpI7SRw"`; its `wrapped`, elided here, is 1558 characters, and the whole line's sha-256 is `76c8e2477c80e708ddfb7ddc263514022dc245183caa9769650c6b91d1041e73`:
+
+```
+{"id":"auZ4P0-96RtuuItzpI7SRw","recipients":[{"kid":"Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0","suite":"hpke-base-0x647a-0x0001-0x0002","wrapped":"…"}],"sealedBundle":1}
 ```
 
 An Ed25519 key with seed `a0 a1 … bf` has `pub` `T9CZzNR9eJPf6ewkQU7LDZtUICMqrTDZHEZb4zy-ZcQ` and `/principal` `key` (§7.4) `7c_8cf3VPZjtkqQSzpjXvbhEeMBVVWow5j-JOgj_uu8`.
@@ -5180,7 +5285,7 @@ and padded to 256 bytes has the tag `r4lkevRuwdj3KQnE_8nRbA`. Others, unpadded:
 
 | Payload | Key | `pl` | Plaintext | Tag |
 |---|---|---|---|---|
-| grant (§C.3.1) | `K_n` | `{"grant":"15swdvi5nbnlkv76v7y6k77h52atov6ru","ns":"demo"}` | the `{ id, root, stored }` of I.14's token | `sAMGTdYa8kLrAP_ZfHvxCA` |
+| grant (§C.3.1) | `K_n` | `{"grant":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","ns":"demo"}` | the `{ id, root, stored }` of I.14's token | `-iz4RmjLwNzNFIIpEspLow` |
 | E3 patch set | `K_r` | `{"name":"derby","ns":"demo","parent":""}` | `patches₁` | `fWUF3aRPE9iH4t3VjKOypA` |
 | E3 prune snapshot | `K_r` | `{"id":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","name":"derby","ns":"demo"}` | the document at `c` | `e0EUoxYNQi0Z75xSLBdZ0Q` |
 
@@ -5209,15 +5314,16 @@ At E3, under the key `e0 e1 … ff` with the header `{"enc":"A256GCM"}`, it is t
 With the root key of seed `00 01 … 1f` (`pub` `A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg`), this token carries I.4's root block and the narrowing block `{"can":["read"],"via":"svc:reader"}`, with Biscuit's version 1 signature payloads:
 
 ```
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xB
-RUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpA8F--Z-0pJdeRlyhAqVvLMmB_GniPzob9JmjQ
-7YO0D3Q2C3CKHXITLKHBjp3DfkQNccX2F8XKmGJl-6o7fmuICSgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGfDm0ijnTumb2KD1exhdEnOUcOQ9e5O0Yxl_l30cGHKQIoARqfAQozCiN7ImNhbiI6
+WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QAD8n9XnadRAQgqFfnd9EBtXkK9TK3aSlADOFexo4qFDIv63pM2GAB1tweZmY5GQN7KB4UQgU3ZnvG1JarhXbQsoASIiCiBgYWJjZGVmZ2hp
+amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 ```
 
-Its revocation ids are `15swdvi5nbnlkv76v7y6k77h52atov6ru`, the grant id, and `1chpmwycvsbh7sqmzckzhe7hk6obtra72`.
+Its revocation ids are `17yphznwrcb5vxbfnjvdeo77q5w5nakmy`, the grant id, and `1zzz5eznxbb3ubat2ikg2cjowml37lpzw`.
 
 ## I.15 Plan digests (§F.9)
 
@@ -5264,9 +5370,9 @@ The last renders as these 96 bytes, each line followed by `0a`:
 
 ## I.17 Sealed bundles (§G.5.1.1)
 
-These values were recomputed from the text alone in v0.85; the reference reproduces them.
+The lines were recomputed from the text alone in v0.85, and the reference reproduces them; the envelope and every value over the whole file were recomputed for v0.93's X-Wing envelope (§I.12).
 
-I.12's envelope wraps `K_b` `dbe5882e2579683432c1bfc525454add0cd87274d67084caaf0e0d36c8496db7` to I.12's recipient, the X25519 key `20 21 … 3f` with thumbprint `5_RYhfysTyU1BDBnv9LSpAGNHJ_A1_UesBCKoRG370E`. Under `K_b`, with I.13's IV, it seals the three lines of I.20's accepted bundle (`"authors": false`), with the headers
+I.12's envelope wraps `K_b` `dbe5882e2579683432c1bfc525454add0cd87274d67084caaf0e0d36c8496db7` to I.12's recipient, the X-Wing key `20 21 … 3f` with thumbprint `Y9DXiNG2SUvmblSMOCoX01QbQGRDhRBL2Eh_oy0euD0`. Under `K_b`, with I.13's IV, it seals the three lines of I.20's accepted bundle (`"authors": false`), with the headers
 
 ```
 {"alg":"dir","enc":"A256GCM","pl":{"bundle":"auZ4P0-96RtuuItzpI7SRw","line":0}}
@@ -5274,7 +5380,7 @@ I.12's envelope wraps `K_b` `dbe5882e2579683432c1bfc525454add0cd87274d67084caaf0
 {"alg":"dir","enc":"A256GCM","pl":{"bundle":"auZ4P0-96RtuuItzpI7SRw","last":true,"line":2}}
 ```
 
-The sealed bundle, the envelope line and these three lines, each followed by `0a`, is 1580 bytes (sha-256 `64540cd81c52da8d150e9db78e5255f8aee5b9e4c3ef1e568fbf15204976655b`):
+The sealed bundle, the envelope line and these three lines, each followed by `0a`, is 3031 bytes (sha-256 `1d346dbf6d72d38fbdd2c514bd06303af3ab1417572af4054c666e3bc19f8f91`):
 
 ```
 eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIiwicGwiOnsiYnVuZGxlIjoiYXVaNFAwLTk2UnR1dUl0enBJN1NSdyIsImxpbmUiOjB9fQ..
@@ -5294,26 +5400,26 @@ uwTMjUnMy2CYHLfAELI95X8VtxLxfpJMf5FSqhN9_DI6YbGkWw1E9O0A7unxpH7g323sCaFWydZgavip
 4Yi0NEmo30n6QEofb4mYsVKJwV6AiCt1Ly5g9Gdw-wjD-4XWX2qLkP8k_OfoZAkxof0s3.9nAggSbYpBD7B_F6uSf_wQ
 ```
 
-Decrypted, it is I.20's accepted bundle, which §G.4.1 accepts, and its digest is that bundle's, `1wmmkh2s4kkveocf5yh4uzoookxmrzptr`; that of the sealed bytes, `1mrkazwa4klni2fiotw3y4usv7cxolope`, is not `source.bundle`.
+Decrypted, it is I.20's accepted bundle, which §G.4.1 accepts, and its digest is that bundle's, `1wmmkh2s4kkveocf5yh4uzoookxmrzptr`; that of the sealed bytes, `1du2g3p3noljy7posyukl2brqhlz2wfax`, is not `source.bundle`.
 
-Padded (§E.2.2), each line's plaintext is followed by spaces to its bucket, 272, 256 and 256 bytes, and the lines' tags are `1iIYtbZyZy2yof46mGghnQ`, `seB2BjFUe7yaCu_nktvOVA` and `xrIfbpvxGdlXILIiZ8Mbtw`. That file is 1789 bytes (sha-256 `33985a4988eeb73818522d110b966dd66cedaec008775344e0876d7e4d86bd30`), and decrypts to the same bundle once the spaces are removed.
+Padded (§E.2.2), each line's plaintext is followed by spaces to its bucket, 272, 256 and 256 bytes, and the lines' tags are `1iIYtbZyZy2yof46mGghnQ`, `seB2BjFUe7yaCu_nktvOVA` and `xrIfbpvxGdlXILIiZ8Mbtw`. That file is 3240 bytes (sha-256 `4cbf8b2d50c1612fa332c3a04bdf6e83999859e0a49ad9022b0a854e876b746d`), and decrypts to the same bundle once the spaces are removed.
 
 Each of these changes to the unpadded file rejects it whole, by the rule of §G.5.1.1 given:
 
 | Change | sha-256 of the file | Rule |
 |---|---|---|
-| line 2's `pl` members out of order | `8bedffe110d76287ba43de22a7d71c2bf2ce7ca4fbf64284820d2e8f1aeb2f41` | a line's protected header isn't canonical JSON |
-| line 2's header with a space after `"pl":` | `1d45a5a65c6deb2352a0f22239b9924cbcef0c585cb5f26846943b903534d3dc` | a line's protected header isn't canonical JSON |
-| line 2's `pl` with `"ns":"matches"` added | `810c72ca2a3fdf048ae4d887f6d3b48f1880f36eab45237c46b1e5096a3492d0` | `pl` included, has other members |
-| line 2's `pl.bundle` `AAAAAAAAAAAAAAAAAAAAAA` | `28c709a56f132218637250ac5e8da68e092d984b596957da5fb743a6b4f2a437` | `pl.bundle` differs from `id` |
-| line 2 numbered 3 | `315705d09ae62e77b5acb14c34f1a6b4412e1a1573331874f532d8db67f5db70` | line numbers are not 0, 1, 2… in order |
-| line 2 without `last` | `6bfaaaaff95646852e1fa4be7055cb19584800d3547b75096fab3981b7b32bc8` | no line says `last`, or a line follows it |
-| line 0 with `last` | `3d2a7f635416701defee2ed48a9e9e4646b798cbd9d6fea7b9b92d237ee7bba8` | no line says `last`, or a line follows it |
-| `0d 0a` after the envelope line | `1f345cb4553e1b91b228fb1d45a02033a1ca2c60ae688b5d46072274c08c833b` | each line is followed by one `0x0A` |
-| `0d 0a` after the last line | `8cfe78bf7d9b381dbc7dbdad4f1aa4e0d8fcd4b9660eee1da74610c06eb50641` | each line is followed by one `0x0A` |
-| the last `0a` removed | `b34b1b3728b128d1299aef08321db03326ce163179353675e8a43a89b1fa05a7` | each line is followed by one `0x0A` |
-| a blank line added at the end | `7602a14e188a68c2e17e7e48efaf6bfdf852d199d4f15e095284c1fc8e07e30a` | a blank one included |
-| line 2's last character `Q` made `A` | `f69e76d711dec63dd3d892b5dc9b6073587ce8b4f624aafb4627ac137fb54613` | any line fails to decrypt |
+| line 2's `pl` members out of order | `28245e49f916af565c379a32d5699c6547b27eee44a5df6e0959f54d3bed1925` | a line's protected header isn't canonical JSON |
+| line 2's header with a space after `"pl":` | `79a498fea3336b0db2221a61a4a776faa5925be23bbb802288ddd27baef8ccc5` | a line's protected header isn't canonical JSON |
+| line 2's `pl` with `"ns":"matches"` added | `7641a5227fffb1fdbaecf4a06ecc7e9707611530b9224b5c18771361d611270c` | `pl` included, has other members |
+| line 2's `pl.bundle` `AAAAAAAAAAAAAAAAAAAAAA` | `36be0903b93886c2018f6082006a659d57ccfdc7ea10d5285e96d01827318c3c` | `pl.bundle` differs from `id` |
+| line 2 numbered 3 | `138c26f437bfe7024b5b457bb8c759310d6fc6236d8296b0eafa9c51e868eae7` | line numbers are not 0, 1, 2… in order |
+| line 2 without `last` | `271e9325bfcf2776c16d7def922c4fc8ff4454bfd42a40914348554b1fcd67e4` | no line says `last`, or a line follows it |
+| line 0 with `last` | `110964dfee2a8572348cdbb5d9f791aba3ccfa00c3afacb039932614f9d47820` | no line says `last`, or a line follows it |
+| `0d 0a` after the envelope line | `d333e11db917d335aa7b8c283036e867711255605915fb80c11f3b282c04423b` | each line is followed by one `0x0A` |
+| `0d 0a` after the last line | `a831b88e0c405901e8c8c338942a78cf7e1216d7c8ac467383e0cc406ffdb752` | each line is followed by one `0x0A` |
+| the last `0a` removed | `87bbd5c5412b1cb97d709e7388e978f9eb32d8f5061dcc578ad745b98c66d9b6` | each line is followed by one `0x0A` |
+| a blank line added at the end | `a3dc5a537b2e971b9b5fa368f82a0285bfc92f022d8857eead8151c1686014f2` | a blank one included |
+| line 2's last character `Q` made `A` | `7a8ef928cf0b4be2b43b2a6ff96f74979f679b161a1105202ffd719ea0f68135` | any line fails to decrypt |
 
 ## I.18 Hostnames (§6.2 step 5)
 
@@ -5329,23 +5435,23 @@ Each of these changes to the unpadded file rejects it whole, by the rule of §G.
 With I.7's keys, I.13's `kid` and IV, these illustrative plaintexts, which no deployment could write as given, seal as below:
 
 ```
-entry_g  = {"author":"user:bob","created":"2026-10-04T12:00:00.000Z","grant":{"id":"15swdvi5nbnlkv76v7y6k77h52atov6ru","kid":"ops-2026","sub":"user:bob"},"id":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","kind":"rev","parent":"","patches":[{"op":"add","path":"","value":{"title":"Hello","views":0}}]}
-entry_c  = {"author":"user:bob","created":"2026-10-04T12:05:00.000Z","grant":{"id":"15swdvi5nbnlkv76v7y6k77h52atov6ru","kid":"ops-2026","sub":"user:bob"},"id":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","kind":"rev","parent":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","patches":[{"op":"replace","path":"/views","value":1}],"via":["svc:translator"]}
-entry_t  = {"author":"user:bob","created":"2026-10-04T12:10:00.000Z","grant":{"id":"15swdvi5nbnlkv76v7y6k77h52atov6ru","kid":"ops-2026","sub":"user:bob"},"id":"1idx6u2b3z42obqmwsgmlzvrfuutks2bq","kind":"tombstone","parent":"1sywh54kpo3c4ezn2znktvl3avge4zl5d"}
+entry_g  = {"author":"user:bob","created":"2026-10-04T12:00:00.000Z","grant":{"id":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","kid":"ops-2026","sub":"user:bob"},"id":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","kind":"rev","parent":"","patches":[{"op":"add","path":"","value":{"title":"Hello","views":0}}]}
+entry_c  = {"author":"user:bob","created":"2026-10-04T12:05:00.000Z","grant":{"id":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","kid":"ops-2026","sub":"user:bob"},"id":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","kind":"rev","parent":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","patches":[{"op":"replace","path":"/views","value":1}],"via":["svc:translator"]}
+entry_t  = {"author":"user:bob","created":"2026-10-04T12:10:00.000Z","grant":{"id":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","kid":"ops-2026","sub":"user:bob"},"id":"1idx6u2b3z42obqmwsgmlzvrfuutks2bq","kind":"tombstone","parent":"1sywh54kpo3c4ezn2znktvl3avge4zl5d"}
 nsdoc    = {"encryption":{"epoch":3,"level":"sealed"},"keys":[{"alg":"Ed25519","can":["*"],"kid":"ops-2026","pub":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"}],"read":"public"}
-nsentry₁ = {"author":"user:bob","created":"2026-10-04T11:00:00.000Z","grant":{"id":"15swdvi5nbnlkv76v7y6k77h52atov6ru","kid":"ops-2026","sub":"user:bob"},"id":"1vmctae4vewju6nvxi374rkrkmyzpdrif","kind":"config","prev":"","target":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll"}
-nsentry₂ = {"author":"user:bob","created":"2026-10-04T12:00:00.000Z","grant":{"id":"15swdvi5nbnlkv76v7y6k77h52atov6ru","kid":"ops-2026","sub":"user:bob"},"id":"1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm","kind":"head","prev":"1vmctae4vewju6nvxi374rkrkmyzpdrif","resource":"derby","target":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll"}
+nsentry₁ = {"author":"user:bob","created":"2026-10-04T11:00:00.000Z","grant":{"id":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","kid":"ops-2026","sub":"user:bob"},"id":"1vmctae4vewju6nvxi374rkrkmyzpdrif","kind":"config","prev":"","target":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll"}
+nsentry₂ = {"author":"user:bob","created":"2026-10-04T12:00:00.000Z","grant":{"id":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","kid":"ops-2026","sub":"user:bob"},"id":"1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm","kind":"head","prev":"1vmctae4vewju6nvxi374rkrkmyzpdrif","resource":"derby","target":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll"}
 ```
 
 `nsentry₁` and `nsentry₂` rehash to I.2's `ns_id₁` and `ns_id₂`.
 
 | Key | `pl` | Plaintext | Tag | Padded |
 |---|---|---|---|---|
-| `K_log(g)` | `{"id":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","kind":"rev","name":"derby","ns":"demo"}` | `entry_g` | `yfH2leZO8n6cjMECUyyH0w` | `Cg07e1dKHUMl2OYuEpdkSw` |
-| `K_log(c)` | `{"id":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","kind":"rev","name":"derby","ns":"demo"}` | `entry_c` | `OwyEAM7T4CfqJF3xn8GEUg` | `jS361xdyARKseb0gclHqRQ` |
-| `K_log(t)` | `{"id":"1idx6u2b3z42obqmwsgmlzvrfuutks2bq","kind":"tombstone","name":"derby","ns":"demo"}` | `entry_t` | `EY1dwq_IW1TRlQ5byJICtw` | `syUJgGok3oXkkZH16gYrEw` |
+| `K_log(g)` | `{"id":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","kind":"rev","name":"derby","ns":"demo"}` | `entry_g` | `O3d_MJm8ZCWF6Zk4GenjCA` | `-Iuy3ii4ixg8vb4UWFIAkA` |
+| `K_log(c)` | `{"id":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","kind":"rev","name":"derby","ns":"demo"}` | `entry_c` | `qqfTWD3Dts15xW_uMGy-tA` | `HIatj-RiV_g_mI8_3fzQow` |
+| `K_log(t)` | `{"id":"1idx6u2b3z42obqmwsgmlzvrfuutks2bq","kind":"tombstone","name":"derby","ns":"demo"}` | `entry_t` | `wBxFdylCz8FjG5jaRvnxlA` | `YrQRNeyuShBWHwd0ZG3YMA` |
 | `K_n` | `{"id":"1vmctae4vewju6nvxi374rkrkmyzpdrif","kind":"doc","ns":"demo"}` | `nsdoc` | `g9GNuYsEUxQIUflrD4Pgrg` | `y3m-vOgPYKJ_ng0H3nB7WA` |
-| `K_n` | `{"ns":"demo","range":["","1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"]}` | `[nsentry₁,nsentry₂]` | `3CUwPfA7GtS8GLr7bQFbuQ` | `iwW5mt5KJ1sbvzneqrT6PA` |
+| `K_n` | `{"ns":"demo","range":["","1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"]}` | `[nsentry₁,nsentry₂]` | `5gNI2Gke5dIJC0FoJHHiIw` | `sSPBf0dv2F2urMJN48RDpg` |
 | `K_n` | `{"ns":"demo","range":["1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm","1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"]}` | `[]` | `gFdn5cMoLtKWpkGcZKvRcg` | `81hR8mEqKtouAa1XtJCNqQ` |
 
 `entry_g` seals as
@@ -5353,13 +5459,13 @@ nsentry₂ = {"author":"user:bob","created":"2026-10-04T12:00:00.000Z","grant":{
 ```
 eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIiwia2lkIjoiZGVtbyMzIiwicGwiOnsiaWQiOiIxbDJnaTJoaG0zdnQ3MmxzMm91ZnFwa3Fw
 c2g2dXZtbGwiLCJraW5kIjoicmV2IiwibmFtZSI6ImRlcmJ5IiwibnMiOiJkZW1vIn19..wMHCw8TFxsfIycrL.L4p9srPTK8kfVFYYWc6us
-y3emYKt299y0itdBeyuLrpQ-67Z6tcNFDOMUIGkLOXPxz6TAUIOfXfqZUyvG7DmknXFq9ADXKKszznqLj5n9E3g45WXrthe2ZmTPUbT5A_-i
-4RcQspLxNE6whYY3aJr9_ZwAs3bmBgnF8XPSPo6eGEULPma8kllMXUhsD_tn78LAW_TuE05gq0IekdE3wLxlQ1yzozin8PGXGCG312Bw7TC0
+y3emYKt299y0itdBeyuLrpQ-67Z6tcNFDOMUIGkLOXPxz6TAUIOfXfqZUyvG7DmknXFq9ADXKKszznoJDlr-Eqi_5Sb98VQjMmLYEmB6lf-1
+MBbVItK04wlzhYY3aJr9_ZwAs3bmBgnF8XPSPo6eGEULPma8kllMXUhsD_tn78LAW_TuE05gq0IekdE3wLxlQ1yzozin8PGXGCG312Bw7TC0
 McmXEtFnNm7iTGOYMKAfY7rQDt-ZwPUQJmO-KkNWQYlAjwTFmKpdSe-EIfFxPwTS4hSxTILH5vBFsyrqKmHcKYEMcYW5FvISfkgyYvmKxdBE
-QOIq2JCG1l9RlzKKzBA0sSO531e_g.yfH2leZO8n6cjMECUyyH0w
+QOIq2JCG1l9RlzKKzBA0sSO531e_g.O3d_MJm8ZCWF6Zk4GenjCA
 ```
 
-and the resource log range from `g` to `c`, the array of `entry_g`'s and `entry_c`'s JWEs, is 1247 bytes, sha-256 `0a85cba9eca3bb3ba7a4845c62c6012725de2414df30803788f3639d4e470459`.
+and the resource log range from `g` to `c`, the array of `entry_g`'s and `entry_c`'s JWEs, is 1247 bytes, sha-256 `efc1e9eb7efc7c89f279642154e6ec88d95505d6d5e3e28b6f04667ab746b73c`.
 
 ## I.20 Full-history lines with `via` (§G.4.1)
 
@@ -5367,12 +5473,12 @@ This bundle exports `matches/derby` in full, `c` written through a delegatee. `s
 
 ```
 {"access":{"matches":"private"},"at":{"matches":"1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"},"authors":true,"bundle":1,"created":"2026-10-04T14:00:00Z","docs":{"matches/derby":{"head":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","history":"full"}},"origin":"https://staging.example"}
-{"grant":"15swdvi5nbnlkv76v7y6k77h52atov6ru","key":{"alg":"Ed25519","kid":"ops-2026","pub":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"},"ns":"matches","root":{"can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"},"stored":"CqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xBRUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgB"}
-{"author":"user:bob","created":"2026-10-04T12:00:00.000Z","grant":"15swdvi5nbnlkv76v7y6k77h52atov6ru","id":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","kind":"rev","ns":"matches","parent":"","patches":[{"op":"add","path":"","value":{"title":"Hello","views":0}}],"resource":"derby"}
-{"author":"user:bob","created":"2026-10-04T12:05:00.000Z","grant":"15swdvi5nbnlkv76v7y6k77h52atov6ru","id":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","kind":"rev","ns":"matches","parent":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","patches":[{"op":"replace","path":"/views","value":1}],"resource":"derby","via":["svc:translator"]}
+{"grant":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","key":{"alg":"Ed25519","kid":"ops-2026","pub":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"},"ns":"matches","root":{"aud":"https://cms.example","can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"},"stored":"CsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0sInJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0aQHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGfDm0ijnTumb2KD1exhdEnOUcOQ9e5O0Yxl_l30cGHKQIoAQ"}
+{"author":"user:bob","created":"2026-10-04T12:00:00.000Z","grant":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","id":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","kind":"rev","ns":"matches","parent":"","patches":[{"op":"add","path":"","value":{"title":"Hello","views":0}}],"resource":"derby"}
+{"author":"user:bob","created":"2026-10-04T12:05:00.000Z","grant":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","id":"1sywh54kpo3c4ezn2znktvl3avge4zl5d","kind":"rev","ns":"matches","parent":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll","patches":[{"op":"replace","path":"/views","value":1}],"resource":"derby","via":["svc:translator"]}
 ```
 
-It is 1543 bytes, digest `1hywrrzishsfdu5qs4tinxvnb3rs2tcv5`. Rejected (sha-256): without the grant line, `5d0f3f9233e8681d63ffdcb4659049f0c7617bff5eeb1c2ecf3f4d5fe82b2bfc`; with `"authors":false`, `71b8a5ad487898f1b63aaf3aaabc4cc5009328818d2d1c47ee6fbc037660f95a`. With `"authors":false`, no grant line and the history lines without `author`, `via`, `grant` and `created`, it is accepted (631 bytes, digest `1wmmkh2s4kkveocf5yh4uzoookxmrzptr`), and rejected if `c`'s line keeps its `via` (`0721b8e6915c6921de2650a7f2d26732c5426ab6faf5be5a421b64ed711ea18e`).
+It is 1609 bytes, digest `1kst7ht6ezukll4hfkiuwbfe42pqppfsu`. Rejected (sha-256): without the grant line, `fd3607e7ee8514abbda33bfae3e660fb89cdb7c3594b487700cb4213b75880cc`; with `"authors":false`, `c312820bbdb0dbd70a58ca8419de839a99cea9a30e36699b1048c13a65560d4b`. With `"authors":false`, no grant line and the history lines without `author`, `via`, `grant` and `created`, it is accepted (631 bytes, digest `1wmmkh2s4kkveocf5yh4uzoookxmrzptr`), and rejected if `c`'s line keeps its `via` (`0721b8e6915c6921de2650a7f2d26732c5426ab6faf5be5a421b64ed711ea18e`).
 
 ## I.21 Biscuit tokens refused (§C.8)
 
@@ -5381,197 +5487,229 @@ Each is I.14's token with one change, from the same keys (root seed `00 01 … 1
 The authority block has a second fact, `other("x")`.
 
 ```
-Eq0CCsABCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-CgVvdGhlcgoBeBgDIgoKCAiACBIDGIEIIgoKCAiCCBIDGIMIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0aQEl7OJMN
-mq894Ni30iWMke5cJ2OqiI5RA1fzkgw21X8klE_8_3reMOmR2k_MGsxYK4Bk-H0efPf3oD5coDCY2QMoARqfAQozCiN7ImNhbiI6WyJyZWFk
-Il0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIQIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9UaQCnsv-5R
-KUfz0GfMcWyyUR9AQAzbAbR0dMCVcCMEEAG5h-VUhEoOdyLnHYdCP8KSmtszEiXDCFmUSjVQYzyzIgkoASIiCiBgYWJjZGVmZ2hpamtsbW5v
-cHFyc3R1dnd4eXp7fH1-fw
+EskCCtwBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifQoFb3RoZXIKAXgYAyIKCggIgAgSAxiBCCIKCggIgggSAxiDCBIkCAASICVDuS_xCVURR2rc
+g2nbbdyTNmWhGXjdoUBO4QZsqVWdGkBQg19nLknza50tIiht4EalLO84OY7yXCLmHUr5DgCxFR3QeIENKPoGQ7yR_dJG_vptV7dBmCKuCYer
+Zz0Du8UMKAEanwEKMwojeyJjYW4iOlsicmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YAyIKCggIgAgSAxiECBIkCAASIBdFU7RW3d_GkI7K
+scEB_mqyHiuqBhd5W31DpjSCmT_VGkBaOl5--kF3ITZlA12QM1E1kkNs1q63yXUJ65HZolB9ONx7jGtXSYvh5Z1GbWeyWaxzK2aCSkgk2ST9
+wwL_bFoMKAEiIgogYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8
 ```
 
 It has a rule, `r($x) <- grant_block($x)`.
 
 ```
-ErMCCsYBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-CgFyCgF4GAMiCgoICIAIEgMYgQgqFAoICIIIEgMIgwgSCAiACBIDCIMIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
-QEMeFlIWVhD2Mtcln82NbVdrUASHXczfAbe6BXbNL-ckjiXV9DLdJoQJ0krlHDLOcuswj2ybY1-rZyTd0EwQYwEoARqfAQozCiN7ImNhbiI6
-WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIQIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
-QHUztUGasSvrO7Suj4TG5Di4dlZ0CwHYkDRcLbNbo7Ic4R1nnfc-DgZWMoDVsns4AbFfexyrRKsMabEAhK26uwkoASIiCiBgYWJjZGVmZ2hp
-amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
+Es8CCuIBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifQoBcgoBeBgDIgoKCAiACBIDGIEIKhQKCAiCCBIDCIMIEggIgAgSAwiDCBIkCAASICVDuS_x
+CVURR2rcg2nbbdyTNmWhGXjdoUBO4QZsqVWdGkC5PFW7UYWgTrJ6wtDBr9Ue3Ii6uHreoOrO2ghWmUYb07tzr0emgHI4kouI9Y2M6haa-51D
+soN5Yj9-F3eU1YUBKAEanwEKMwojeyJjYW4iOlsicmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YAyIKCggIgAgSAxiECBIkCAASIBdFU7RW
+3d_GkI7KscEB_mqyHiuqBhd5W31DpjSCmT_VGkDEiUYR_8oeWm0ad0TCnvLKJM6ONxt14KenEHNZlEeh2UBl9ZiwZ43BM8m78-M53tte30_O
+vf3Jj1l3gzE5i4UKKAEiIgogYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8
 ```
 
 It has a check, `check if grant_block($x)`.
 
 ```
-EqwCCr8BCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-CgF4GAMiCgoICIAIEgMYgQgyEAoOCgIIGxIICIAIEgMIgggSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAR1-NRajf
-ujomdVRR4Y7NEys6r2hBj27PmGzcByaALHhXdUPyl3STVkPivhgE9-X9YMP1tDCRiHSL7PccL97aCSgBGp8BCjMKI3siY2FuIjpbInJlYWQi
-XSwidmlhIjoic3ZjOnJlYWRlciJ9GAMiCgoICIAIEgMYgwgSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpAuDzGw1w6
-nvkKUnXJwODHwG0Txr4xMtmWR5jkVbm9dW6HJXkzPSFugR6_qP0d0oM6h8GgrjTcocmRhTV9TgZBBigBIiIKIGBhYmNkZWZnaGlqa2xtbm9w
-cXJzdHV2d3h5ent8fX5_
+EsgCCtsBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifQoBeBgDIgoKCAiACBIDGIEIMhAKDgoCCBsSCAiACBIDCIIIEiQIABIgJUO5L_EJVRFHatyD
+adtt3JM2ZaEZeN2hQE7hBmypVZ0aQL9I1bb4u5U26cE1k3nWSgmr2j06MJVP7QovAsAUhc7JGrXHH1q6i0E9dRaHeN8Oa-ueRo1L0eK2xQ9X
+R792HgooARqfAQozCiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIMIEiQIABIgF0VTtFbd38aQjsqx
+wQH-arIeK6oGF3lbfUOmNIKZP9UaQDmCPcl6dsdHX8cY_WOgS97T2Y2iZdzcyZSW0HW1zXeQ0uSCZjWN3gnxpLMsRquMsPKpDGOYzVAmkYRn
+y4jGQwUoASIiCiBgYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 ```
 
 It has a scope (`previous`, field 7), block version 4.
 
 ```
-EpsCCq4BCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAQiCgoICIAIEgMYgQg6AggBEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0aQCPImRRGP2qQCBEvD5UGJjcOC4U6XgOr
-cDpuBHq0wKgnZTnmeZ5ZhKYTOuNMh2hkDKHi5NyYLjZg7qwnw-rZ5QwoARqfAQozCiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFk
-ZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9UaQDniuBfVIBOgnCxj2ylpuYG6c3iWjnOi
-ZZoXyNGhTSDLHPAlxlFinctu8ojYx5olBu9SItvPqqjzoD0WcXWx2w4oASIiCiBgYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-fw
+ErcCCsoBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgEIgoKCAiACBIDGIEIOgIIARIkCAASICVDuS_xCVURR2rcg2nbbdyTNmWhGXjdoUBO4QZs
+qVWdGkCEEocTk90pAew51jQRoXvbpVTxFvm4z1egX1frZU6DLLfc3qVcN5eX-HQcUAZhcnbPLlPGMQ0ziqHPMbyhFmMAKAEanwEKMwojeyJj
+YW4iOlsicmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YAyIKCggIgAgSAxiCCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuqBhd5W31DpjSC
+mT_VGkCAQo1mHx9cxe96tev_fJJpHvywJDv6atXSsaXfYMqFsa-yNO_ozvzrXob2rW6lnwAQXjumNocNzV0BAgaYxUwAKAEiIgogYGFiY2Rl
+ZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8
 ```
 
 It has a public key (field 8, the Ed25519 key of seed `80 81 … 9f`), block version 4.
 
 ```
-Er0CCtABCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAQiCgoICIAIEgMYgQhCJAgAEiDNFLN_lW6VMZT_f7c7PYHcxWHWGnU4CUt8PhpkPuXzqhIkCAASICVDuS_xCVURR2rcg2nbbdyTNmWhGXjd
-oUBO4QZsqVWdGkByv1Hig7-CrVs2aXKwUSJGYV0hZsZbaehLhuUC8F6jtzvMjjZN7z84L-sHbAmV7qw77Vpwrgmq2Fsi2rY3hf0BKAEanwEK
-MwojeyJjYW4iOlsicmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YAyIKCggIgAgSAxiCCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuqBhd5
-W31DpjSCmT_VGkA4kg3TCo-O4gUJ5XiGUJf3JuP7ZY-84tILst34mtgIENMEG5R2eWad-hVFgGG-aGSRgDj7DB3t2qQSrpb5W-wPKAEiIgog
-YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8
+EtkCCuwBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgEIgoKCAiACBIDGIEIQiQIABIgzRSzf5VulTGU_3-3Oz2B3MVh1hp1OAlLfD4aZD7l86oS
+JAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpA90fvGSHv5W7Z4S_Kencl07JtQwQQpZ--AQOngCzaQ3wW1G2MmxHPDyzv
+bTnxnAyL66qvsRV-adHEfOSa2QXKAigBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9GAMiCgoICIAIEgMYgggS
+JAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpAabgfvIshIfUaccACQGfUcC6wUvRv49t0I2eqJA-i7zyS5Y-CzyQbHJEk
+Dqcjshu7EiUnauG7P8e5O27llpabAigBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
 ```
 
 It has the context `"x"`.
 
 ```
-EpoCCq0BCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSAXgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAUPmaULUy5RF5lG2FHxaVvzrhUae6iNmH
-nh55uMN5YQCOQxJJzkWjjQ3o3I-OITfeit0zhNSYQ0XnlV-GVVGOBygBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRl
-ciJ9GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpAmp68almcrK-Mzu0DEEM6ZUD6N8idRK88
-JCiz1Zx1Q06hmUb6Gz8P24LcWpuJIO2qITvk52VILDtW67NMEu0sCCgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+ErYCCskBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEgF4EiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmyp
+VZ0aQGkCARQphLJ82gJT-xdWJ7yi1KDF9AenkEkPBGwNlDvDIWGWMWcoxsimoZ7cXNF1Vt03IOcKClLu3eeGoFHoJg4oARqfAQozCiN7ImNh
+biI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZ
+P9UaQD2DhVA9yuvaA6fXwlJHLIFmK2eSVY9JY8ufm9tSp2rMf_YN409o_Zx4kP7qbIcjUcbAyh5Q1AieXtARv_iDzwkoASIiCiBgYWJjZGVm
+Z2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 ```
 
 It adds a symbol it doesn't use, `"unused"`.
 
 ```
-Ep8CCrIBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-CgZ1bnVzZWQYAyIKCggIgAgSAxiBCBIkCAASICVDuS_xCVURR2rcg2nbbdyTNmWhGXjdoUBO4QZsqVWdGkABHkzjKHlk1FObwQnJLmA_JaFW
-9ERQ3WbPKZEy-zknWU06zOjg7nKgoScjeO9saJceXIrNQXZ8p2du2V8eIMcOKAEanwEKMwojeyJjYW4iOlsicmVhZCJdLCJ2aWEiOiJzdmM6
-cmVhZGVyIn0YAyIKCggIgAgSAxiDCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuqBhd5W31DpjSCmT_VGkCF05c_PmlYcjFsYplLVcsM-81k
-RpSfC7VuDJL0MUjmln8LMpY-0jvZ3JHTZ1RTC6wN26iAz74ycJQWysl9xU0HKAEiIgogYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9
-fn8
+ErsCCs4BCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifQoGdW51c2VkGAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFA
+TuEGbKlVnRpA7UvpdXiUncIAPnHH_XlU1Yw0lOOksTu8NUBssbzbexcgSpUJ6Srb-UlrgF4x8EX90mvDP7hT7SESwsDKZzz1CSgBGp8BCjMK
+I3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9GAMiCgoICIAIEgMYgwgSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9
+Q6Y0gpk_1RpAZL572pHXddkw_8Cyr2xsngoToR8NniZ3FF1BtYyAVVnuDUeTPUPC6QAQfJYbElmQXbOYfe6_zxP1JCA2AUg6ACgBIiIKIGBh
+YmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
 ```
 
 It adds the narrowing block's string as a third symbol, which only the narrowing block uses (adding none, its fact `grant_block` of symbol 1026).
 
 ```
-ErwCCs8BCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-CiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2h
-QE7hBmypVZ0aQNLkziAVYiQ9Kse5KI3wTLTk0O9IqxEkkhj9-2QHU9jXtI9A0cT45WdWauYECQwPCzvRBwIoL7ThM9ai-xXOYAQoARp6Cg4Y
-AyIKCggIgAgSAxiCCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuqBhd5W31DpjSCmT_VGkD073dRSsrJFv-DLYHazlyPesuHGJFEdxAHBaIV
-06Hmnpl9XshSYxTVZk1dqUF9DfIZns-MgOJZ5I6NqFMOLrENKAEiIgogYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8
+EtgCCusBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifQojeyJjYW4iOlsicmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YAyIKCggIgAgSAxiBCBIk
+CAASICVDuS_xCVURR2rcg2nbbdyTNmWhGXjdoUBO4QZsqVWdGkC-UH-eJUfSPwPCHAfI1zq_uyNDGzRqLZ1qcaTQbh4sKJUZyBGgJJOqhA-n
+52LQXD1Zb_MZWnxVpKNdt8_OaEUEKAEaegoOGAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpA
+Jfj6qWJbtXlH4dFJdCiV4XSOR66g5IYQ0D39VeZVsoxp6empgJ3L8GTKolvgb5CPYmq70v55wKGST60th-OJCigBIiIKIGBhYmNkZWZnaGlq
+a2xtbm9wcXJzdHV2d3h5ent8fX5_
 ```
 
 The narrowing block is a third-party block, signed by the key of seed `80 81 … 9f`.
 
 ```
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xB
-RUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgBGpYCCkAKC2dyYW50X2Jsb2NrCiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6
-InN2YzpyZWFkZXIifRgFIgoKCAiACBIDGIEIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9UaQNbQ-oX6pQ79jfsayswb
--rCyc2lrufPqxcB0jaOiWsmZ-rJRDa4pNUo082MJgyBlIsJxzMBYpCHvTofJ3By8OwUiaApAMepp01be37N-SFI_cZG0PhW2GwwAQi1s5TUb
-Ozd21YFEcPHuA4TqU8g1cDKZo2u4z9hJyRQ4LprOd2nPrifWDhIkCAASIM0Us3-VbpUxlP9_tzs9gdzFYdYadTgJS3w-GmQ-5fOqKAEiIgog
-YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGfDm0ijnTumb2KD1exhdEnOUcOQ9e5O0Yxl_l30cGHKQIoARqWAgpACgtncmFudF9i
+bG9jawojeyJjYW4iOlsicmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YBSIKCggIgAgSAxiBCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuq
+Bhd5W31DpjSCmT_VGkC-bZo0GuFkEGyaggs2qpV1ntc7FDhnyXMNW9XejLEA063FfH7_Yk6_hfZLKTUCIQeW1AX3dcBnYzMq9HeESzsNImgK
+QNKZGRw0_bW7q_CpoUCWaoapsLvBIWwqHO7lmevpCZe0h9a_NfXcusc3ZfgoymQ_M4CJnMssJVW8gEhDSUHvdwgSJAgAEiDNFLN_lW6VMZT_
+f7c7PYHcxWHWGnU4CUt8PhpkPuXzqigBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
 ```
 
 The authority block is signed over the version 0 payload, without `version`.
 
 ```
-EpUCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAR390ES6m124CT6-KfW2uw4Dz91xj3lHTZ2wi
-GCUREGUqs3kk7wCcinN8DPoiBXLEX7PoVBedXK_PoFGVIzKGABqfAQozCiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgD
-IgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9UaQHIVW_i9u7EX4ZcJWY7KitWIGP4iXhkBNLMlaeGh
-u40nYiYCSwC8Th4q7ykp_Ra6FZqi5MijSY5f95vf7ZoZ5g4oASIiCiBgYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-fw
+ErECCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QDlua_0sYtUu67B7lOlUh-8LDTnDuCJe9MS7FTc5rNDTi900jeF2SDRT1UYhL7PZgUvyQitG5hfqPfLkGVFNHQManwEKMwojeyJjYW4iOlsi
+cmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YAyIKCggIgAgSAxiCCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuqBhd5W31DpjSCmT_VGkAC
+PrfOpUW8IHOKVkp-avmcXj7OQRaCRUtb-i9hSUE4H2VxLBsbRKLqhf5_iIN5i3eP_J-b80006mx8mhOypPcGKAEiIgogYGFiY2RlZmdoaWpr
+bG1ub3BxcnN0dXZ3eHl6e3x9fn8
 ```
 
 So is the narrowing block.
 
 ```
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xB
-RUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgBGp0BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpAcA3tGSSm6ajG_NROGP6AFsVAKl3cr85rtTGG
-kGEuLIYZx_xGlNa3SHvsSTqPbayA-5_XuAMkQx0BprCDi6z8CCIiCiBgYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-fw
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGfDm0ijnTumb2KD1exhdEnOUcOQ9e5O0Yxl_l30cGHKQIoARqdAQozCiN7ImNhbiI6
+WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QHAN7RkkpumoxvzUThj-gBbFQCpd3K_Oa7UxhpBhLiyGGcf8RpTWt0h77Ek6j22sgPuf17gDJEMdAaawg4us_AgiIgogYGFiY2RlZmdoaWpr
+bG1ub3BxcnN0dXZ3eHl6e3x9fn8
 ```
 
-The root block's string isn't canonical (`sub` first).
+The root block's string isn't canonical (`sub` before `aud`).
 
 ```
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsic3ViIjoidXNlcjpib2IiLCJjYW4iOlsicmVhZCIsImFwcGVuZCJdLCJleHAiOiIyMDI2LTEwLTA1
-VDAwOjAwOjAwWiIsImdyb3VwcyI6WyJtYXRjaC1kZXNrIl0sImtpZCI6Im9wcy0yMDI2IiwibnMiOlsibWF0Y2hlcyJdLCJydWxlcyI6W119
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAcl6tmCuIQr0Sf8VOrjwrXfu5dML1lbYTZoGY
-Ft3bUFjx0_Ubf-ngNMynTpbJNv_NnyFEnJuWdAsksz79PWAgBSgBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpA_HTtOWbEtTXzBQQpwi8l-P65addwtyDxQAoI
-xFGVFhdAcZkw7Jeknj2qBTmHjTtDt4OQKBWnOfcXMZh7eAeZDSgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsic3ViIjoidXNlcjpib2IiLCJhdWQiOiJodHRwczovL2Ntcy5leGFtcGxlIiwiY2FuIjpbInJlYWQi
+LCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIs
+Im5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdfRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QNJFmfSxW19LjrGatU5kQCSQ4E_dHQz8AuBzRH9SRGa0wIBPGOUPLqjK_yQSSSVitdaTEW_yTF1exF1VFiTCJQUoARqfAQozCiN7ImNhbiI6
+WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QD-DcEa5qdg908ZE-fg_AGpJzXFGH1Bt2lZTHGl_0ytnAw03GS31_6HTuskTvVgqlljwBiFqQW9uNpVYy9faggwoASIiCiBgYWJjZGVmZ2hp
+amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 ```
 
 It isn't I-JSON (`can` twice).
 
 ```
-EqYCCrkBCgtncmFudF9ibG9jawqbAXsiY2FuIjpbInJlYWQiXSwiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQw
-MDowMDowMFoiLCJncm91cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJz
-dWIiOiJ1c2VyOmJvYiJ9GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAjGh-c7mWOMteDUc5
-GfxjQIwXZIie-JZKwXHwH_4dxFgGDSOq8uN9jmYRVcirj1EL9GLN3ZCFIIMMMUCK0xP4DygBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlh
-Ijoic3ZjOnJlYWRlciJ9GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpApGaErwqXXddS9gqB
-eZNppXDuAIkS8OhiIZYLzilPtOcb8y3HRkSM8XWq8s_qZEGH0oJyT9yVGaVxVA7i-wmNCygBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2
-d3h5ent8fX5_
+EsICCtUBCgtncmFudF9ibG9jawq3AXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIl0sImNhbiI6WyJyZWFkIiwi
+YXBwZW5kIl0sImV4cCI6IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJu
+cyI6WyJtYXRjaGVzIl0sInJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2
+ZaEZeN2hQE7hBmypVZ0aQCkH4UpD0HeYUXC3o4tcAXdFckPR3CUwOiGlY1Ii0k0VHF0ReuGAFkKeiCqKY7Ayeyads-4h9or7qqmm-VAYWg4o
+ARqfAQozCiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIe
+K6oGF3lbfUOmNIKZP9UaQN-eTHh9yC5Tnct_Ta4Q-jN2R4gRzMIufjyVa7AhqT99sT48UUydG1XvfqoVK12APThmgZp29bgCQYM-IE-sCg8o
+ASIiCiBgYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 ```
 
 The narrowing block's string isn't canonical (`via` first).
 
 ```
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xB
-RUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgBGp8BCjMKI3sidmlhIjoic3ZjOnJlYWRlciIsImNhbiI6WyJyZWFkIl19
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpAVmrKLY4WSXy7s6htcC8ZlgHUk27hc6QU-d86
--AbaHeqvEYEk3ojYPQHHtkBUiNwA-i8Iektt8lUzk3Kn7zP5BigBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGfDm0ijnTumb2KD1exhdEnOUcOQ9e5O0Yxl_l30cGHKQIoARqfAQozCiN7InZpYSI6
+InN2YzpyZWFkZXIiLCJjYW4iOlsicmVhZCJdfRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QBZ9tq3SgrieCitaLZkPr26R61Na2bAgOzGgcWsk5v8MhL6rBkeir7hdVcKtiaRLAhnzYtKuQB_kUjzgNfeyDAEoASIiCiBgYWJjZGVmZ2hp
+amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 ```
 
 The narrowing block is signed with P-256 (scalar `40 41 … 5f`, the authority's next key; RFC 6979, DER).
 
 ```
-EpgCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJQgBEiEDaOx88IzUEG5DsU3olUJlIr0KRRUMAn5Fx5U0NNdH57oaQHqHeWsBki_VRw5_8nE22sfRBPmpIuiY5eck
-pKxrRRpEmrz_6jBY1QWYWZby29V0EsfPmL932WIyUZwYa012gwMoARqnAQozCiN7ImNhbiI6WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIi
-fRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9UaSDBGAiEAoajS-Qur0ZnLwOeRJaVyop_4vsQ7
--KcdWOcI0HT8XYUCIQC6FhLr9EruwScelqszavV4ejXoGcqtywOBF80k-sFX6igBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8
-fX5_
+ErQCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiUIARIhA2jsfPCM1BBuQ7FN6JVCZSK9CkUVDAJ-RceVNDTXR-e6
+GkBF2u4jlM5bPpdmabn9uvABZT09R26K5VU2TvI41WTSFUFkVn-89K2wrU_nOx1nT1Swx1raidkfntoJlDte89EEKAEapQEKMwojeyJjYW4i
+OlsicmVhZCJdLCJ2aWEiOiJzdmM6cmVhZGVyIn0YAyIKCggIgAgSAxiCCBIkCAASIBdFU7RW3d_GkI7KscEB_mqyHiuqBhd5W31DpjSCmT_V
+GkYwRAIgbSUqKF8qwwxwtfqe33uMfodR99NrgTzRJA1cVAu7bXUCIGo96YRfd7HdLQk8-iIdfGeK_hcxC1AWO4ClQ6A-1Dr7KAEiIgogYGFi
+Y2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8
 ```
 
 The authority signature has `S + L` in place of `S`.
 
 ```
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGf-0AY645RrBVhrE5UZMsGTkcOQ9e5O0Yxl_l30cGHKRIoARqfAQozCiN7ImNhbiI6
+WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QBBL0CaOoyJT1XxfOYjzjjERNlc3F1ph3KQ2LlmLziX0iAXLmItHHBMAhR0F_z5hUEZZOw1rkUdDDjYfT6LQjQQoASIiCiBgYWJjZGVmZ2hp
+amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
+```
+
+The root block names `kid` `ops-2027` (grant id `1gvqbp3ewqo2renj3kzciiqbmhyg2aipy`), where the namespace lists `ops-2026` with I.14's `pub` and `ops-2027` with `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc` (seed `20 21 … 3f`).
+
+```
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjciLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QCaVC9g-RYpku4bsq9ef9KWNUFXGKhghS4nkiQyV_15stOKSM5-4aB75TKb_JAQUuZ3HUEJNGgzEWTNY1i9lWQMoARqfAQozCiN7ImNhbiI6
+WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QAWyN2BlyV118_IgQV-zsRK-gTg0nZgNmEjyALe8lccOrwGdjbes6WWbPDtAyUHdIieEpchT82PMCPHZUQmvfAEoASIiCiBgYWJjZGVmZ2hp
+amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
+```
+
+The root block has no `aud`: v0.92's I.14 token, refused outside a transition (§C.1 Grants from before `aud`).
+
+```
 EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
 cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
 GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xB
-RUsBNE2XF1SKISXZ8li1rcyHXtpv1sYSQLSXob_gozBFMAKwFCgBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpAmkL2iVmnS3RAE2GyQOA7eDsLWGSE_QwUzTtk
-YqyO9-v3sqKclQiVM6vMbvfMbHuT7XqCedi7XnYN_K1hia5PBCgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+RUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
+GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpA8F--Z-0pJdeRlyhAqVvLMmB_GniPzob9JmjQ
+7YO0D3Q2C3CKHXITLKHBjp3DfkQNccX2F8XKmGJl-6o7fmuICSgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
 ```
 
-The root block names `kid` `ops-2027` (grant id `1d7hzis4zva7kl5aa3hi7cr3lxslua25j`), where the namespace lists `ops-2026` with I.14's `pub` and `ops-2027` with `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc` (seed `20 21 … 3f`).
+Its `aud` is `https://other.example`.
 
 ```
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNyIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAu-gwaE_qNuMT-3TIHQFkGRx28PgT3Qs7xmmq
-oUovqFTdPPtiiFR-X8ktpRvWwc0xN_KLRHaI5fMfNGNtnF3vDSgBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpAtiLICY5OX_83a517DhTHhIr8RhXN-poWBLls
-DeMRPJ9006SE3zvfK3OOuEskZ1vQyqu9d1opOlc2yImulUkuDCgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+ErUCCsgBCgtncmFudF9ibG9jawqqAXsiYXVkIjoiaHR0cHM6Ly9vdGhlci5leGFtcGxlIiwiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhw
+IjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMi
+XSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlV
+nRpANmAzZkioc-AslE4mLo2ZjSzpMCmj9NuxKwAHIL7lu0NsqtfLsh6q1BoVKJTKy3hkrnhEE6ySkxgwlurzMtUmDigBGp8BCjMKI3siY2Fu
+IjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_
+1RpAxDftpY7XIqLIUt3t_q9qtuCDXgYsSma-ffqe6rfjX9FLguLrfjNyksc54e6JvvddeiFjDVDZUhZ4M2qMccv6DSgBIiIKIGBhYmNkZWZn
+aGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
 ```
 
 ## I.22 Sealed events (§E.2.2)
@@ -5579,25 +5717,25 @@ DeMRPJ9006SE3zvfK3OOuEskZ1vQyqu9d1opOlc2yImulUkuDCgBIiIKIGBhYmNkZWZnaGlqa2xtbm9w
 With I.19's keys, `kid` and IV, and `pl` as §E.2.2's table gives it. A resource event's plaintext is its namespace entry without `id` and `prev` (§7.3), and a namespace event's is its one entry, here I.19's `nsentry₂`:
 
 ```
-purge = {"author":"user:bob","created":"2026-10-04T13:00:00.000Z","grant":{"id":"15swdvi5nbnlkv76v7y6k77h52atov6ru","kid":"ops-2026","sub":"user:bob"},"kind":"purge","resource":"derby","target":"1idx6u2b3z42obqmwsgmlzvrfuutks2bq"}
-prune = {"author":"user:bob","created":"2026-10-04T13:00:00.000Z","grant":{"id":"15swdvi5nbnlkv76v7y6k77h52atov6ru","kid":"ops-2026","sub":"user:bob"},"kind":"prune","resource":"derby","target":"1sywh54kpo3c4ezn2znktvl3avge4zl5d"}
+purge = {"author":"user:bob","created":"2026-10-04T13:00:00.000Z","grant":{"id":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","kid":"ops-2026","sub":"user:bob"},"kind":"purge","resource":"derby","target":"1idx6u2b3z42obqmwsgmlzvrfuutks2bq"}
+prune = {"author":"user:bob","created":"2026-10-04T13:00:00.000Z","grant":{"id":"17yphznwrcb5vxbfnjvdeo77q5w5nakmy","kid":"ops-2026","sub":"user:bob"},"kind":"prune","resource":"derby","target":"1sywh54kpo3c4ezn2znktvl3avge4zl5d"}
 ```
 
 | Payload | Key | `pl` | Plaintext | Tag | Padded |
 |---|---|---|---|---|---|
-| resource `purge` event | `K_r` | `{"kind":"purge","name":"derby","ns":"demo"}` | `purge` | `2Lr0YlsnReKv3Vu1vzww6w` | `o6qg_FLKKyVd-bUUDCd0WA` |
-| resource `prune` event (horizon `c`) | `K_r` | `{"kind":"prune","name":"derby","ns":"demo"}` | `prune` | `DQW969cxsNvKvMFoLcdwHw` | `UqL8Ockwt491woTRn4ov6w` |
-| namespace event for `ns_id₂` | `K_n` | `{"event":"1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm","ns":"demo"}` | `nsentry₂` | `IegL6XMQn_6bp6mbVNkAhQ` | `zxVQ6oolCdXa4Bl6cJIlXA` |
+| resource `purge` event | `K_r` | `{"kind":"purge","name":"derby","ns":"demo"}` | `purge` | `i1yF1uV61jDuoJAPpiPoig` | `GHj2Bw45wGTnLBRZKyXk5g` |
+| resource `prune` event (horizon `c`) | `K_r` | `{"kind":"prune","name":"derby","ns":"demo"}` | `prune` | `XuPMX2lsIwmLwQrSNNiofg` | `6XCqwpXDXM7PFyWcuIi_VQ` |
+| namespace event for `ns_id₂` | `K_n` | `{"event":"1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm","ns":"demo"}` | `nsentry₂` | `TE4gt-1W4skbW0XqnjGWkg` | `orN7tBRjdOJaHPULunqzSw` |
 
 The namespace event in full:
 
 ```
 eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIiwia2lkIjoiZGVtbyMzIiwicGwiOnsiZXZlbnQiOiIxcGEybmg2aXcyeWQyZGpxZnkyd3Jz
 emQ1a2dsZnB4dm0iLCJucyI6ImRlbW8ifX0..wMHCw8TFxsfIycrL.u8c251n3WG3uDvexX6uwqBTPKeBvMQlL6b6hdn6BXzGasJsQYlzR2i
-Rxzmt6VvZnsT23l0wx0KocOYbmfx5u4j-_DQ2xvuhBRCpvZdadGJoEhHO6FLSfwwSaX5egIQARrBBTZhH59ABtgAByLNLCl2cC0zdgCD3pmc
+Rxzmt6VvZnsT23l0wx0KocOYbmfx5u4j-_DQ2xvuhBRCptb9GRFJ1GmHK2TamRllSCApjyL1gR81RUcFD4411yjAByLNLCl2cC0zdgCD3pmc
 nL3myyHmW8yaZ9F4RPBKS2IfqEh_aB-24mj6LA_qpnyYuKX00RfNsEhfpHqjcOjWbhoDTEtkSho4uTVjf1EIE6uhwDUOG9gsFVNNxGxBQ7zy
 -sK8GKTQhfGPj8HQjolLe_9BL_VXgVkluBiUrdBKvgVi7KwsftAmzaDQA6QAU480SWSSXikQ_OZWFgwxOlaTanElMLFFvBhO-Gj-jZqqEFhV
-vVl4U7mOFcLW3Br1jngs0h7PKg5HU.IegL6XMQn_6bp6mbVNkAhQ
+vVl4U7mOFcLW3Br1jngs0h7PKg5HU.TE4gt-1W4skbW0XqnjGWkg
 ```
 
 A namespace event whose `pl` is a `range` of its one entry, `{"ns":"demo","range":["1vmctae4vewju6nvxi374rkrkmyzpdrif","1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"]}`, is rejected. A resource event's `pl` is `{ "ns", "name", "kind" }`, as above.
@@ -5638,11 +5776,11 @@ Each of these changes to I.20's bundle rejects it whole:
 
 | Change | sha-256 of the bundle | Rule |
 |---|---|---|
-| the grant line's `grant`, and both history lines', is `1d7hzis4zva7kl5aa3hi7cr3lxslua25j`, the id of I.21's `ops-2027` root block | `0ec81821b866aa5c02558212e4bb1b84640841cfba2457d594eab0730fb0bfcf` | a grant line whose `grant` isn't the id of its `root` |
-| the grant line's `stored` is the authority block of I.21's token whose root block string isn't canonical (`sub` first), validly signed | `027a5892e6e75752703a253d24a4b8e6bb4db92a91bb46fad0c95cb6035a2278` | a grant line whose `stored` block's `grant_block` isn't `canonical(root)` |
-| the header with `"x-note":"hi"` | `eff926c75ff1a289375536562a090a02c1fabb11c921abfe43a5b95735548954` | a member §G.4.1 doesn't define |
-| the grant line's `key.kid` is `ops-2027` | `59dd09cd7d6913eaf8bfc58025bb02f5b27468b757ee351b64d90457ded62920` | a grant line whose `key` has a `kid` other than `root.kid` |
-| the grant line's `key.pub` is `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc`, the key of seed `20 21 … 3f` (§I.21's `ops-2027`) | `44e7aa12dfb273be81818819f8f53cefb404d031da212971847afd8bdd8b0910` | a grant line whose `key` doesn't verify the `stored` block |
+| the grant line's `grant`, and both history lines', is `1gvqbp3ewqo2renj3kzciiqbmhyg2aipy`, the id of I.21's `ops-2027` root block | `b8056df2e52548e52607f78d43da41e2be4e329c821454e8a343e623457f79a2` | a grant line whose `grant` isn't the id of its `root` |
+| the grant line's `stored` is the authority block of I.21's token whose root block string isn't canonical (`sub` before `aud`), validly signed | `57e9db77b53b3848c5e56a62501741a6898d2577f0722c0939d1fa47cc43cb31` | a grant line whose `stored` block's `grant_block` isn't `canonical(root)` |
+| the header with `"x-note":"hi"` | `76ea1bc6e1e4f443b0aa1035952055032de94fe4c8c0a70ee9ccd2be8af8d387` | a member §G.4.1 doesn't define |
+| the grant line's `key.kid` is `ops-2027` | `6b86663e391e1f28e44f1268075cd122330561037a43f29bca4d413df46a8a8d` | a grant line whose `key` has a `kid` other than `root.kid` |
+| the grant line's `key.pub` is `Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc`, the key of seed `20 21 … 3f` (§I.21's `ops-2027`) | `6314d15ca8bd46b3e807f255c6f9c2d8f316e8db267619dd1b6875b0d2cf4cf4` | a grant line whose `key` doesn't verify the `stored` block |
 
 ## I.25 Long-poll phases (§7.7)
 
@@ -5718,10 +5856,10 @@ Filtered answers under that `K_view`, each with the plaintext `{"body":…,"keys
 
 | Answer | `pl` | `body` | Tag | Padded |
 |---|---|---|---|---|
-| namespace range from the start | `{"ns":"demo","range":["","1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"],"view":"17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm"}` | `[nsentry₁,nsentry₂]` | `BC994v4RbPBI-2-qZV1xIA` | `4ibwPewPWhMU_P60BZ-Cmg` |
+| namespace range from the start | `{"ns":"demo","range":["","1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm"],"view":"17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm"}` | `[nsentry₁,nsentry₂]` | `it3-sUXgpopTuvyUuhCNNg` | `bNRzblf-kGkPvW2K2tJ-jA` |
 | first `/heads` page at `ns_id₂` | `{"after":"","at":"1pa2nh6iw2yd2djqfy2wrszd5kglfpxvm","ns":"demo","view":"17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm"}` | `{"heads":[{"kind":"head","resource":"derby","target":"1l2gi2hhm3vt72ls2oufqpkqpsh6uvmll"}]}` | `PFEu95UTVra3D5QI04B8JQ` | `PFEu95UTVra3D5QI04B8JQ` |
 
-The range's plaintext is 1016 bytes, and its JWE 1604 bytes, sha-256 `debb556bb5f1af30fa8b6b6deefe460b7ca946f9062f6774797b2d1d5114c562`. The `/heads` plaintext is 544 bytes, a bucket size, so padding adds nothing.
+The range's plaintext is 1016 bytes, and its JWE 1604 bytes, sha-256 `017739c30713b0559e5ff366910021fdf1e05a47ea226e83181d73dfe4c0739a`. The `/heads` plaintext is 544 bytes, a bucket size, so padding adds nothing.
 
 Rejected: the range's JWE with the unfiltered range's `pl`, without `view`, in its header; and any of these JWEs opened under `K_n` or `K_r`.
 
@@ -5729,20 +5867,24 @@ Rejected: the range's JWE with the unfiltered range's `pl`, without `view`, in i
 
 Still missing: a sealed Biscuit token accepted (§C.8).
 
+Every value of this addendum is the reference's, but I.21's tokens other than the last two (a missing `aud`, another deployment's). Those are constructions from the text, each refused where I.21 says.
+
 ---
 
 ## Changes
 
-The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.91:
+The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.93:
 
-- **v0.92:** one resource as of a namespace revision, the reference's notes on v0.91 and its open storage questions answered.
+- **v0.94:** the reference's notes on v0.93 answered, with a declared network and a transition for grants from before `aud`.
 
-  - **`GET /ns/{ns}/rev/{ns_id}/r/{name}`** (§7.4) answers as that revision's `/heads` row for the name: a `302` to `/r/{ns}/{name}/rev/{id}`, a `410` if tombstoned or purged, a `404` if the name didn't exist. It takes only the namespace's own chain, is immutable but for its short-cached `404`, and is tagged `r:` and `heads:`, so purges reach it. It is one of the resource's URLs: it needs `read` on that resource, judged on the revision the row names, so a partial reader gets it in place and a hidden head answers as its `/rev/{id}` does. It is the linkable target for a reference recorded with an `ns_id`; consistent reads and diffs stay with the client.
+  - **Declared networks** (§7 Transport). An operator may declare address ranges whose traffic it protects by other means (an encrypting mesh, WireGuard, a private link). Credentials over plain `http` from a connection whose own peer address is in a range are kept; a forwarding header never counts. A canonical origin may be `http` only where every client reaches it from within the network, and clients send credentials over plain `http` only to an origin each is configured for, never by default.
 
-  - **Retries.** The retry lookup must reach back at least over the retry window and may stop there; a retry from further back answers as a new write would (`412`, `410`, `409`), never applied twice. Before rebasing after a `412`, a client checks whether the revision its patches would have produced already exists (§3.3, TOOLS §11).
+  - **Grants from before `aud`** (§C.1). After upgrading, a deployment MAY accept a root block without `aud` until a configured end no later than the upgrade plus the longest `maxTtl` of its keys, logging each. A present `aud` that isn't the deployment's is always `401`.
 
-  - **Storage.** A single write's entry body is exactly `{kind, resource, target}` and its `via` and `author` are the target revision's, so an implementation may derive them. Where the namespace log is stored is the implementation's, so long as nothing observable changes. A namespace purge MAY answer `204` once its keys are destroyed and its archives deleted or unreadable, if every later request is answered `410` and nothing kept is used; the rewrite may follow. Prune and archive stay the spec's way to move history out.
+  - **Upgrading to v0.93** (Reading this spec). Sealed and end-to-end data, bundles and archives from before v0.93 fall under the earlier-drafts rule, and are lost unless their keys are first exported with an earlier implementation.
 
-  - **Purged namespaces.** Author and stored-grant rows nothing else refers to go with the purge. A purged branch's `branch` entry in its base is the base's, kept while the base is. A follower's refusal of later imports survives the purge of the namespace that followed. A grant's request-shape `401` and `413` come before the purged `410`. The index's `410` may be cached long or not at all.
+  - **Notes.** Origins a deployment records are `https` or loopback. A non-origin `aud` is another deployment's. §9 lists the answers alike for every reader. A recipient of another `suite` is skipped. Grants are minted at Biscuit block version 3. A read that ignores the grant gets none of its shape errors, but at a purged namespace. At `/ns/{ns}/rev/{ns_id}/r/{name}` the reader's check comes first. A database outage is `unavailable`. An earlier draft's sealed row may be converted once its cache tags are purged. TOOLS names private key files' forms, and allows trust in a signer for every namespace of a deployment. Sign-out clears a client's own caches.
 
-  - **The reference changes:** the new URL, the bounded retry lookup with the client check, the lazy purge's conditions, and the notes' items.
+  - **Vectors.** The reference has confirmed the values v0.93 recomputed, so §I.28 no longer lists them.
+
+  - **The reference changes:** per-origin client opt-in, the bounded `aud` transition, and the notes' items.

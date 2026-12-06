@@ -181,9 +181,11 @@ func (c *Client) landed(ctx context.Context, ns, name, parent string, patches an
 }
 
 // wroteEntry reports whether e was written by the client's principal
-// (Principal): the root sub and kid of the grant it records, or, with
-// authentication disabled, its author. An entry that names neither, as
-// one served sealed, counts as the client's.
+// (Principal), as §7.2's retry lookup judges it (TOOLS §11, v0.93): the
+// root sub and kid of the grant it records, or, while authentication is
+// disabled, its author. Under grants an entry without a grant (written
+// while authentication was disabled) is no one's. An entry that names
+// neither, as one served sealed, counts as the client's.
 func (c *Client) wroteEntry(ctx context.Context, e LogEntry) (bool, error) {
 	if e.Grant == nil && e.Author == "" {
 		return true, nil
@@ -195,5 +197,9 @@ func (c *Client) wroteEntry(ctx context.Context, e LogEntry) (bool, error) {
 	if e.Grant != nil {
 		return e.Grant.Sub == sub && e.Grant.Kid == kid, nil
 	}
-	return e.Author == sub, nil
+	root, err := c.Root(ctx)
+	if err != nil {
+		return false, err
+	}
+	return root.AuthDisabled() && e.Author == sub, nil
 }

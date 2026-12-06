@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/binary"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -75,28 +74,6 @@ func TestV073StoredGrantIsAuthorityBlock(t *testing.T) {
 		}
 	}
 	served()
-
-	// A row from before: the chain as a Biscuit without proof.
-	var legacy []byte
-	for i, sb := range narrowed.SignedBlocks() {
-		field := byte(3)
-		if i == 0 {
-			field = 2
-		}
-		legacy = append(legacy, field<<3|2)
-		legacy = binary.AppendUvarint(legacy, uint64(len(sb)))
-		legacy = append(legacy, sb...)
-	}
-	if err := e.update(ctx, func(t *tx) error {
-		_, err := t.Exec(`UPDATE grants SET blocks = ? WHERE id = ?`, t.e.blobArg(legacy), gid[:])
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	served()
-	if g, err := grant.ParseStored(legacy); err != nil || g.ID() != gid {
-		t.Fatal("legacy row")
-	}
 }
 
 // v073Env is an engine with authentication on (v073Engine): mint mints
@@ -123,7 +100,7 @@ func v073Engine(t *testing.T, lim, max Limits, doc map[string]any) *v073Env {
 	for _, l := range []*Limits{&lim, &max} {
 		l.RatePerResource, l.RatePerPrincipal, l.RatePerNamespace = fast, fast, fast
 	}
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), OperatorKeys: ops, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		Limits: lim, Maximums: max, TailInterval: authTailEvery, Purger: discardPurger{}})
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +111,7 @@ func v073Engine(t *testing.T, lim, max Limits, doc map[string]any) *v073Env {
 		if _, ok := root["exp"]; !ok {
 			root["exp"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		}
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, priv)
 		if err != nil {
 			t.Fatal(err)

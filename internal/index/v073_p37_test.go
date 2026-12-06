@@ -21,6 +21,7 @@ import (
 	"github.com/middle-management/patchlog/internal/follow"
 	"github.com/middle-management/patchlog/internal/index"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/sqlitedsn"
 )
 
@@ -438,7 +439,7 @@ func TestV073P37E2EEpochs(t *testing.T) {
 	adminJWK, adminPriv, _ := seal.GenerateRecipient()
 	idxJWK, idxPriv, _ := seal.GenerateRecipient()
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", []string{"e", "schemas"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": adminJWK})))
-	ad := ac.E2E(adminPriv)
+	ad := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	sch := must(ac.CreateDoc(ctx, "schemas", "item", map[string]any{"$schema": d2020, "type": "object",
 		"properties": map[string]any{"title": map[string]any{"type": "string", "x-index": "text"}}}))
 	must(ad.InitKeyring(ctx, "e", idxPriv.PublicKey()))
@@ -448,7 +449,7 @@ func TestV073P37E2EEpochs(t *testing.T) {
 	}
 	must(ad.CreateDocSealed(ctx, "e", "b", map[string]any{"$schema": "/r/schemas/item/rev/" + sch.ID, "title": "zq b"}))
 	ic := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "svc:indexer", []string{"e"}, []string{"read"}, map[string]any{"enc": idxJWK})),
-		client.WithKeyringSenders(adminPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(adminPriv)))
 	x := startSvcWith(t, ic, svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: []string{"e"}, untyped: true, now: s.Now}, func(o *indexOpts) { o.Recipient = idxPriv })
 	x.caughtUp("e")
 	f := x.fetch("/e?q=zq", "")
@@ -492,11 +493,11 @@ func TestV073P37RotationWithoutKeys(t *testing.T) {
 	adminJWK, adminPriv, _ := seal.GenerateRecipient()
 	idxJWK, idxPriv, _ := seal.GenerateRecipient()
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", []string{"e"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": adminJWK})))
-	ad := ac.E2E(adminPriv)
+	ad := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	must(ad.InitKeyring(ctx, "e", idxPriv.PublicKey()))
 	must(ad.CreateDocSealed(ctx, "e", "a", map[string]any{"title": "zq a"}))
 	ic := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "svc:indexer", []string{"e"}, []string{"read"}, map[string]any{"enc": idxJWK})),
-		client.WithKeyringSenders(adminPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(adminPriv)))
 	x := startSvcWith(t, ic, svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: []string{"e"}, untyped: true, now: s.Now}, func(o *indexOpts) { o.Recipient = idxPriv })
 	x.caughtUp("e")
 	before := x.ix.Checkpoint("e")

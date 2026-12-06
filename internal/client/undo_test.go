@@ -13,6 +13,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // docOf loads ns/name and returns its document (the last live one when
@@ -535,7 +536,7 @@ func TestUndoE2E(t *testing.T) {
 	jwk, priv, _ := seal.GenerateRecipient()
 	all := []string{"read", "create", "append", "restore", "delete", "config"}
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", []string{"e"}, all, map[string]any{"enc": jwk})))
-	x := ac.E2E(priv)
+	x := ac.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(x.InitKeyring(ctx, "e"))
 	w := must(x.CreateDocSealed(ctx, "e", "d", map[string]any{"n": 0, "o": 0}))
 	g := client.NewGesture()

@@ -9,6 +9,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // patchSetPadded opens the sealed patch set of revision id of ns/name and
@@ -47,7 +48,7 @@ func TestE2EPadding(t *testing.T) {
 	s := clienttest.New(t, clienttest.Options{KeyStore: keyStore(t)})
 	c := s.Client(t, client.WithAuthor("alice"))
 	_, priv, _ := seal.GenerateRecipient()
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(c.CreateNamespace(ctx, "e", map[string]any{"encryption": map[string]any{"level": "e2e"},
 		"merge": map[string]any{"authors": []any{map[string]any{"sub": "alice", "kid": "dev"}}}}))
 	must(x.InitKeyring(ctx, "e"))

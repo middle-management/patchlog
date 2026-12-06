@@ -28,8 +28,7 @@
 // application/vnd.patchlog.sealed-bundle+jsonl) whose only recipient is the
 // resource's archive key, which the server derives from the resource's
 // data key (internal/core/archiveseal.go). Restore decrypts it with
-// core.Engine.ReadArchive, which also reads archives written before v0.73
-// in their own chunked AES-256-GCM format. Purging the resource destroys
+// core.Engine.ArchiveReader. Purging the resource destroys
 // the data key, and with it the archive key, so copies of the file that
 // survive can't be read.
 package archive
@@ -250,10 +249,7 @@ func Encode(ctx context.Context, w io.Writer, b *core.ArchiveBundle) error {
 		if g := e.GrantLine; g != nil {
 			// A grant line (§8.6, §G.4.1), with the key that verifies its
 			// root block among the candidates; left out if none does.
-			gl := &bundle.GrantLine{ID: g.ID, Root: g.Root}
-			if len(g.Stored) > 0 {
-				gl.Stored = g.Stored[0] // the authority block (§C.3.1)
-			}
+			gl := &bundle.GrantLine{ID: g.ID, Root: g.Root, Stored: g.Stored}
 			cands := make([]bundle.KeyEntry, len(g.Keys))
 			for i, k := range g.Keys {
 				cands[i] = bundle.KeyEntry{Kid: k.Kid, Alg: sig.Alg, Pub: base64.RawURLEncoding.EncodeToString(k.Pub)}

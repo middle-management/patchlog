@@ -10,7 +10,7 @@ import (
 
 // withdrawEdgeGrants is DELETE /edge-grants?prefix=… (§C.5.4):
 // 204, no-store, with an expired Set-Cookie of the same name and
-// attributes for each prefix named. A browser sends the cookies only under
+// attributes for each prefix named, and Clear-Site-Data: "cache" (v0.93). A browser sends the cookies only under
 // their paths, never here, so the prefixes are those issuance returned.
 // It needs no grant, since it only narrows; its preflight is allowed only
 // for credentialed origins (internal/cors).
@@ -24,6 +24,7 @@ func (s *Server) withdrawEdgeGrants(w http.ResponseWriter, r *http.Request) {
 	for _, p := range prefixes {
 		http.SetCookie(w, s.cookies.Withdraw(p))
 	}
+	edge.ClearCache(w.Header())
 	w.WriteHeader(http.StatusNoContent)
 }
 

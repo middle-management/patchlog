@@ -2,7 +2,6 @@ package derived
 
 import (
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"sort"
@@ -71,7 +70,7 @@ type Status struct {
 // for concurrent use.
 type Keys struct {
 	c         *client.Client
-	recipient *ecdh.PrivateKey
+	recipient *seal.PrivateKey
 	e2e       *client.E2E // nil without a recipient key
 
 	mu      sync.Mutex
@@ -95,7 +94,7 @@ type keyFailure struct {
 }
 
 // keyRetry is how long EpochKey answers a failure that lasts until the
-// configuration changes (not Retryable: no key for the grant, a sender
+// configuration changes (not Retryable: no key for the grant, a signer
 // the service doesn't trust, a refusal) again before it asks POST /keys
 // anew. A config change the follower delivers (Observe) or a Forget
 // clears it at once.
@@ -120,10 +119,11 @@ func failureHold(err error) time.Duration {
 }
 
 // NewKeys returns a tracker reading with c. recipient is the service's
-// X25519 private key: it unwraps keys that POST /keys wraps to the grant's
+// X-Wing private key: it unwraps keys that POST /keys wraps to the grant's
 // enc, and makes e2e namespaces readable (the keyring must name its public
-// key). It may be nil.
-func NewKeys(c *client.Client, recipient *ecdh.PrivateKey) *Keys {
+// key, in entries signed by a key c trusts for the namespace,
+// client.WithTrustedKeyringSigners). It may be nil.
+func NewKeys(c *client.Client, recipient *seal.PrivateKey) *Keys {
 	k := &Keys{c: c, info: map[string]Info{}, epoch: map[string][]byte{}, reasons: map[string]string{}, skipped: map[string]bool{}, lacks: map[string]bool{},
 		checked: map[string]Info{}, failed: map[string]keyFailure{}}
 	if recipient != nil {
@@ -212,10 +212,10 @@ func (k *Keys) Forget(ns string) {
 // EpochKey returns K_e of epoch epoch of ns: from POST /ns/{ns}/keys with
 // the service's grant (which must read the whole namespace: per-resource
 // keys can't seal a view), unwrapped with the recipient key if wrapped; for
-// an e2e namespace, relayed from or read in the keyring, from a keyring
-// sender the service trusts to distribute keys (client.E2E.SealKey,
+// an e2e namespace, relayed from or read in the keyring, in an entry
+// signed by a key the service trusts to distribute keys (client.E2E.SealKey,
 // §E.3.2), for every epoch alike: it seals views and hands out K_r under
-// it. A key /keys gives an e2e namespace without such a sender is never
+// it. A key /keys gives an e2e namespace without such a signature is never
 // taken (§E.2.6: it counts as no key). ns's encryption is read first if it
 // isn't known yet (Info), so an e2e namespace is never taken for a sealed
 // one. A failure is answered again for keyRetry without asking anew.
@@ -262,8 +262,8 @@ func (k *Keys) fetchEpochKey(ctx context.Context, ns, kid string, epoch int, in 
 	}
 	// Every epoch, the current one's and earlier ones', is a keyring
 	// epoch: a namespace is e2e from its creation (Addendum E Levels,
-	// v0.78), and a key /keys gives without a sender the service trusts is
-	// no key (§E.2.6, §E.3.2).
+	// v0.78), and a key /keys gives in an entry whose sig doesn't verify
+	// under a signing key the service trusts is no key (§E.2.6, §E.3.2).
 	return k.e2e.SealKey(ctx, kid)
 }
 

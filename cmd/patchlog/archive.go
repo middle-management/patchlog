@@ -20,8 +20,8 @@ type archiveCmd struct {
 // archiveRestoreCmd is the offline restore of pruned history from its
 // archives (§8.6, §D.4).
 type archiveRestoreCmd struct {
-	DB        string `arg:"--db" default:"patchlog.db" placeholder:"PATH|URL" help:"SQLite database path (no server may have it open), or a Postgres URL"`
-	BlobDir   string `arg:"--blob-dir,env:PATCHLOG_BLOB_DIR" placeholder:"DIR" help:"the server's blob directory (default <db>.blobs next to a SQLite file)"`
+	DB string `arg:"--db" default:"patchlog.db" placeholder:"PATH|URL" help:"SQLite database path (no server may have it open), or a Postgres URL"`
+	blobArgs
 	From      string `arg:"--from" placeholder:"file:///DIR" help:"file:// directory the archives are in now (default: the URLs recorded when they were written)"`
 	NS        string `arg:"--ns" help:"restore only this namespace"`
 	Resource  string `arg:"--resource" placeholder:"NAME" help:"restore only this resource (with --ns)"`
@@ -35,7 +35,12 @@ func (a *archiveRestoreCmd) run(string) {
 	if _, err := os.Stat(a.DB); err != nil && !strings.HasPrefix(a.DB, "postgres") {
 		log.Fatalf("--db: %v", err)
 	}
-	opt := core.Options{Path: a.DB, BlobDir: a.BlobDir, RetentionInterval: -1}
+	// Offline: no request is authenticated, so the engine needs no origin
+	// for grants' aud (§C.1).
+	opt := core.Options{Path: a.DB, RetentionInterval: -1, AuthDisabled: true}
+	if err := a.blobArgs.apply(&opt); err != nil {
+		log.Fatal(err)
+	}
 	if a.MasterKey != "" {
 		ks, err := keystore.LoadFile(a.MasterKey, false)
 		if err != nil {

@@ -509,6 +509,9 @@ func TestV073BatchSourceShape(t *testing.T) {
 		map[string]any{"ns": "rel", "at": at, "origin": "https://u@other.example"},
 		map[string]any{"ns": "rel", "at": at, "origin": "ftp://other.example"},
 		map[string]any{"ns": "rel", "at": at, "origin": "other.example"},
+		// v0.94: recorded origins are https or on loopback.
+		map[string]any{"ns": "rel", "at": at, "origin": "http://other.example"},
+		map[string]any{"ns": "rel", "at": at, "origin": "http://10.0.0.5:8080"},
 	} {
 		r := e.batchReq("m", map[string]any{"items": items, "source": src}, "alice")
 		expectShape(t, string(canonical(src)), r)

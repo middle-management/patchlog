@@ -1,7 +1,7 @@
 -- Migration: namespace authors and collected shared rows
--- Created: 2026-12-05T13:09:04Z
+-- Created: 2026-12-06T09:43:59Z
 -- Checksum: 221bc1757954fe69d030f199dd0f7db541c81a8169d07d1f51896f35d141bde7
--- Chain: 3976c130a1114f82db4526605d2d4c0fd919da83293b61132cd00f62b2224642
+-- Chain: 99bef0b582ec2679aeeab7e3384f3e7cde5c794ee4437e80e5ccb5574dbd17c7
 --
 -- IMPORTANT: Do not modify this file after commit. The checksum above
 -- tracks the integrity of this migration. Any changes will be detected

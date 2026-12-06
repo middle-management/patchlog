@@ -3,7 +3,6 @@ package core_test
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"io"
 	"os"
@@ -19,6 +18,7 @@ import (
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // Spec v0.82, prune archives (§8.6, §G.5.1 access; FED-5, BT-4): the
@@ -52,7 +52,7 @@ func v82toolsNewArchives(t *testing.T) *v82toolsArchives {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &v82toolsArchives{t: t, ctx: context.Background(), dir: dir, srv: srv, c: c, x: c.E2E(priv)}
+	return &v82toolsArchives{t: t, ctx: context.Background(), dir: dir, srv: srv, c: c, x: c.E2E(priv).WithAdmin(xwingtest.Admin(priv))}
 }
 
 func v82toolsMust[T any](v T, err error) T {
@@ -91,7 +91,7 @@ func (w *v82toolsArchives) chain(ns string, e2e, nonces bool) []string {
 }
 
 // pruned prunes ns/a below horizon and returns the archive's bundle,
-// decrypted where the namespace is encrypted (Engine.ReadArchive).
+// decrypted where the namespace is encrypted (Engine.ArchiveReader).
 func (w *v82toolsArchives) pruned(ns, horizon string, e2e bool) []byte {
 	w.t.Helper()
 	ctx := w.ctx
@@ -107,7 +107,7 @@ func (w *v82toolsArchives) pruned(ns, horizon string, e2e bool) []byte {
 		w.t.Fatalf("%s/a pruned to %s, want %s", ns, res.Horizon, horizon)
 	}
 	raw := v82toolsMust(os.ReadFile(filepath.Join(w.dir, ns, "a", horizon+".jsonl")))
-	r := v82toolsMust(w.srv.Engine.ReadArchive(ctx, ns, "a", bytes.NewReader(raw)))
+	r := v82toolsMust(w.srv.Engine.ArchiveReader(ctx, ns, "a")(bytes.NewReader(raw)))
 	return v82toolsMust(io.ReadAll(r))
 }
 
@@ -287,7 +287,7 @@ func TestV082ToolsOldE2EArchiveWithoutAccess(t *testing.T) {
 	id := v82toolsMust(w.srv.Engine.ArchiveIdentity(ctx, "e", "a"))
 	p := filepath.Join(w.dir, "e", "a", revs[2]+".jsonl")
 	f := v82toolsMust(os.Create(p))
-	sw := v82toolsMust(bundle.NewSealedWriter(f, []*ecdh.PublicKey{id.PublicKey()}))
+	sw := v82toolsMust(bundle.NewSealedWriter(f, []*seal.PublicKey{id.PublicKey()}))
 	v82toolsMust(sw.Write(old))
 	if err := sw.Close(); err != nil {
 		t.Fatal(err)

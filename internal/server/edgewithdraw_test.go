@@ -45,7 +45,7 @@ func TestEdgeGrantsWithdraw(t *testing.T) {
 	// name and attributes.
 	r := withdraw("?prefix=/r/sec&prefix=/r/sec/a")
 	expect(t, r, 204)
-	if r.H.Get("Cache-Control") != "no-store" {
+	if r.H.Get("Cache-Control") != "no-store" || r.H.Get("Clear-Site-Data") != `"cache"` {
 		t.Fatalf("Cache-Control %q", r.H.Get("Cache-Control"))
 	}
 	gone := (&http.Response{Header: r.H}).Cookies()
@@ -83,7 +83,7 @@ func TestEdgeGrantsWithdraw(t *testing.T) {
 		"?prefix=r/sec", "?prefix=/x/sec", "?prefix=/r/Sec", "?prefix=/ns/sec/a", "?prefix=/r/sec&prefix=/edge-grants", "?prefix=%zz"} {
 		r := withdraw(q)
 		expectCode(t, r, 400, "bad_input")
-		if r.H.Get("Set-Cookie") != "" || r.H.Get("Cache-Control") != "no-store" {
+		if r.H.Get("Set-Cookie") != "" || r.H.Get("Cache-Control") != "no-store" || r.H.Get("Clear-Site-Data") != "" {
 			t.Fatalf("%s: %v", q, r.H)
 		}
 	}

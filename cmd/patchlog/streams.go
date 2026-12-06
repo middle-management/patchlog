@@ -45,6 +45,7 @@ type streamsCmd struct {
 	Insecure       bool          `arg:"--insecure" help:"allow plain HTTP on an address other than loopback, so callers' grants and upstream credentials cross the network in the clear"`
 	TLSCert        string        `arg:"--tls-cert" placeholder:"FILE" help:"serve HTTPS with this certificate (PEM), with --tls-key"`
 	TLSKey         string        `arg:"--tls-key" placeholder:"FILE" help:"the private key of --tls-cert (PEM)"`
+	credTransportArgs
 	shutdownArgs
 
 	// Read is the one client command here: with it the proxy's flags
@@ -65,7 +66,7 @@ func (a *streamsCmd) run(string) {
 	}
 	// --bearer-file was read into Bearer when the flags were
 	// (resolveSecretFiles), as for every command.
-	var copts []client.Option
+	copts := a.credTransportArgs.Options()
 	if a.Bearer != "" {
 		copts = append(copts, client.WithBearer(a.Bearer))
 	}
@@ -148,7 +149,8 @@ type streamsReadCmd struct {
 	Author     string `arg:"--author,env:PATCHLOG_AUTHOR" placeholder:"NAME" help:"X-Author for a --dev server"`
 	Since      string `arg:"--since" placeholder:"REV" help:"resume after this revision: the last one seen"`
 	Resource   string `arg:"--resource" placeholder:"NAME" help:"with --since, the resource that revision is of, when the stream had continued in another (default the stream's id)"`
-	Target     string `arg:"positional,required" placeholder:"NS/ID" help:"the stream: its namespace and id"`
+	credTransportArgs
+	Target string `arg:"positional,required" placeholder:"NS/ID" help:"the stream: its namespace and id"`
 }
 
 func (a *streamsReadCmd) run(string) {
@@ -156,7 +158,7 @@ func (a *streamsReadCmd) run(string) {
 	if !ok || !client.ValidNSName(ns) || !client.ValidResourceName(id) {
 		log.Fatal("streams read: the stream is given as NS/ID")
 	}
-	var copts []client.Option
+	copts := a.credTransportArgs.Options()
 	if a.Bearer != "" {
 		copts = append(copts, client.WithBearer(a.Bearer))
 	}

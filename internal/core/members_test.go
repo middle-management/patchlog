@@ -1,13 +1,11 @@
 package core
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
-	"github.com/middle-management/patchlog/internal/pgtest"
 )
 
 // §7.4: the members the spec defines are validated strictly, in their
@@ -53,12 +51,12 @@ func TestCheckMembers(t *testing.T) {
 		`{"cleanup":{"x-why":"a","why":"b"}}`:     `/cleanup/why is not a known field`,
 	}
 	for _, s := range ok {
-		if err := checkMembers(jsonv.MustParse([]byte(s)).(map[string]any), nil); err != nil {
+		if err := checkMembers(jsonv.MustParse([]byte(s)).(map[string]any)); err != nil {
 			t.Errorf("%s: %v", s, err)
 		}
 	}
 	for s, want := range bad {
-		err := checkMembers(jsonv.MustParse([]byte(s)).(map[string]any), nil)
+		err := checkMembers(jsonv.MustParse([]byte(s)).(map[string]any))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", s, err, want)
 		}
@@ -66,11 +64,11 @@ func TestCheckMembers(t *testing.T) {
 	// The 422 is code invalid with errors [{ pointer, message }], as for
 	// schema validation (§7.4 v0.38); the message says what other members
 	// must look like.
-	ae := configErr(checkMembers(map[string]any{"title": "x"}, nil))
+	ae := configErr(checkMembers(map[string]any{"title": "x"}))
 	if p, msg := errPointer(t, ae); ae.Status != 422 || ae.Body["code"] != "invalid" || p != "/title" || !strings.Contains(msg, `must start with "x-"`) {
 		t.Fatalf("unknown member error %v", ae)
 	}
-	ae = configErr(checkMembers(jsonv.MustParse([]byte(`{"cleanup":{"merged":"7 days"}}`)).(map[string]any), nil))
+	ae = configErr(checkMembers(jsonv.MustParse([]byte(`{"cleanup":{"merged":"7 days"}}`)).(map[string]any)))
 	if p, _ := errPointer(t, ae); p != "/cleanup/merged" {
 		t.Fatalf("nested error %v", ae)
 	}
@@ -107,55 +105,23 @@ func errPointer(t *testing.T, ae *Error) (string, string) {
 	return m["pointer"].(string), m["message"].(string)
 }
 
-// A member the document a write starts from already holds, unchanged, was
-// stored under an earlier version and is kept as data; one the write adds
-// or changes is checked (§7.4).
-func TestCheckMembersKeepsStoredMembers(t *testing.T) {
-	t.Parallel()
-	prev := map[string]any{"read": "public", "title": "Old", "cleanup": map[string]any{"merged": "7 days"}}
-	same := map[string]any{"read": "grant", "title": "Old", "cleanup": map[string]any{"merged": "7 days"}, "frozen": true}
-	// v0.38: removing one member an earlier version defined, keeping
-	// another, is accepted.
-	if err := checkMembers(map[string]any{"read": "public", "title": "Old"}, prev); err != nil {
-		t.Fatalf("removing one stored member: %v", err)
-	}
-	if err := checkMembers(same, prev); err != nil {
-		t.Fatalf("stored members refused: %v", err)
-	}
-	for name, doc := range map[string]map[string]any{
-		"changed member":  {"title": "New"},
-		"added member":    {"title": "Old", "subtitle": "x"},
-		"changed cleanup": {"cleanup": map[string]any{"merged": "8 days"}},
-	} {
-		if err := checkMembers(doc, prev); err == nil {
-			t.Errorf("%s accepted", name)
-		}
-	}
-	if err := checkMembers(map[string]any{"read": "public"}, prev); err != nil {
-		t.Fatalf("removing stored members refused: %v", err)
-	}
-}
-
-// Within revoked and keys, entries the document a write starts from holds
-// are kept; only new or changed entries are checked (§7.4), so a
-// revocation can be added next to a malformed one an older version stored.
-func TestCheckMembersKeepsStoredEntries(t *testing.T) {
+// Revocations and key entries are checked whatever the namespace held
+// before: what an earlier draft stored is refused as any value (§7.4).
+func TestCheckMembersEntries(t *testing.T) {
 	t.Parallel()
 	id := ids.Revision(nil, []byte("x")).String()
-	key := map[string]any{"kid": "ops", "alg": "Ed25519", "pub": "p", "x-note": "old"}
-	prev := map[string]any{"revoked": []any{"1aaaa"}, "keys": []any{key}}
 	other := map[string]any{"kid": "ops-2", "alg": "Ed25519", "pub": "q"}
-	if err := checkMembers(map[string]any{"revoked": []any{"1aaaa", id}, "keys": []any{key, other}}, prev); err != nil {
-		t.Fatalf("adding next to stored entries refused: %v", err)
+	if err := checkMembers(map[string]any{"revoked": []any{id}, "keys": []any{other}}); err != nil {
+		t.Fatalf("well-formed entries refused: %v", err)
 	}
-	err := checkMembers(map[string]any{"revoked": []any{"1aaaa", "2bbbb"}}, prev)
+	err := checkMembers(map[string]any{"revoked": []any{id, "2bbbb"}})
 	if err == nil || !strings.Contains(err.Error(), "/revoked/1 must be a revocation id") {
-		t.Fatalf("new malformed revocation: %v", err)
+		t.Fatalf("malformed revocation: %v", err)
 	}
-	changed := map[string]any{"kid": "ops", "alg": "Ed25519", "pub": "p", "x-note": "new"}
-	err = checkMembers(map[string]any{"keys": []any{other, changed}}, prev)
+	key := map[string]any{"kid": "ops", "alg": "Ed25519", "pub": "p", "x-note": "old"}
+	err = checkMembers(map[string]any{"keys": []any{other, key}})
 	if err == nil || !strings.Contains(err.Error(), "/keys/1/x-note is not a key field") {
-		t.Fatalf("changed key entry with an x- field: %v", err)
+		t.Fatalf("key entry with an x- field: %v", err)
 	}
 }
 
@@ -164,7 +130,7 @@ func TestCheckMembersKeepsStoredEntries(t *testing.T) {
 // stored is refused with a message saying how to rename it (§7.4).
 func TestDefinedMembers(t *testing.T) {
 	t.Parallel()
-	base := map[string]any{"read": "public", "title": "Old", "cleanup": map[string]any{"merged": "7 days"}, "x-a": 1.0}
+	base := map[string]any{"read": "public", "title": "Old", "cleanup": map[string]any{"merged": "P7D"}, "x-a": 1.0}
 	got := definedMembers(base)
 	if len(got) != 2 || got["read"] != "public" || got["cleanup"] == nil {
 		t.Fatalf("defined members %v", got)
@@ -174,112 +140,6 @@ func TestDefinedMembers(t *testing.T) {
 	if p, msg := errPointer(t, ae); ae.Status != 422 || p != "/title" ||
 		!strings.Contains(msg, `{"op":"move","from":"/title","path":"/x-title"}`) {
 		t.Fatalf("inherited member: %v", ae)
-	}
-}
-
-// A namespace whose document was stored before this version, with members
-// it doesn't define, can still be configured, frozen and branched; a write
-// that changes such a member must give it an "x-" name (§7.4).
-func TestStoredMembersAfterUpgrade(t *testing.T) {
-	t.Parallel()
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, RetentionInterval: -1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer e.Close()
-	ctx := context.Background()
-	// As an earlier version stored it: no member check then.
-	old := map[string]any{"read": "public", "title": "Old", "legacy": true, "cleanup": map[string]any{"merged": "P7D", "note": "x"}, "revoked": []any{"1aaaa"}}
-	if err := e.update(ctx, func(t *tx) error {
-		t.insertNamespace("old", []any{map[string]any{"op": "add", "path": "", "value": old}}, old, false, t.authorID("op"))
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	req := Request{NS: "old", Cred: Credentials{Author: "admin"}}
-	write := func(patches ...any) error {
-		h, err := e.NamespaceHead(ctx, "old", req.Cred)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = e.WriteConfig(ctx, req, ConfigChange{IfMatch: h.Config, Patches: patches})
-		return err
-	}
-	status := func(err error) (int, any) {
-		if err == nil {
-			return 201, nil
-		}
-		ae, ok := err.(*Error)
-		if !ok {
-			t.Fatal(err)
-		}
-		errs, _ := ae.Body["errors"].([]any)
-		if len(errs) != 1 {
-			return ae.Status, nil
-		}
-		return ae.Status, errs[0].(map[string]any)["pointer"]
-	}
-	add := func(path string, v any) any { return map[string]any{"op": "add", "path": path, "value": v} }
-
-	// A write may remove a member only an earlier version defined, keeping
-	// the others (v0.38).
-	if s, p := status(write(map[string]any{"op": "remove", "path": "/legacy"})); s != 201 {
-		t.Fatalf("removing a stored member: %d %v", s, p)
-	}
-	// Writes that leave the stored members alone.
-	if s, _ := status(write(add("/frozen", true))); s != 201 {
-		t.Fatalf("freezing: %d", s)
-	}
-	if s, _ := status(write(add("/frozen", false), add("/x-note", "kept"))); s != 201 {
-		t.Fatalf("unfreezing: %d", s)
-	}
-	// An older version stored "1aaaa" as a revocation; a real one can be
-	// added next to it, a malformed one can't.
-	rid := ids.Revision(nil, []byte("grant")).String()
-	if s, _ := status(write(add("/revoked/-", rid))); s != 201 {
-		t.Fatalf("revoking next to a stored malformed revocation: %d", s)
-	}
-	if s, p := status(write(add("/revoked/-", "2bbbb"))); s != 422 || p != "/revoked/2" {
-		t.Fatalf("adding a malformed revocation: %d %v", s, p)
-	}
-	// A branch is a new namespace, so it can't hold the base's stored
-	// "title"; its patches can rename it. The defined members it inherits,
-	// such as cleanup, are kept as stored.
-	_, err = e.CreateBranch(ctx, Request{NS: "old", Cred: req.Cred}, BranchRequest{Name: "old-b", IfNoneMatch: true})
-	if s, p := status(err); s != 422 || p != "/title" || !strings.Contains(err.(*Error).Body["message"].(string), `"op":"move"`) {
-		t.Fatalf("branch inheriting a stored member: %d %v %v", s, p, err)
-	}
-	_, err = e.CreateBranch(ctx, Request{NS: "old", Cred: req.Cred}, BranchRequest{Name: "old-c", IfNoneMatch: true,
-		Patches: []any{map[string]any{"op": "replace", "path": "/title", "value": "C"}}})
-	if s, p := status(err); s != 422 || p != "/title" {
-		t.Fatalf("branch changing a stored member: %d %v", s, p)
-	}
-	if _, err := e.CreateBranch(ctx, Request{NS: "old", Cred: req.Cred}, BranchRequest{Name: "old-b", IfNoneMatch: true,
-		Patches: []any{map[string]any{"op": "move", "from": "/title", "path": "/x-title"}}}); err != nil {
-		t.Fatalf("branch renaming a stored member: %v", err)
-	}
-	// Changing a stored member checks it.
-	if s, p := status(write(map[string]any{"op": "replace", "path": "/title", "value": "New"})); s != 422 || p != "/title" {
-		t.Fatalf("changing a stored member: %d %v", s, p)
-	}
-	if s, _ := status(write(map[string]any{"op": "replace", "path": "/cleanup/merged", "value": "P8D"})); s != 422 {
-		t.Fatalf("changing a stored cleanup with an unknown field: %d", s)
-	}
-	// Moving it to an x- member, and fixing cleanup, are accepted.
-	if s, _ := status(write(map[string]any{"op": "move", "from": "/title", "path": "/x-title"}, map[string]any{"op": "remove", "path": "/cleanup/note"})); s != 201 {
-		t.Fatalf("moving to x-title: %d", s)
-	}
-	info, err := e.NamespaceHead(ctx, "old", req.Cred)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rev, err := e.NamespaceRev(ctx, "old", info.Head, req.Cred)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc := jsonv.MustParse(rev.Doc).(map[string]any)
-	if doc["x-title"] != "Old" || doc["title"] != nil || doc["x-note"] != "kept" {
-		t.Fatalf("document %s", rev.Doc)
 	}
 }
 

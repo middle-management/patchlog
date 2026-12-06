@@ -18,11 +18,10 @@ package grant
 //	Term        { string = 3 }
 //
 // Every block holds the single fact grant_block("<canonical JSON>").
-// Signatures are Ed25519 throughout. Blocks are produced with signature
-// payload version 1, and only version 1 verifies in a bearer (§C.8): the
-// version 0 payload doesn't bind the previous signature. A stored form
-// (§C.3) with a version 0 authority block, stored before v0.74, still
-// parses and verifies. Sealing uses the seal payload of the specification
+// Signatures are Ed25519 throughout. Blocks are signed over Biscuit's
+// signature payload version 1, and only version 1 parses, in a bearer or
+// the stored form (§C.8): the version 0 payload doesn't bind the previous
+// signature. Sealing uses the seal payload of the specification
 // (block data ‖ algorithm ‖ next key ‖ signature), which has no versioned
 // form.
 
@@ -42,7 +41,7 @@ const (
 	maxBlockVersion = 6
 )
 
-// sigVersion is the signature payload version of the blocks we produce.
+// sigVersion is the signature payload version of every block.
 const sigVersion = 1
 
 // algEd25519 is PublicKey.Algorithm.Ed25519.
@@ -58,16 +57,16 @@ var defaultSymbols = []string{"read", "write", "resource", "operation", "right",
 
 const symbolOffset = 1024
 
-// signedBlock is one SignedBlock of the container.
+// signedBlock is one SignedBlock of the container, signed over the
+// version 1 payload (sigVersion).
 type signedBlock struct {
 	data    []byte // serialized Block
 	nextKey ed25519.PublicKey
 	sig     []byte
-	version uint32 // signature payload version, 0 or 1
 }
 
-// container is a parsed Biscuit (or a stored grant: without proof, the
-// authority block alone or, in rows from before v0.73, every block).
+// container is a parsed Biscuit (or a stored grant: the authority block
+// alone, without proof).
 type container struct {
 	blocks     []signedBlock
 	nextSecret []byte // 32-byte Ed25519 seed; nil if sealed or stored
@@ -98,14 +97,10 @@ func (sb signedBlock) encode() []byte {
 	b = pbBytes(b, 1, sb.data)
 	b = pbBytes(b, 2, encodePublicKey(sb.nextKey))
 	b = pbBytes(b, 3, sb.sig)
-	if sb.version > 0 {
-		b = pbUint(b, 5, uint64(sb.version))
-	}
-	return b
+	return pbUint(b, 5, sigVersion)
 }
 
-// encode serializes the container. Without nextSecret and finalSig the
-// result has no proof, the stored form before v0.73, which is not a token.
+// encode serializes the container.
 func (c *container) encode() []byte {
 	var b []byte
 	b = pbBytes(b, 2, c.blocks[0].encode())
@@ -246,11 +241,10 @@ var (
 	schemaPredicate = pbSchema{1: {0, false}, 2: {2, true}}
 )
 
-// parseContainer parses a Biscuit. With bearer, the proof is required and
-// every block must be signed over the version 1 payload (§C.8); otherwise
-// (a stored row from before v0.73) the proof must be absent. No signature
-// is checked.
-func parseContainer(data []byte, bearer bool) (*container, error) {
+// parseContainer parses a Biscuit bearer: the proof is required, and
+// every block must be signed over the version 1 payload (§C.8,
+// parseSignedBlock). No signature is checked.
+func parseContainer(data []byte) (*container, error) {
 	top, err := schemaBiscuit.parse("Biscuit", data)
 	if err != nil {
 		return nil, err
@@ -269,15 +263,6 @@ func parseContainer(data []byte, bearer bool) (*container, error) {
 			return nil, fmt.Errorf("block %d: %w", len(c.blocks), err)
 		}
 		c.blocks = append(c.blocks, sb)
-	}
-	if !bearer {
-		if len(top[4]) > 0 {
-			return nil, errors.New("the stored form has no proof")
-		}
-		return c, nil
-	}
-	if err := c.bearerVersions(); err != nil {
-		return nil, err
 	}
 	if len(top[4]) == 0 {
 		return nil, errors.New("no proof")
@@ -316,11 +301,10 @@ func parseSignedBlock(data []byte) (signedBlock, error) {
 		return sb, errors.New("incomplete signed block")
 	}
 	sb.data = m[1][0].b
-	if len(m[5]) > 0 {
-		if m[5][0].v > 1 {
-			return sb, fmt.Errorf("unsupported signature version %d", m[5][0].v)
-		}
-		sb.version = uint32(m[5][0].v)
+	// An absent version is 0, whose payload doesn't bind the previous
+	// signature (§C.8).
+	if len(m[5]) == 0 || m[5][0].v != sigVersion {
+		return sb, errors.New("signature not over Biscuit's version 1 payload")
 	}
 	pk, err := schemaPublicKey.parse("PublicKey", m[2][0].b)
 	if err != nil {
@@ -341,18 +325,6 @@ func parseSignedBlock(data []byte) (signedBlock, error) {
 		return sb, errors.New("invalid Ed25519 signature")
 	}
 	return sb, nil
-}
-
-// bearerVersions refuses a bearer with a block not signed over Biscuit's
-// version 1 payload (§C.8): version 0 doesn't bind the previous
-// signature. An absent version is 0. The stored form isn't held to it.
-func (c *container) bearerVersions() error {
-	for i, sb := range c.blocks {
-		if sb.version != sigVersion {
-			return fmt.Errorf("block %d: signature not over Biscuit's version 1 payload", i)
-		}
-	}
-	return nil
 }
 
 // blockStrings extracts the grant_block string of every block, applying
@@ -458,14 +430,8 @@ func le32(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
 // authority block).
 func (sb signedBlock) payload(prevSig []byte) []byte {
 	var b bytes.Buffer
-	if sb.version == 0 {
-		b.Write(sb.data)
-		b.Write(le32(algEd25519))
-		b.Write(sb.nextKey)
-		return b.Bytes()
-	}
 	b.WriteString("\x00BLOCK\x00\x00VERSION\x00")
-	b.Write(le32(sb.version))
+	b.Write(le32(sigVersion))
 	b.WriteString("\x00PAYLOAD\x00")
 	b.Write(sb.data)
 	b.WriteString("\x00ALGORITHM\x00")
@@ -492,7 +458,7 @@ func (sb signedBlock) sealPayload() []byte {
 // newBlock signs data with key, generating the next key pair.
 func newBlock(key ed25519.PrivateKey, data, prevSig []byte) (signedBlock, ed25519.PrivateKey) {
 	_, next := GenerateKey()
-	sb := signedBlock{data: data, nextKey: next.Public().(ed25519.PublicKey), version: sigVersion}
+	sb := signedBlock{data: data, nextKey: next.Public().(ed25519.PublicKey)}
 	sb.sig = ed25519.Sign(key, sb.payload(prevSig))
 	return sb, next
 }

@@ -11,21 +11,12 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
-// E2E-10: patchlog e2e migrate-keyring is removed (v0.78, "Reading this
-// spec": no client reads a keyring in the format before v0.63): it says
-// so, names the v0.26.1 client's tool to run before upgrading, and exits
-// non-zero.
-func TestV081MigrateKeyringRemoved(t *testing.T) {
+// patchlog e2e without a subcommand is a usage error.
+func TestV081E2ENoSubcommand(t *testing.T) {
 	t.Parallel()
-	code, msg := runStatus("e2e", "migrate-keyring", "-ns", "e", "-identity", "x")
-	if code == 0 {
-		t.Fatalf("migrate-keyring exited 0")
-	}
-	if !strings.Contains(msg, "removed in v0.81") || !strings.Contains(msg, "v0.26.1") {
-		t.Fatalf("migrate-keyring said %q", msg)
-	}
 	if code, _ := runStatus("e2e"); code != 2 {
 		t.Fatalf("no subcommand: %d", code)
 	}
@@ -47,7 +38,7 @@ func TestV081SealStatusCommand(t *testing.T) {
 	if _, err := c.CreateNamespace(ctx, "e", map[string]any{"encryption": map[string]any{"level": "e2e"}}); err != nil {
 		t.Fatal(err)
 	}
-	x := c.E2E(priv).WithoutValidation()
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv)).WithoutValidation()
 	if _, err := x.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,9 @@
 package dav_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,40 +14,6 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/dav"
 )
-
-// preV056 is a transport that answers GET /ns/{ns}/principal as a core
-// before v0.56 did (§7.4): without the members named (key, operator).
-func preV056(members ...string) func(http.RoundTripper) http.RoundTripper {
-	return func(next http.RoundTripper) http.RoundTripper {
-		return rtFunc(func(r *http.Request) (*http.Response, error) {
-			res, err := next.RoundTrip(r)
-			if err != nil || res.StatusCode != http.StatusOK || !strings.HasSuffix(r.URL.Path, "/principal") {
-				return res, err
-			}
-			b, err := io.ReadAll(res.Body)
-			res.Body.Close()
-			if err != nil {
-				return nil, err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				return nil, err
-			}
-			for _, k := range members {
-				delete(m, k)
-			}
-			b, _ = json.Marshal(m)
-			res.Body = io.NopCloser(bytes.NewReader(b))
-			res.ContentLength = int64(len(b))
-			res.Header.Set("Content-Length", strconv.Itoa(len(b)))
-			return res, nil
-		})
-	}
-}
-
-// preKey sets a gateway's core to answer /principal without key, as
-// before v0.56: a user is then the verifying namespace, kid and sub.
-func preKey(o *dav.Options) { o.Client = o.Client.With(client.WithTransport(preV056("key"))) }
 
 // GW-26 (§H.7 "Users", §7.4 key): a user is the root sub with the key
 // that verified the root block, by its thumbprint, the same in every

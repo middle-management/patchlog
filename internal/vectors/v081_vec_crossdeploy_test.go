@@ -38,7 +38,7 @@ func (a asV0261) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	jwe, err := seal.SealUncompressed(a.ke, h.Kid, h.PL, pt)
+	jwe, err := seal.Seal(a.ke, h.Kid, h.PL, pt)
 	if err != nil {
 		return nil, err
 	}

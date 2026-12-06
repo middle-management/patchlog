@@ -244,22 +244,13 @@ type sealedBlobJob struct {
 	pad   bool
 }
 
-// ReadSealedBlob answers GET /r/{ns}/{name}/blob/{bid}/e/{e} (§E.2.2): the
-// blob sealed under epoch e, if n serves it under e. Other epochs are 404
+// OpenSealedBlob answers GET /r/{ns}/{name}/blob/{bid}/e/{e} (§E.2.2):
+// the blob sealed under epoch e, if n serves it under e, with the bytes in
+// Content, read from their file if stored in one. Other epochs are 404
 // with NoStore, or 410 pruned once pruning removed every revision of the
 // epoch that references it. Only sealed namespaces have this URL: in any
 // other it is 404 not_offered (epochNotOffered), but 410 for a purged
 // resource (§8.3).
-func (e *Engine) ReadSealedBlob(ctx context.Context, ns, name, bidText, epochText string, cred Credentials) (*Blob, error) {
-	b, err := e.OpenSealedBlob(ctx, ns, name, bidText, epochText, cred)
-	if err != nil {
-		return nil, err
-	}
-	return b.readAll()
-}
-
-// OpenSealedBlob is ReadSealedBlob with the bytes in Content, read from
-// their file if stored in one.
 func (e *Engine) OpenSealedBlob(ctx context.Context, ns, name, bidText, epochText string, cred Credentials) (*Blob, error) {
 	return readAgain(func() (*Blob, error) { return e.openSealedBlob(ctx, ns, name, bidText, epochText, cred, true) })
 }

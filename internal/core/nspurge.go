@@ -1269,11 +1269,7 @@ func (t *tx) purgeNSNow(n *nsRow, forced bool, author int64) string {
 	// The entry is chained and hashed as any (§3.5): its id is what the
 	// namespace keeps, and what every later request's 410 names.
 	_, nsID := t.appendNS(n, entry, nil, nil, n.configSeq, author)
-	if testLegacyNSPurge {
-		t.legacyPurgedNS(n)
-	} else {
-		t.trimPurgedNS(n, nsID)
-	}
+	t.trimPurgedNS(n, nsID)
 	t.tags = append(t.tags, "ns:"+n.name)
 	t.flushDocs = true
 	return nsID.String()
@@ -1288,7 +1284,7 @@ func (t *tx) purgeNSNow(n *nsRow, forced bool, author int64) string {
 // namespace refers to (collectShared). Migration
 // 035_purged_namespaces_keep_name_and_purge_id (Postgres; 033_… on
 // SQLite) deletes the same for the namespaces purged before it, and
-// 038_… (036_… on SQLite) their authors and grants.
+// 040_… (038_… on SQLite) their authors and grants.
 var purgedNSTrim = []string{
 	`DELETE FROM head_history WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
 	`DELETE FROM blob_refs WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
@@ -1317,29 +1313,6 @@ var purgedNSTrim = []string{
 	`DELETE FROM filtered_served WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
 	`DELETE FROM filtered_views WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
 	`DELETE FROM filtered_view_exps WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
-}
-
-// testLegacyNSPurge, set by the upgrade test of the migration that trims
-// purged namespaces, purges a namespace as the reference did before v0.91
-// (legacyPurgedNS): its rows stay, its content gone.
-var testLegacyNSPurge bool
-
-// legacyPurgedNS is what a namespace purge kept before v0.91: the
-// namespace document chain, its log, and every resource's ids and parent
-// links, without content.
-func (t *tx) legacyPurgedNS(n *nsRow) {
-	for _, q := range []string{
-		`UPDATE revisions SET patches = NULL, size = NULL, digest = NULL WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`DELETE FROM heads WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`DELETE FROM snapshots WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`DELETE FROM e2e_snapshots WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`UPDATE resources SET state = 2, keep = NULL WHERE ns = ?`,
-	} {
-		_, err := t.Exec(q, n.id)
-		t.must(err)
-	}
-	_, err := t.Exec(`UPDATE namespaces SET purged = 1 WHERE ns = ?`, n.id)
-	t.must(err)
 }
 
 // trimPurgedNS deletes everything of namespace n but its name and the id
@@ -1396,7 +1369,7 @@ func (t *tx) releaseShared(ns int64) {
 // (updateOnce).
 //
 // On Postgres a write of another namespace may reuse a row as it is
-// removed. Neither table has a foreign key to stop it (migration 038):
+// removed. Neither table has a foreign key to stop it (migration 040):
 // instead the trigger that records a namespace's first entry by an author
 // or under a grant locks that row FOR KEY SHARE, and refuses the entry if
 // the row is gone, as a serialization failure the write runs again on

@@ -1,7 +1,7 @@
 package bundle
 
 // Sealed bundles (§G.5.1.1): a bundle encrypted line by line to one or more
-// X25519 recipients, so it can be written and read as a stream. The format,
+// X-Wing recipients, so it can be written and read as a stream. The format,
 // its writer and its reader are internal/seal's (seal.BundleWriter,
 // seal.OpenBundle), shared with the pruning archives of encrypted
 // namespaces (§8.6); this file wraps them for bundle tools, reporting what
@@ -13,13 +13,13 @@ package bundle
 //     strictly as a plain one (§G.4.1); its digest (source.bundle) is the
 //     plaintext bundle's (§G.5.1.1).
 //
-// Key files are JWKs: a recipient is {"kty":"OKP","crv":"X25519","x"}, an
-// identity (private key) the same with "d" (RFC 8037).
+// Key files are JWKs: a recipient is an X-Wing key {"kty":"AKP",
+// "alg":"MLKEM768-X25519","pub"}, an identity (private key) the same with
+// "priv", its 32-byte seed (RFC 9964, §12.10).
 
 import (
 	"bufio"
 	"bytes"
-	"crypto/ecdh"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -52,70 +52,49 @@ func sealedErr(err error) error {
 
 // --- keys ---------------------------------------------------------------
 
-// Thumbprint is the RFC 7638 thumbprint of an X25519 public key: base64url
-// of the SHA-256 of canonical({crv, kty, x}) (seal.Thumbprint).
-func Thumbprint(pub *ecdh.PublicKey) string { return seal.Thumbprint(pub) }
+// Thumbprint is the RFC 7638 thumbprint of an X-Wing public key: base64url
+// of the SHA-256 of canonical({alg, kty, pub}) (seal.Thumbprint).
+func Thumbprint(pub *seal.PublicKey) string { return seal.Thumbprint(pub) }
 
-// IdentityJWK is the private JWK of an X25519 key: {kty, crv, x, d}.
-func IdentityJWK(priv *ecdh.PrivateKey) map[string]any {
-	m := seal.RecipientJWK(priv.PublicKey())
-	m["d"] = b64.EncodeToString(priv.Bytes())
-	return m
-}
+// IdentityJWK is the private JWK of an X-Wing key: {kty, alg, pub, priv},
+// priv its 32-byte seed (seal.RecipientPrivateJWK).
+func IdentityJWK(priv *seal.PrivateKey) map[string]any { return seal.RecipientPrivateJWK(priv) }
 
-func parseJWK(b []byte) (map[string]any, error) {
-	v, err := jsonv.Parse(bytes.TrimSpace(b))
+// ParseIdentity parses a private X-Wing JWK (with "priv"), or the bare
+// base64url seed. If it has "pub", it must match "priv".
+func ParseIdentity(b []byte) (*seal.PrivateKey, error) {
+	priv, err := seal.ParseRecipientPrivate(b)
 	if err != nil {
-		return nil, fmt.Errorf("bundle: key: %v", err)
-	}
-	m, ok := v.(map[string]any)
-	if !ok || m["kty"] != "OKP" || m["crv"] != "X25519" {
-		return nil, errors.New(`bundle: key: want an X25519 JWK {"kty":"OKP","crv":"X25519",…}`)
-	}
-	return m, nil
-}
-
-// ParseIdentity parses a private X25519 JWK (with "d"). If it has "x", it
-// must match "d".
-func ParseIdentity(b []byte) (*ecdh.PrivateKey, error) {
-	m, err := parseJWK(b)
-	if err != nil {
-		return nil, err
-	}
-	ds, _ := m["d"].(string)
-	d, err := b64.DecodeString(ds)
-	if err != nil || len(d) != 32 {
-		return nil, errors.New("bundle: identity: the JWK needs d, a base64url X25519 private key")
-	}
-	priv, err := ecdh.X25519().NewPrivateKey(d)
-	if err != nil {
-		return nil, fmt.Errorf("bundle: identity: %v", err)
-	}
-	if x, ok := m["x"]; ok && x != seal.RecipientJWK(priv.PublicKey())["x"] {
-		return nil, errors.New("bundle: identity: x doesn't match d")
+		return nil, fmt.Errorf("bundle: identity: %w", err)
 	}
 	return priv, nil
 }
 
-// ParseRecipient parses a recipient's X25519 JWK; a private JWK stands for
-// its public key.
-func ParseRecipient(b []byte) (*ecdh.PublicKey, error) {
-	m, err := parseJWK(b)
+// ParseRecipient parses a recipient's X-Wing JWK {kty, alg, pub}; a private
+// JWK stands for its public key.
+func ParseRecipient(b []byte) (*seal.PublicKey, error) {
+	v, err := jsonv.Parse(bytes.TrimSpace(b))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("bundle: key: %v", err)
 	}
-	if _, ok := m["d"]; ok {
-		priv, err := ParseIdentity(b)
-		if err != nil {
-			return nil, err
+	if m, ok := v.(map[string]any); ok {
+		if _, ok := m["priv"]; ok {
+			priv, err := ParseIdentity(b)
+			if err != nil {
+				return nil, err
+			}
+			return priv.PublicKey(), nil
 		}
-		return priv.PublicKey(), nil
 	}
-	return seal.ParseRecipientJWK(m)
+	pub, err := seal.ParseRecipientJWK(v)
+	if err != nil {
+		return nil, fmt.Errorf("bundle: key: %w", err)
+	}
+	return pub, nil
 }
 
 // LoadIdentity reads a private JWK file.
-func LoadIdentity(path string) (*ecdh.PrivateKey, error) {
+func LoadIdentity(path string) (*seal.PrivateKey, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -125,7 +104,7 @@ func LoadIdentity(path string) (*ecdh.PrivateKey, error) {
 
 // LoadRecipient reads a recipient JWK: inline JSON if s starts with "{",
 // a file path otherwise.
-func LoadRecipient(s string) (*ecdh.PublicKey, error) {
+func LoadRecipient(s string) (*seal.PublicKey, error) {
 	b := []byte(s)
 	if !strings.HasPrefix(strings.TrimSpace(s), "{") {
 		var err error
@@ -154,7 +133,7 @@ type SealedWriter struct {
 }
 
 // NewSealedWriter writes the envelope line for recipients to w.
-func NewSealedWriter(w io.Writer, recipients []*ecdh.PublicKey) (*SealedWriter, error) {
+func NewSealedWriter(w io.Writer, recipients []*seal.PublicKey) (*SealedWriter, error) {
 	if len(recipients) == 0 {
 		return nil, errors.New("bundle: a sealed bundle needs at least one recipient")
 	}
@@ -193,7 +172,7 @@ func (r sealedReader) Read(p []byte) (int, error) {
 
 // OpenSealed decrypts a sealed bundle with identity and returns the plain
 // bundle it holds, checked line by line as it is read (§G.5.1.1).
-func OpenSealed(r io.Reader, identity *ecdh.PrivateKey) (io.Reader, error) {
+func OpenSealed(r io.Reader, identity *seal.PrivateKey) (io.Reader, error) {
 	pr, err := seal.OpenBundle(r, identity)
 	if err != nil {
 		return nil, sealedErr(err)
@@ -204,7 +183,7 @@ func OpenSealed(r io.Reader, identity *ecdh.PrivateKey) (io.Reader, error) {
 // Unseal returns r's plain bundle: r itself for a plain bundle, the
 // decrypted lines for a sealed one (sealed reports which). A sealed bundle
 // needs identity.
-func Unseal(r io.Reader, identity *ecdh.PrivateKey) (plain io.Reader, sealed bool, err error) {
+func Unseal(r io.Reader, identity *seal.PrivateKey) (plain io.Reader, sealed bool, err error) {
 	br := bufio.NewReaderSize(r, 1<<16)
 	// The first line decides; a plain bundle is passed through as is.
 	first, err := br.ReadBytes('\n')
@@ -229,7 +208,7 @@ func Unseal(r io.Reader, identity *ecdh.PrivateKey) (plain io.Reader, sealed boo
 
 // UnsealOpener wraps open so that sealed bundles are decrypted with
 // identity; plain bundles pass through.
-func UnsealOpener(open Opener, identity *ecdh.PrivateKey) Opener {
+func UnsealOpener(open Opener, identity *seal.PrivateKey) Opener {
 	return func() (io.ReadCloser, error) {
 		rc, err := open()
 		if err != nil {

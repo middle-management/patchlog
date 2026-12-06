@@ -34,7 +34,7 @@ func TestV090CLongPollEntriesShareTheBudget(t *testing.T) {
 		v1 := e.create("sec", "x", map[string]any{"v": 1.0}, f.adminG)
 		v2 := e.appendRev("sec", "x", v1, ops(op("replace", "/v", 2.0)), f.adminG)
 		v3 := e.appendRev("sec", "x", v2, ops(op("replace", "/v", 3.0)), f.adminG)
-		g, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
+		g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:r", "ns": []any{"sec"}, "can": []any{"read"},
 			"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 		if err != nil {
 			t.Fatal(err)

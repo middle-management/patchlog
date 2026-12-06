@@ -2,7 +2,6 @@ package bundle
 
 import (
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"io"
@@ -81,8 +80,8 @@ type ExportOptions struct {
 	// sealed for the base and isn't exported under the branch's name
 	// (§G.5.1).
 	ForeignParents bool
-	// Recipients seal the bundle to their X25519 public keys (§G.5.1.1).
-	Recipients []*ecdh.PublicKey
+	// Recipients seal the bundle to their X-Wing public keys (§G.5.1.1).
+	Recipients []*seal.PublicKey
 	// Pad pads each sealed line's plaintext to its §E.2.2 bucket, so the
 	// line sizes a sealed bundle shows say less (§G.5.1.1). Only with
 	// Recipients.
@@ -100,7 +99,7 @@ type ExportOptions struct {
 	// without credentials, which works only where the namespace is public.
 	Bearer   string
 	HTTP     *http.Client
-	Identity *ecdh.PrivateKey
+	Identity *seal.PrivateKey
 }
 
 // keyringName is the reserved keyring resource of an e2e namespace

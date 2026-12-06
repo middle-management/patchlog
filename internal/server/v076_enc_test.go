@@ -1,10 +1,10 @@
 package server
 
 import (
-	"crypto/ecdh"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §E.3.2, §C.7 (v0.76): in an e2e namespace, a keyring write whose
@@ -16,7 +16,7 @@ func TestV076EncKeyringNonceFresh(t *testing.T) {
 	e := f.tenv
 	_, admin, _ := seal.GenerateRecipient()
 	readerPub, _ := seal.ParseRecipientJWK(f.readerJWK)
-	kr, err := seal.BuildKeyringV2(admin, "e", 1, seal.NewKey(), []*ecdh.PublicKey{admin.PublicKey(), readerPub})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 1, seal.NewKey(), []*seal.PublicKey{admin.PublicKey(), readerPub})
 	if err != nil {
 		t.Fatal(err)
 	}

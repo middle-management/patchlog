@@ -147,7 +147,7 @@ func newCollector(load schema.Loader, keywords []string) *collector {
 			c.filter[k] = true
 		}
 	}
-	o := schema.V073.Options() // as every schema compiles (§6.1)
+	o := schema.Options() // as every schema compiles (§6.1)
 	o.Load = c.doc
 	c.comp = jsv.NewCompiler(o)
 	return c
@@ -197,10 +197,8 @@ func (c *collector) doc(u string) (any, error) {
 	default:
 		return fail(&schema.SchemaError{Msg: path + " is not a schema document"})
 	}
-	// Read for its structure (§6.5's static walk), as an earlier version
-	// stored it; Collect's validation compiles it under this version's
-	// rules all the same (§6.1).
-	if err := schema.CheckSchemaWalk(d, path); err != nil {
+	// Held to this version's rules, as every schema is (§6.1).
+	if err := schema.CheckSchemaDocument(d); err != nil {
 		return fail(err)
 	}
 	d = jsonv.Clone(d)
@@ -460,10 +458,9 @@ func (c *collector) regexp(re string) (*regexp.Regexp, error) {
 	if r, ok := c.regexps[re]; ok {
 		return r, nil
 	}
-	// As the walk reads stored schemas (CheckSchemaWalk): patterns as v0.55
-	// compiled them. Collect has compiled the schema under this version's
-	// rules before it walks.
-	r, err := schema.Legacy.CompileRegexp(re)
+	// As §6.6 reads it (schema.CompileRegexp), as Collect compiled the
+	// schema before it walks.
+	r, err := schema.CompileRegexp(re)
 	if err != nil {
 		return nil, &schema.SchemaError{Msg: fmt.Sprintf("patternProperties %q: %v", re, err)}
 	}

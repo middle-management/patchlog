@@ -3,7 +3,7 @@
 # Multi-arch: the build stage runs on the builder's own platform and
 # cross-compiles (the binary is pure Go), so an arm64 image doesn't compile
 # under emulation.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 WORKDIR /src

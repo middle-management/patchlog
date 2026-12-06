@@ -33,7 +33,7 @@ func TestV073P04SealedNoZip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.Zip != "" || strings.Contains(string(h.Raw), `"zip"`) {
+	if strings.Contains(string(h.Raw), `"zip"`) {
 		t.Fatalf("a sealed document carries a zip header: %s", h.Raw)
 	}
 	if pt := open(t, string(dr.Body), resKey(t, ke, "s", "x"), "s#1", seal.ResourcePL("s", "x", id, seal.KindDoc)); !strings.Contains(string(pt), big) {
@@ -77,7 +77,7 @@ func TestV073P04E2EPruneSnapshotPL(t *testing.T) {
 	}
 	e.clock.Advance(10 * time.Minute)
 	h := ids[1]
-	legacy, err := seal.Seal(k, "e#1", seal.PL{"ns": "e", "name": "p", "id": h, "kind": seal.KindSnapshot}, jsonv.Canonical(map[string]any{"n": 1.0}))
+	legacy, err := seal.Seal(k, "e#1", seal.PL{"ns": "e", "name": "p", "id": h, "kind": "snapshot"}, jsonv.Canonical(map[string]any{"n": 1.0}))
 	if err != nil {
 		t.Fatal(err)
 	}

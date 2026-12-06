@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readFileSync } from "node:fs";
 
 import {
-  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError, VERSION, SPEC, narrowGrant, sealGrant, inspectGrant,
+  PatchlogClient, PatchlogError, PatchError, InputError, ProtocolError, VERSION, SPEC, narrowGrant, sealGrant, inspectGrant, secureURL,
   applyPatch, compareVersions, blobId, canonicalize, collect, compactPatches, hashId, isId, isStale, newGesture,
   revisionId, tombstoneId, reprDigest, type Json, type PatchSet, type SessionEvent, type NSEntry, type LogEntry,
 } from "./patchlog.ts";
@@ -42,6 +42,96 @@ describe("versions", () => {
     const src = readFileSync(new URL("./patchlog.ts", import.meta.url), "utf8");
     assert.match(src, /^export const VERSION: string = "dev";$/m);
     assert.equal(VERSION, "dev");
+  });
+});
+
+describe("transport (§7 Transport, v0.93)", () => {
+  test("credentials go only over https, or plain http to loopback", async () => {
+    for (const [u, ok] of [["https://cms.example", true], ["http://localhost:8080", true], ["http://127.0.0.1", true], ["http://127.9.8.7:1", true],
+      ["http://[::1]:8080", true], ["http://cms.example", false], ["http://10.0.0.1", false], ["http://localhost.example", false]] as const) {
+      assert.equal(secureURL(u), ok, u);
+    }
+    let sent = 0;
+    // Counts the requests that carry a credential.
+    const fetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      if (h.has("Authorization") || h.has("Source-Authorization")) sent++;
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof globalThis.fetch;
+    for (const opts of [{ token: "t" }, { sourceAuthorization: ["t"] }]) {
+      const c = new PatchlogClient({ baseUrl: "http://cms.example", fetch, retry: { attempts: 1, baseDelayMs: 1, maxDelayMs: 1 }, ...opts });
+      await assert.rejects(c.createDoc("ns", "a", { x: 1 }), InputError);
+    }
+    assert.equal(sent, 0);
+    // To loopback, or over https, it is sent.
+    await new PatchlogClient({ baseUrl: "http://localhost:1", token: "t", fetch }).root().catch(() => undefined);
+    await new PatchlogClient({ baseUrl: "https://cms.example", token: "t", fetch }).root().catch(() => undefined);
+    assert.equal(sent, 2);
+  });
+
+  test("plainHttpOrigins: credentials over plain http only to a configured origin, at an address in its ranges", async () => {
+    let sent = 0;
+    const fetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      if (h.get("Authorization") === "Bearer t" || h.get("Source-Authorization") === "Bearer t") sent++;
+      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof globalThis.fetch;
+    const retry = { attempts: 1, baseDelayMs: 1, maxDelayMs: 1 };
+    const lookup = async (host: string) => (host === "cms.internal" ? ["10.0.0.5"] : host === "evil.internal" ? ["203.0.113.7"] : ["10.0.0.6", "203.0.113.8"]);
+    const plainHttpOrigins = [
+      { origin: "http://cms.internal", ranges: ["10.0.0.0/8"] },
+      { origin: "http://evil.internal", ranges: ["10.0.0.0/8"] },
+      { origin: "http://mixed.internal:8080", ranges: ["10.0.0.0/8"] },
+      { origin: "http://10.1.2.3:8080", ranges: ["10.0.0.0/8"] },
+      { origin: "http://[fd00::5]", ranges: ["fd00::/8"] },
+    ];
+    // Not configured, or configured but at an address outside the ranges: refused.
+    for (const baseUrl of ["http://patchlog:8080", "http://other.internal", "http://evil.internal", "http://mixed.internal:8080", "http://10.1.2.3"]) {
+      const c = new PatchlogClient({ baseUrl, token: "t", fetch, retry, plainHttpOrigins, lookup });
+      await assert.rejects(c.root(), InputError, baseUrl);
+    }
+    // Without a lookup (a browser), a name is refused; an IP address in the ranges isn't.
+    await assert.rejects(new PatchlogClient({ baseUrl: "http://cms.internal", token: "t", fetch, retry, plainHttpOrigins, lookup: async () => undefined as unknown as string[] }).root(), InputError);
+    assert.equal(sent, 0);
+    await new PatchlogClient({ baseUrl: "http://cms.internal", token: "t", fetch, retry, plainHttpOrigins, lookup }).root();
+    await new PatchlogClient({ baseUrl: "http://10.1.2.3:8080", sourceAuthorization: ["t"], fetch, retry, plainHttpOrigins }).createDoc("ns", "a", { x: 1 }).catch(() => undefined);
+    await new PatchlogClient({ baseUrl: "http://[fd00::5]", token: "t", fetch, retry, plainHttpOrigins }).root();
+    assert.equal(sent, 3);
+    // Forms.
+    for (const bad of [
+      [{ origin: "https://cms.internal", ranges: ["10.0.0.0/8"] }],
+      [{ origin: "http://cms.internal/", ranges: ["10.0.0.0/8"] }],
+      [{ origin: "http://cms.internal:80", ranges: ["10.0.0.0/8"] }],
+      [{ origin: "http://cms.internal", ranges: [] }],
+      [{ origin: "http://cms.internal", ranges: ["10.0.0.1/8"] }],
+      [{ origin: "http://cms.internal", ranges: ["cms"] }],
+    ]) {
+      assert.throws(() => new PatchlogClient({ baseUrl: "http://cms.internal", plainHttpOrigins: bad }), InputError);
+    }
+  });
+
+  test("signOut withdraws edge grants and clears the client's caches; a new token clears them too", async () => {
+    const seen: string[] = [];
+    const fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      seen.push(`${init?.method} ${String(u).replace("https://cms.example", "")} ${h.get("Authorization") ?? "-"} ${init?.credentials ?? "-"}`);
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      return new Response(JSON.stringify({ origin: "https://cms.example", spec: "0.94", auth: "grants" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof globalThis.fetch;
+    let token = "a";
+    const c = new PatchlogClient({ baseUrl: "https://cms.example", token: () => token, fetch });
+    await c.root();
+    await c.root();
+    assert.equal(seen.length, 1);
+    await c.signOut({ edgeGrantPrefixes: ["/r/matches", "/ns/matches"] });
+    assert.equal(seen[1], "DELETE /edge-grants?prefix=%2Fr%2Fmatches&prefix=%2Fns%2Fmatches - include");
+    await c.root();
+    assert.equal(seen.length, 3);
+    token = "b";
+    await c.root(); // cached under "a" until a request carries "b"
+    await c.head("ns", "x").catch(() => undefined);
+    await c.root();
+    assert.equal(seen.filter((l) => l.startsWith("GET / ")).length, 3);
   });
 });
 
@@ -889,7 +979,7 @@ describe("grants (Biscuit tokens, §C.8)", () => {
   let root = "";
   before(() => {
     const k = keygen();
-    root = cli("grant", "mint", `--key=${k.priv}`, "--block",
+    root = cli("grant", "mint", `--key=${k.priv}`, "--aud=https://cms.example", "--block",
       JSON.stringify({ kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }));
   });
 
@@ -900,7 +990,7 @@ describe("grants (Biscuit tokens, §C.8)", () => {
     const go = goInspect(n);
     assert.equal(go.sealed, false);
     assert.deepEqual(go.blocks[1], { can: ["read"], via: "svc:reader" });
-    assert.deepEqual(inspectGrant(n), { sealed: false, blocks: [{ kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }, { can: ["read"], via: "svc:reader" }] });
+    assert.deepEqual(inspectGrant(n), { sealed: false, blocks: [{ aud: "https://cms.example", kid: "ops", sub: "user:bob", ns: ["matches"], can: ["read", "append"], exp: "2030-01-01T00:00:00Z" }, { can: ["read"], via: "svc:reader" }] });
 
     // Go narrows the TypeScript token, and TypeScript the Go one ("biscuit:" and no padding too).
     const gn = cli("grant", "narrow", `--grant=${n}`, "--block", '{"exp":"2029-01-01T00:00:00Z"}');
@@ -985,9 +1075,11 @@ describe("against a server with grants (--operator-key)", () => {
   let authBase = "";
   let ns = "";
   let rootGrant = "";
+  let nsPriv = "";
 
   before(async () => {
     const op = keygen(), nsKey = keygen();
+    nsPriv = nsKey.priv;
     const port = await freePort();
     authBase = `http://127.0.0.1:${port}`;
     auth = spawn(bin, ["serve", "--addr", `127.0.0.1:${port}`, "--db", join(dir, "auth.db"), "--origin", authBase, `--operator-key=${op.pub}`], {
@@ -995,12 +1087,12 @@ describe("against a server with grants (--operator-key)", () => {
     });
     await waitUp(authBase);
     ns = `g${process.pid}`;
-    const opGrant = cli("grant", "mint", `--key=${op.priv}`, "--block",
+    const opGrant = cli("grant", "mint", `--key=${op.priv}`, `--aud=${authBase}`, "--block",
       JSON.stringify({ kid: "operator", sub: "op:admin", ns: [ns], can: ["config"], exp: inHour() }));
     await new PatchlogClient({ baseUrl: authBase, token: opGrant }).createNamespace(ns, {
       read: "grant", keys: [{ kid: "ops", alg: "ed25519", pub: nsKey.pub, can: ["*"] }],
     });
-    rootGrant = cli("grant", "mint", `--key=${nsKey.priv}`, "--block",
+    rootGrant = cli("grant", "mint", `--key=${nsKey.priv}`, `--aud=${authBase}`, "--block",
       JSON.stringify({ kid: "ops", sub: "user:bob", ns: [ns], can: ["read", "create", "append"], exp: inHour() }));
   });
 
@@ -1045,6 +1137,16 @@ describe("against a server with grants (--operator-key)", () => {
     assert.equal(await status(as(go).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 1 }])), 0); // the Go block keeps append
     assert.equal(await status(as(ts).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 2 }])), 403);
     assert.equal(await status(as(goAgain).append(ns, "y", c.id, [{ op: "replace", path: "/n", value: 2 }])), 403);
+  });
+
+  test("a grant for another deployment is refused (401), before the ns check (v0.93)", async () => {
+    assert.equal(goInspect(rootGrant).blocks[0]!.aud, authBase);
+    // Signed by the namespace's key, for another deployment: 401 even naming another namespace.
+    for (const aud of ["https://other.example", "http://localhost:1"]) {
+      const g = cli("grant", "mint", `--key=${nsPriv}`, `--aud=${aud}`, "--block",
+        JSON.stringify({ kid: "ops", sub: "user:bob", ns: ["nowhere"], can: ["read"], exp: inHour() }));
+      assert.equal(await status(as(g).load(ns, "control")), 401, aud);
+    }
   });
 
   test("a narrowing block with a bad signature is refused (401)", async () => {

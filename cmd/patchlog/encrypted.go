@@ -14,8 +14,8 @@ package main
 //     a nonce and read through their reference (client.GetBlobRef).
 //   - End-to-end (E.3): the client seals and folds (client.E2E). --identity
 //     is the private key the namespace's keyring wraps its keys to; the
-//     admin who wrapped them is named with --keyring-sender (or
-//     --trusted-sender). Without --identity the commands refuse, rather
+//     admin who signed the entries is trusted with --trusted-signer.
+//     Without --identity the commands refuse, rather
 //     than print ciphertext. Folds flag revisions that don't open, validate
 //     or match (§E.3.2): the document is printed all the same, with a
 //     warning per flag on stderr. The keyring resource is plaintext and
@@ -25,7 +25,6 @@ package main
 
 import (
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"io"
@@ -39,12 +38,12 @@ import (
 // encArgs is --identity, of the client commands that read or write
 // documents.
 type encArgs struct {
-	Identity string `arg:"--identity,env:PATCHLOG_IDENTITY" placeholder:"KEY.JWK" help:"file with your X25519 private key (a private JWK, as patchlog bundle keygen -o KEY.JWK writes it, or base64url d), for encrypted namespaces (Addendum E): in an e2e namespace, the key its keyring wraps the keys to, which reading and writing documents needs; in a sealed one, the private key of --bearer's enc, which /keys wraps the keys to"`
+	Identity string `arg:"--identity,env:PATCHLOG_IDENTITY" placeholder:"KEY.JWK" help:"file with your X-Wing private key (a private JWK, as patchlog bundle keygen -o KEY.JWK writes it, or its base64url seed), for encrypted namespaces (Addendum E): in an e2e namespace, the key its keyring wraps the keys to, which reading and writing documents needs; in a sealed one, the private key of --bearer's enc, which /keys wraps the keys to"`
 }
 
-// readIdentity reads an X25519 private key from file: a private JWK
-// {kty, crv, x, d}, or the bare base64url d.
-func readIdentity(file string) (*ecdh.PrivateKey, error) {
+// readIdentity reads an X-Wing private key from file: a private JWK
+// {kty, alg, pub, priv}, or the bare base64url seed.
+func readIdentity(file string) (*seal.PrivateKey, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil, fmt.Errorf("--identity: %w", err)
@@ -60,7 +59,7 @@ func readIdentity(file string) (*ecdh.PrivateKey, error) {
 type encView struct {
 	c        *client.Client // opens sealed content with the keys /keys gives
 	x        *client.E2E    // set where ns/name is sealed end to end
-	priv     *ecdh.PrivateKey
+	priv     *seal.PrivateKey
 	level    string
 	known    bool // level was told, not assumed (nsLevel)
 	ns, name string
@@ -95,7 +94,7 @@ func (e *encArgs) view(ctx context.Context, c *client.Client, ns, name string) (
 // needIdentity is the error for a command on an e2e namespace's document
 // without --identity.
 func needIdentity(ns string) error {
-	return fmt.Errorf("namespace %s is end-to-end encrypted (Addendum E.3): its documents are sealed and read by the client, with --identity KEY.jwk (or $PATCHLOG_IDENTITY), the X25519 private key its keyring wraps the keys to, and --keyring-sender ADMIN.jwk, the public key of the admin who wrapped them (make a key with patchlog bundle keygen -o KEY.jwk; a key holder adds its public key with patchlog e2e add-reader)", ns)
+	return fmt.Errorf("namespace %s is end-to-end encrypted (Addendum E.3): its documents are sealed and read by the client, with --identity KEY.jwk (or $PATCHLOG_IDENTITY), the X-Wing private key its keyring wraps the keys to, and --trusted-signer ADMIN.pub.jwk, the public signing key of the admin who signed the entries (make a key with patchlog bundle keygen -o KEY.jwk; a key holder adds its public key with patchlog e2e add-reader)", ns)
 }
 
 // nsLevel is ns's encryption level ("" for none): from its namespace
@@ -170,14 +169,14 @@ func (v *encView) explain(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, client.ErrUntrustedKey):
-		return fmt.Errorf("%s/%s: %w (--trusted-sender names the keyring admins whose keys this tool seals under)", v.ns, v.name, err)
+		return fmt.Errorf("%s/%s: %w (--trusted-signer names the keyring admins whose signed entries this tool opens and seals under)", v.ns, v.name, err)
 	case !errors.Is(err, client.ErrNoKeys):
 		if v.level == "" && client.IsNotOffered(err) {
 			return fmt.Errorf("%w (where %s is end-to-end encrypted, the server can't serve it: see --identity)", err, v.ns)
 		}
 		return err
 	case v.e2e():
-		return fmt.Errorf("%s/%s: no key of --identity's opens it: the keyring holds none for it, or its entry is from an admin whose public key isn't given with --keyring-sender ADMIN.jwk: %w", v.ns, v.name, err)
+		return fmt.Errorf("%s/%s: no key of --identity's opens it: the keyring holds none for it, or its entry isn't signed by an admin trusted with --trusted-signer ADMIN.pub.jwk: %w", v.ns, v.name, err)
 	case v.priv == nil:
 		return fmt.Errorf("namespace %s is sealed (Addendum E.2) and no key opens it without a private key: where --bearer's grant carries enc, /keys wraps its keys to it, and --identity KEY.jwk (or $PATCHLOG_IDENTITY) is that enc's private key: %w", v.ns, err)
 	}

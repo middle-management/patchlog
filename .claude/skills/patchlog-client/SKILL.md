@@ -37,6 +37,8 @@ in the patchlog repository, for edge cases.
 3. **Guard with `test` ops** when the change depends on the values you read.
 4. **On `412`:** sync from your head to the new one, then resend **the same patches** with the
    new `If-Match`. Never send a head-to-new diff, which reverts others' edits. Bound the retries.
+   If the log already holds the revision your patches would have made on your old head, written
+   by your own principal (its grant's `sub` and `kid`), your lost send landed: stop.
 5. **On a lost response:** resend the identical request. The server answers an identical retry
    with the original result.
 6. **Combine rapid edits.** Keep at most one save in flight per resource. Collect later edits

@@ -48,7 +48,7 @@ func TestWithSigner(t *testing.T) {
 	// The grant is served to a reader with unrestricted read.
 	ag := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:root", []string{"req"}, []string{"read"})))
 	gd := must(ag.Grant(ctx, "req", log[1].Grant.ID))
-	if gd.ID != log[1].Grant.ID || gd.Root["sub"] != "user:alice" || len(must(gd.Blocks())) != 1 {
+	if gd.ID != log[1].Grant.ID || gd.Root["sub"] != "user:alice" || len(must(gd.Block())) == 0 {
 		t.Fatalf("grant %+v", gd)
 	}
 	if root := must(c.Root(ctx)); root.JWKSURI != clienttest.Origin+"/.well-known/patchlog-keys" {
