@@ -41,10 +41,6 @@ type viewedBy struct {
 	reader   *actor
 }
 
-// Viewed reports whether cred stands for a request at a view's content
-// URL (ViewCredentials).
-func (c Credentials) Viewed() bool { return c.viewed != nil }
-
 // actor is the authenticated principal of a request in one namespace.
 type actor struct {
 	principal grant.Principal

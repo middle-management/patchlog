@@ -30,11 +30,6 @@ package main
 // holder that rotates keeps each within it), as client.E2E.SealStatus
 // counts it from the resource's log: rotation due once the margin is
 // reached, when a holder of a * key rotates the epoch.
-//
-// patchlog e2e migrate-keyring was removed in v0.81: no client reads a
-// keyring in the format before v0.63 any more (v0.78, "Reading this
-// spec"). A key holder runs the v0.26.1 client's migrate-keyring before
-// upgrading.
 
 import (
 	"context"
@@ -53,9 +48,6 @@ import (
 	"github.com/middle-management/patchlog/internal/sig"
 )
 
-// migrateKeyringRemoved is what patchlog e2e migrate-keyring answers.
-const migrateKeyringRemoved = "e2e migrate-keyring was removed in v0.81: no client reads a keyring in the format before v0.63 any more (v0.78). Run the v0.26.1 client's patchlog e2e migrate-keyring before upgrading."
-
 // e2eCmd is patchlog e2e.
 type e2eCmd struct {
 	Init       *e2eInitCmd      `arg:"subcommand:init" help:"create an e2e namespace's keyring: a fresh key for its current epoch, wrapped for you and the readers given (§E.3.2)"`
@@ -64,15 +56,6 @@ type e2eCmd struct {
 	Readers    *e2eReadersCmd   `arg:"subcommand:readers" help:"list an e2e namespace's keyring: whom each epoch's key is wrapped to, and by whom"`
 	Keys       *e2eKeysCmd      `arg:"subcommand:keys" help:"show the epochs and keys POST /ns/{ns}/keys gives the grant (debugging; key material only with --show-keys)"`
 	SealStatus *sealStatusCmd   `arg:"subcommand:seal-status" help:"report how near a resource's K_r of the current epoch is to the message bound (§E.2.1)"`
-}
-
-// removedCommand is the message of a command that was removed, given its
-// arguments, or "".
-func removedCommand(args []string) string {
-	if len(args) >= 2 && args[0] == "e2e" && args[1] == "migrate-keyring" {
-		return migrateKeyringRemoved
-	}
-	return ""
 }
 
 type sealStatusCmd struct {

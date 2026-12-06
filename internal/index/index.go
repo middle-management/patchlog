@@ -328,11 +328,6 @@ func Open(ctx context.Context, opt Options) (*Index, error) {
 	if opt.ValidationSteps <= 0 {
 		opt.ValidationSteps = originValidationSteps(ctx, opt.Client, opt.Namespaces, opt.Logf)
 	}
-	// A database that an earlier release kept under another name (see
-	// sqlitedsn.Legacy) must be moved first, not replayed into a new one.
-	if err := sqlitedsn.CheckLegacy(opt.DB); err != nil {
-		return nil, fmt.Errorf("index: %w", err)
-	}
 	// secure_delete: rows deleted by a purge are overwritten, not left in
 	// free pages (see the package doc).
 	dsn := sqlitedsn.DSN(opt.DB, "_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=secure_delete(ON)")

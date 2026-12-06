@@ -47,9 +47,6 @@ func isPostgresURL(path string) bool {
 	return strings.HasPrefix(path, "postgres://") || strings.HasPrefix(path, "postgresql://")
 }
 
-// IsPostgres reports whether the engine stores in Postgres.
-func (e *Engine) IsPostgres() bool { return e.pg }
-
 // rebinds caches rewritten query texts: queries are constant strings,
 // except a few built with a variable number of placeholders.
 var rebinds sync.Map // string -> string

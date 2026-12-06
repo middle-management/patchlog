@@ -1128,13 +1128,13 @@ func (t *tx) servableBlob(n *nsRow, name string, bid ids.ID) blobAnswer {
 }
 
 // Blob is the answer of GET /r/{ns}/{name}/blob/{bid}, or in a sealed
-// namespace of …/blob/{bid}/e/{e} (ReadSealedBlob).
+// namespace of …/blob/{bid}/e/{e} (OpenSealedBlob).
 type Blob struct {
 	Status  int // 200, 404, 410; in sealed namespaces 302 to Epoch
 	Epoch   int // the epoch a sealed namespace's 302 names (§E.2.2)
 	NoStore bool
 	Type    string
-	// Data is a 200's bytes (ReadBlob, ReadSealedBlob). OpenBlob and
+	// Data is a 200's bytes (ReadBlob). OpenBlob and
 	// OpenSealedBlob leave it nil and set Content instead, which the caller
 	// closes (Close).
 	Data    []byte

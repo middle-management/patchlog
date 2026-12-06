@@ -3306,14 +3306,7 @@ The last row is the root: paste its path into a document's `$schema` (or another
 - **Closed schemas type documents as they are.** Validation leaves out a document's top-level
   `$schema`, and a top-level `$nonce` of the fresh-nonce form (§6.2 step 5, since spec v0.36),
   so a schema closed at the root (`additionalProperties: false`) needn't declare them, and the
-  import leaves it unchanged. For servers before v0.36 (patchlog before v0.7.0),
-  `--declare-schema` (`Options.DeclareSchema`) adds `"$schema": {"type": "string"}` to the
-  `properties` of every subschema that applies at the instance root (the root and what it
-  reaches through `$ref`, `allOf` and, conservatively, every branch of
-  `anyOf`/`oneOf`/`if`/`then`/`else`/`dependentSchemas`) and is closed without already covering
-  `$schema`, and reports the count; a patched subschema also used below the root permits a
-  `$schema` key there too, and one with `maxProperties`, or a `propertyNames` that rejects
-  `$schema`, is left alone with a warning.
+  import leaves it unchanged.
 - **The source is kept.** `$id` can't be (§6.1), so each imported resource's root gets
   `"x-source"` (the URL it was fetched from, or the upload's name) and, when the document
   declared another `$id` (draft-04 `id`), `"x-source-id"`; so does each document bundled under

@@ -133,10 +133,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if msg := removedCommand(args); msg != "" {
-		fmt.Fprintln(stderr, msg)
-		return 1
-	}
 	args, err := applyProfile(args)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
