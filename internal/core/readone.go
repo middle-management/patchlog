@@ -122,7 +122,7 @@ func (e *Engine) readAlone(ctx context.Context, f func(t *tx) error) (err error)
 		}
 		endDBSpan(span, err)
 	}()
-	t := &tx{ctx: ctx, e: e, now: e.now(), solo: true, trimGen: e.trims.Load()}
+	t := &tx{ctx: ctx, e: e, now: e.now(), solo: true, trimGen: e.trims.Load(), idGen: e.ids.gen.Load()}
 	defer func() {
 		if p := recover(); p != nil {
 			err = panicErr(p)

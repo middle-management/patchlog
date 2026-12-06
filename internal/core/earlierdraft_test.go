@@ -125,6 +125,8 @@ func TestEarlierDraftUnencryptedOpens(t *testing.T) {
 		blocks = g.Stored()
 	}
 	o.exec(`INSERT INTO grants (id, blocks) VALUES (?, ?)`, id[:], blocks)
+	// An entry recording it, so no migration collects it as unreferenced.
+	o.exec(`INSERT INTO ns_log (seq, ns, id, kind, body, config_seq, author, created, grant_id) VALUES (1, 1, ?, 3, '{}', 1, 1, 0, ?)`, make([]byte, 20), id[:])
 	found, err := earlierDraftData(o.db, o.pg)
 	if err != nil || len(found) != 0 {
 		t.Fatalf("an unencrypted database: %v %v", found, err)
@@ -162,16 +164,16 @@ func TestEarlierDraftEncryptedRefused(t *testing.T) {
 			o.exec(`INSERT INTO sealed (ns, kind, key, jwe, created) VALUES (1, 'config', 'k', 'x.y.z', 0)`)
 		},
 		"a blob sealed under K_r": func(o *oldDB) {
-			o.exec(`INSERT INTO blob_epochs (ns, name, bid, epoch, data, created) VALUES (1, 'r', ?, 1, ?, 0)`, []byte{1}, []byte{2})
+			o.exec(`INSERT INTO blob_epochs (ns, name, bid, epoch, data, created) VALUES (1, 'r', ?, 1, ?, 0)`, make([]byte, 20), []byte{2})
 		},
 		"a keyring written before v0.93": func(o *oldDB) {
 			o.exec(`INSERT INTO e2e_epochs (ns, epoch, created) VALUES (1, 1, 0)`)
 			o.exec(`INSERT INTO resources (res, ns, name, head_seq, state) VALUES (1, 1, 'keyring', 1, 0)`)
-			o.exec(`INSERT INTO revisions (seq, res, id, kind, author, created) VALUES (1, 1, ?, 0, 1, 0)`, make([]byte, 32))
+			o.exec(`INSERT INTO revisions (seq, res, id, kind, author, created) VALUES (1, 1, ?, 0, 1, 0)`, make([]byte, 20))
 		},
 		"a prune snapshot of an earlier draft": func(o *oldDB) {
 			o.exec(`INSERT INTO resources (res, ns, name, head_seq, state) VALUES (2, 1, 'p', 2, 0)`)
-			o.exec(`INSERT INTO revisions (seq, res, id, kind, author, created) VALUES (2, 2, ?, 0, 1, 0)`, make([]byte, 32))
+			o.exec(`INSERT INTO revisions (seq, res, id, kind, author, created) VALUES (2, 2, ?, 0, 1, 0)`, make([]byte, 20))
 			o.exec(`INSERT INTO e2e_snapshots (seq, res, jwe) VALUES (2, 2, 'eyJ6aXAiOiJERUYifQ.x.y.z.w')`)
 		},
 	}
