@@ -170,8 +170,11 @@ type Options struct {
 	// checks before head pointers are re-read (default 30s).
 	CheckerTTL time.Duration
 	// FollowAudTransition accepts a grant without aud where the
-	// deployment does, asking it for each (grantcheck.WithAudTransition;
-	// index --follow-aud-transition, §C.1 Grants from before aud).
+	// deployment does, asking it with the grant, each time, for every
+	// namespace an answer draws on, before any other answer that depends
+	// on the grant: 401 where it refuses, never 403 or 410, and 503 where
+	// it doesn't answer (grantcheck.WithAudTransition, Index.askAud;
+	// index --follow-aud-transition, §C.1 Grants from before aud, v0.95).
 	FollowAudTransition bool
 	// ValidationSteps is the validation steps each read check and each
 	// item filtered by a grant may take in its rules' schema tests (§6.6

@@ -54,7 +54,8 @@ func TestCheckOriginDeclared(t *testing.T) {
 	}{
 		{"http://patchlog:8080", false, false},
 		{"http://patchlog:8080", true, true},
-		{"http://10.0.0.1:8080", true, true},
+		{"http://10.0.0.1:8080", true, false}, // a name, never an IP address (v0.95)
+		{"http://[fd00::1]:8080", true, false},
 		{"https://cms.example", false, true},
 		{"https://cms.example", true, true},
 		{"http://localhost:8080", false, true},

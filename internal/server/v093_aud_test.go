@@ -29,7 +29,7 @@ func TestV093Aud(t *testing.T) {
 	root := e.get("/")
 	expect(t, root, 200)
 	var m map[string]any
-	if err := json.Unmarshal(root.Body, &m); err != nil || m["origin"] != "https://cms.example" || m["spec"] != "0.94" {
+	if err := json.Unmarshal(root.Body, &m); err != nil || m["origin"] != "https://cms.example" || m["spec"] != "0.95" {
 		t.Fatalf("GET / %s", root.Body)
 	}
 

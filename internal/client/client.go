@@ -214,7 +214,7 @@ func (c *Client) BaseURL() string { return c.base }
 // Root is the answer of GET /.
 type Root struct {
 	// Spec is the version of the spec the deployment implements (§7),
-	// dotted decimal, e.g. "0.94".
+	// dotted decimal, e.g. "0.95".
 	Spec string
 	// Auth is "grants" when the deployment authenticates requests with
 	// grants and "disabled" when it runs with authentication disabled

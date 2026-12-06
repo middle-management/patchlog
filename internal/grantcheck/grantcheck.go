@@ -120,13 +120,15 @@ func WithValidationSteps(n int) Option { return func(ch *Checker) { ch.steps = n
 func WithOrigin(origin string) Option { return func(ch *Checker) { ch.origin = origin } }
 
 // WithAudTransition follows the deployment's transition for grants from
-// before aud (§C.1, v0.94: "Its services follow the same end, none of
-// their own"): a root block without aud is decoded, and Verify, once the
-// grant verifies here, asks the deployment whether it accepts it (GET
-// /ns/{ns}/principal with the grant), each time, so the service accepts
-// such a grant exactly while the deployment does. Without it (the
-// default) such a grant is 401 at decoding. A present aud that isn't the
-// deployment's is 401 either way.
+// before aud (§C.1 Grants from before aud, v0.95: "Its services follow
+// the same end, none of their own"): a root block without aud is decoded,
+// and the service accepts it only on the deployment's word, asked with it
+// each time (Ask; GET /ns/{ns}/principal at the client's origin,
+// following no redirect), for every namespace its answer draws on, before
+// any other answer that depends on the grant. Verify asks for its
+// namespace first, unless the request's context says it was asked
+// already (Ask). Without it (the default) such a grant is 401 at
+// decoding. A present aud that isn't the deployment's is 401 either way.
 func WithAudTransition() Option { return func(ch *Checker) { ch.followAud = true } }
 
 // Origin is the canonical origin of the deployment the checker serves:
@@ -448,6 +450,13 @@ func (ch *Checker) Verify(ctx context.Context, ns, token string) (*grant.Verifie
 	if err != nil {
 		return nil, err
 	}
+	if !HasAud(g) && !askedFor(ctx, token, ns) {
+		// Without aud, decoded only under WithAudTransition: the
+		// deployment's word first, before any answer of ours (§C.1).
+		if err := ch.ask(ctx, g, ns, token); err != nil {
+			return nil, err
+		}
+	}
 	if !g.NamesNS(ns) {
 		return nil, &grant.AuthError{Status: 403, Msg: fmt.Sprintf("the grant does not apply to namespace %q", ns)}
 	}
@@ -467,21 +476,95 @@ func (ch *Checker) Verify(ctx context.Context, ns, token string) (*grant.Verifie
 		Roles:         st.cfg.Roles,
 		ValidateAttrs: func(schema any, attrs map[string]any) error { return validateAttrs(schema, attrs, ch.steps) },
 	}
-	v, err := grant.Verify(g, env)
-	if err != nil || g.Blocks[0].HasAud {
-		return v, err
+	return grant.Verify(g, env)
+}
+
+// NoAnswerError is the deployment not answering a service's ask about a
+// grant without aud (Ask): 503, never an answer as the grant allows (§C.1
+// Grants from before aud).
+type NoAnswerError struct{ Err error }
+
+func (e *NoAnswerError) Error() string {
+	return fmt.Sprintf("the deployment didn't answer whether it accepts a grant without aud (§C.1): %v", e.Err)
+}
+
+func (e *NoAnswerError) Unwrap() error { return e.Err }
+
+// askedKey marks, in a request's context, the namespaces the deployment
+// accepted a grant without aud at (Ask), so Verify doesn't ask again.
+type askedKey struct{}
+
+type askedSet struct {
+	token string
+	nss   map[string]bool
+}
+
+func askedFor(ctx context.Context, token, ns string) bool {
+	a, _ := ctx.Value(askedKey{}).(*askedSet)
+	return a != nil && a.token == token && a.nss[ns]
+}
+
+// Ask is the deployment's word on token, a grant whose root block has no
+// aud (§C.1 Grants from before aud, v0.95), at each of nss, the
+// namespaces the service's answer draws on, asked before any other answer
+// that depends on the grant: GET /ns/{ns}/principal with it, at the
+// origin the checker's client is configured for, following no redirect
+// (the client follows none). Any answer but a 200 is the deployment
+// refusing the grant there, a 401 *grant.AuthError (never 403, 410 or
+// another answer); no answer, or a 5xx, is a *NoAnswerError (503). For a
+// grant that carries aud, one that doesn't decode (its own refusal comes
+// where it is decoded) or a checker without WithAudTransition, it asks
+// nothing. The context it returns tells Verify the namespaces asked.
+func (ch *Checker) Ask(ctx context.Context, token string, nss ...string) (context.Context, error) {
+	g := ch.noAud(ctx, token)
+	if g == nil {
+		return ctx, nil
 	}
-	// Without aud, decoded only under WithAudTransition: the deployment
-	// decides (§C.1 "Its services follow the same end").
-	if _, err := ch.c.With(client.WithBearer(token)).NSPrincipal(ctx, ns); err != nil {
-		if client.IsAuth(err) || client.IsNotFound(err) {
-			return nil, &grant.AuthError{Status: 401, Msg: "a root block without aud, which the deployment doesn't accept now (§C.1)"}
+	set := &askedSet{token: token, nss: map[string]bool{}}
+	if a, _ := ctx.Value(askedKey{}).(*askedSet); a != nil && a.token == token {
+		for ns := range a.nss {
+			set.nss[ns] = true
 		}
-		return nil, err
+	}
+	for _, ns := range nss {
+		if set.nss[ns] {
+			continue
+		}
+		if err := ch.ask(ctx, g, ns, token); err != nil {
+			return ctx, err
+		}
+		set.nss[ns] = true
+	}
+	return context.WithValue(ctx, askedKey{}, set), nil
+}
+
+// NoAud reports whether token is a grant without aud that the checker
+// decodes (WithAudTransition): one only the deployment's word admits
+// (Ask), refused 401 wherever it doesn't, never 403 or 410.
+func (ch *Checker) NoAud(ctx context.Context, token string) bool { return ch.noAud(ctx, token) != nil }
+
+func (ch *Checker) noAud(ctx context.Context, token string) *grant.Grant {
+	if token == "" || !ch.followAud {
+		return nil
+	}
+	g, err := ch.Decode(ctx, token)
+	if err != nil || HasAud(g) {
+		return nil
+	}
+	return g
+}
+
+func (ch *Checker) ask(ctx context.Context, g *grant.Grant, ns, token string) error {
+	_, err := ch.c.With(client.WithBearer(token)).NSPrincipal(ctx, ns)
+	if err != nil {
+		if ae, ok := client.AsAPIError(err); ok && ae.Status < 500 {
+			return &grant.AuthError{Status: 401, Msg: "a root block without aud, which the deployment doesn't accept here now (§C.1)"}
+		}
+		return &NoAnswerError{Err: err}
 	}
 	root := g.Blocks[0]
 	log.Printf("accepted a root block without aud (ns %s, kid %s, sub %s) as the deployment does, under its transition (§C.1); mint it again with aud", ns, root.Kid, root.Sub)
-	return v, nil
+	return nil
 }
 
 // HasAud reports whether g's root block carries aud: an exchange of one

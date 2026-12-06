@@ -75,7 +75,7 @@ type indexCmd struct {
 	encKeyArgs
 	keyringArgs
 	credTransportArgs
-	FollowAudTransition bool `arg:"--follow-aud-transition,env:PATCHLOG_FOLLOW_AUD_TRANSITION" help:"accept a grant whose root block has no aud, as minted before v0.93, exactly while the deployment does (serve --accept-grants-without-aud-until), asking it (GET /ns/{ns}/principal) for each such grant; the index exchanges no edge grant for one. Without it such a grant is 401 (spec §C.1 Grants from before aud: services follow the deployment's end, none of their own)"`
+	FollowAudTransition bool `arg:"--follow-aud-transition,env:PATCHLOG_FOLLOW_AUD_TRANSITION" help:"accept a grant whose root block has no aud, as minted before v0.93, exactly while the deployment does (serve --accept-grants-without-aud-until), asking it (GET /ns/{ns}/principal) with each such grant, for every namespace an answer draws on, before any other answer: 401 where it refuses, never 403 or 410, 503 where it doesn't answer; the index exchanges no edge grant for one. Without it such a grant is 401 (spec §C.1 Grants from before aud: services follow the deployment's end, none of their own)"`
 	purgeArgs
 	edgeArgs
 	EdgeGrantKey       []string `arg:"--edge-grant-key,separate" placeholder:"[KID=]FILE" help:"a file holding a key the index signs its own edge-grant cookies with (§A.4, §C.5), named KID (a plain FILE takes --edge-grant-kid): a key of its own that the origin never holds, so neither one of the origin's --edge-grant-key files nor the key derived from --edge-secret (at least 16 bytes); repeatable, to rotate keys as the origin's rotate: cookies under any are accepted, and the last given signs new ones. Without it, a random one per process, so cookies don't survive a restart or reach another instance"`

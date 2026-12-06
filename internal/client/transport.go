@@ -196,6 +196,40 @@ func (p *PlainHTTPOrigins) Check(req *http.Request) error {
 	return nil
 }
 
+// CheckRedirect is the CheckRedirect of an http.Client sending through
+// RoundTripper (§7 Transport, TOOLS §11, v0.95): a redirect from a
+// configured origin is followed with a credential only to that same
+// origin (scheme, host and port), its connection checked again by
+// RoundTripper; net/http would keep Authorization on a redirect to a
+// subdomain, or to another port of the host. Every hop is checked as the
+// first request was (Check), and at most 10 are followed.
+func (p *PlainHTTPOrigins) CheckRedirect(next *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if first := via[0]; p.Allows(first.URL) && !sameOrigin(first.URL, next.URL) {
+		if h := carriesCredential(next); h != "" {
+			return fmt.Errorf("%w: refusing to follow a redirect from %s to another origin, %s, with %s", ErrPlainHTTP, originOf(first.URL), originOf(next.URL), h)
+		}
+	}
+	return p.Check(next)
+}
+
+// originOf is u's origin, scheme://host:port, in lowercase with the port
+// given.
+func originOf(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if strings.EqualFold(u.Scheme, "https") {
+			port = "443"
+		}
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(net.JoinHostPort(u.Hostname(), port))
+}
+
+func sameOrigin(a, b *url.URL) bool { return originOf(a) == originOf(b) }
+
 // RoundTripper sends requests to the configured origins over plain http
 // through connections dialed directly to an address in the origin's
 // ranges, and every other request through next (nil: the default
