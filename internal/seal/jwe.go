@@ -39,14 +39,6 @@ const (
 	// AlgDir and EncA256GCM are the only JWE algorithms used (§E.2.2).
 	AlgDir     = "dir"
 	EncA256GCM = "A256GCM"
-	// ZipDeflate is the zip value (RFC 7516 §4.1.3) of raw DEFLATE, which
-	// bytes sealed before v0.65 carried. Sealed payloads are never
-	// compressed (§E.2.2): ParseHeader still reads such a header, for the
-	// kid and pl of bytes stored once and served forever, but Open refuses
-	// it with ErrFormat, and nothing inflates (drafts promise no
-	// compatibility with data written under an earlier draft, "Reading
-	// this spec").
-	ZipDeflate = "DEF"
 
 	// DefaultMaxPlaintext bounds the plaintext of Open and OpenExpect. Use
 	// OpenLimit for another bound.
@@ -84,13 +76,6 @@ const (
 	// and prune events (ResourceEventPL).
 	KindPurge = "purge"
 	KindPrune = "prune"
-	// KindConfig and KindSnapshot are the kinds bytes sealed before v0.63
-	// bound a namespace document ("config", now "doc") and an E3 prune
-	// snapshot ("snapshot", now no kind) to. Nothing seals or opens them:
-	// Expect matches pl exactly (§E.2.2, §E.3.1), so such bytes are
-	// ErrMismatch. They name what detectors of stored legacy bytes look for.
-	KindConfig   = "config"
-	KindSnapshot = "snapshot"
 )
 
 // ResourcePL binds a resource revision/document/log entry:
@@ -150,9 +135,6 @@ type Header struct {
 	Alg string
 	Enc string
 	Kid string
-	// Zip is "" or, in bytes sealed before v0.65 only, ZipDeflate. Such
-	// bytes don't open (§E.2.2): Open refuses them with ErrFormat.
-	Zip string
 	PL  PL
 	// Raw is the decoded protected header (UTF-8 JSON) as transmitted.
 	Raw []byte
@@ -163,13 +145,6 @@ type Header struct {
 // payloads are never compressed and carry no zip header, whatever pl binds
 // (§E.2.2): a document holds content from several authors (CRIME/BREACH).
 func Seal(key []byte, kid string, pl PL, plaintext []byte) (string, error) {
-	return seal(key, kid, pl, plaintext, nil)
-}
-
-// SealUncompressed is Seal, which no longer compresses (§E.2.2).
-//
-// Deprecated: use Seal.
-func SealUncompressed(key []byte, kid string, pl PL, plaintext []byte) (string, error) {
 	return seal(key, kid, pl, plaintext, nil)
 }
 
@@ -214,9 +189,8 @@ func seal(key []byte, kid string, pl PL, plaintext, iv []byte) (string, error) {
 
 // ParseHeader decodes and validates the protected header of a compact JWE
 // without decrypting it. The result is unauthenticated until Open succeeds.
-// A zip "DEF" header, which bytes sealed before v0.65 carry, parses with
-// Zip set, so detectors and ETags (§E.2.2: "{id}.{e}" names the stored
-// sealing's epoch) read its kid and pl; Open refuses it.
+// A header with a zip member is ErrFormat: sealed payloads are never
+// compressed (§E.2.2).
 func ParseHeader(jwe string) (*Header, error) {
 	parts := strings.Split(jwe, ".")
 	if len(parts) != 5 {
@@ -251,13 +225,8 @@ func parseHeader(seg string) (*Header, error) {
 	if _, ok := m["crit"]; ok {
 		return nil, fmt.Errorf("%w: unsupported crit", ErrFormat)
 	}
-	if z, ok := m["zip"]; ok {
-		// Only bytes sealed before v0.65 carry zip, always "DEF"; Open
-		// refuses them (§E.2.2).
-		if z != ZipDeflate {
-			return nil, fmt.Errorf("%w: unsupported zip", ErrFormat)
-		}
-		h.Zip = ZipDeflate
+	if _, ok := m["zip"]; ok {
+		return nil, fmt.Errorf("%w: zip: sealed payloads are never compressed (§E.2.2)", ErrFormat)
 	}
 	pl, ok := m["pl"].(map[string]any)
 	if !ok {
@@ -287,12 +256,6 @@ func OpenLimit(jwe string, key []byte, maxPlaintext int) (*Header, []byte, error
 	h, err := parseHeader(parts[0])
 	if err != nil {
 		return nil, nil, err
-	}
-	if h.Zip != "" {
-		// Sealed payloads are never compressed and carry no zip header
-		// (§E.2.2); bytes sealed so before v0.65 aren't opened, and
-		// nothing inflates.
-		return nil, nil, fmt.Errorf("%w: zip: sealed payloads are never compressed (§E.2.2)", ErrFormat)
 	}
 	iv, err1 := b64.DecodeString(parts[2])
 	ct, err2 := b64.DecodeString(parts[3])
@@ -325,11 +288,7 @@ func OpenExpect(jwe string, key []byte, wantKid string, wantPL PL) ([]byte, erro
 }
 
 // Expect reports ErrMismatch unless the header's kid is wantKid and its pl
-// is exactly wantPL: the same members with the same values (§E.2.2). The
-// pls bytes sealed before v0.63 carry ({…, kind: "config"} for a namespace
-// document, {…, kind: "snapshot"} for an E3 prune snapshot) don't match:
-// drafts promise no compatibility with data written under an earlier
-// draft ("Reading this spec").
+// is exactly wantPL: the same members with the same values (§E.2.2).
 func (h *Header) Expect(wantKid string, wantPL PL) error {
 	if h.Kid != wantKid || !plEqual(h.PL, wantPL) {
 		return ErrMismatch

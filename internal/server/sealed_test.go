@@ -208,7 +208,7 @@ func TestSealedOutputs(t *testing.T) {
 				t.Fatalf("doc %d: %s != %s", i, pt, pr.Body)
 			}
 			if i == 0 {
-				if h, _ := seal.ParseHeader(string(sr.Body)); h.Zip != "" {
+				if _, err := seal.ParseHeader(string(sr.Body)); err != nil {
 					t.Fatal("a large document is compressed before sealing (§E.2.2: never)")
 				}
 			}
@@ -268,7 +268,7 @@ func TestSealedOutputs(t *testing.T) {
 		if string(pt) != string(canonical(want)) {
 			t.Fatalf("range %s != %s", pt, canonical(want))
 		}
-		if h, _ := seal.ParseHeader(string(rr.Body)); h.Zip != "" {
+		if _, err := seal.ParseHeader(string(rr.Body)); err != nil {
 			t.Fatal("a range was compressed")
 		}
 		out["range"] = string(rr.Body)

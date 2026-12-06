@@ -355,7 +355,7 @@ func TestVectorSealedPayloads(t *testing.T) {
 			t.Fatalf("%s: OpenExpect: %v", c.name, err)
 		}
 		h, _ := seal.ParseHeader(jwe)
-		if c.pad && !seal.IsPadded(h, got) {
+		if c.pad && !seal.Padded(got) {
 			t.Fatalf("%s: not padded", c.name)
 		}
 		parts := strings.Split(jwe, ".")

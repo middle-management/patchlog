@@ -43,8 +43,8 @@ func TestJWERoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if h.Zip != "" {
-				t.Fatalf("zip = %q, want none", h.Zip)
+			if bytes.Contains(h.Raw, []byte(`"zip"`)) {
+				t.Fatalf("header %s has zip", h.Raw)
 			}
 			// Header is canonical JSON.
 			if want := jsonv.Canonical(jsonv.MustParse(h.Raw)); !bytes.Equal(h.Raw, want) {
@@ -76,8 +76,7 @@ func TestRangeNeverCompressed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, _ := ParseHeader(jwe)
-	if h.Zip != "" {
+	if h, _ := ParseHeader(jwe); bytes.Contains(h.Raw, []byte(`"zip"`)) {
 		t.Fatal("range compressed")
 	}
 	if _, err := OpenExpect(jwe, key(1), "ns#1", RangePL("ns", "1aaa", "1bbb")); err != nil {
@@ -120,9 +119,8 @@ func TestInteropHandBuilt(t *testing.T) {
 	if err != nil || !bytes.Equal(got, pt) {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	// Bytes sealed before v0.65 (compressed) or v0.63 (the namespace
-	// document's kind "config") don't open since v0.78 ("Reading this
-	// spec", §E.2.2): zip is ErrFormat, the old pl ErrMismatch.
+	// A zip header doesn't open (§E.2.2): ErrFormat; a pl of another kind
+	// is ErrMismatch.
 	big := bytes.Repeat([]byte("abc"), 1000)
 	hdrZ := `{"zip":"DEF","alg":"dir","enc":"A256GCM","kid":"matches#2","pl":{"ns":"matches","id":"1abc","kind":"doc"}}`
 	jwe = handJWE(t, k, hdrZ, big, true)
@@ -217,7 +215,7 @@ func TestZipBomb(t *testing.T) {
 		}
 	}
 	// Uncompressed ciphertext above limit.
-	small, _ := SealUncompressed(k, "ns#1", PL{"ns": "ns"}, make([]byte, 100))
+	small, _ := Seal(k, "ns#1", PL{"ns": "ns"}, make([]byte, 100))
 	if _, _, err := OpenLimit(small, k, 50); !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}

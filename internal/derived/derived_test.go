@@ -26,11 +26,11 @@ func TestSealOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, err := seal.ParseHeader(jwe)
-	if err != nil || h.Kid != "n#3" || h.Zip != "" {
+	if err != nil || h.Kid != "n#3" {
 		t.Fatalf("header %+v %v", h, err)
 	}
 	pt, err := OpenView(jwe, keyOf, v)
-	if err != nil || len(pt) != 256 || !seal.IsPadded(h, pt) {
+	if err != nil || len(pt) != 256 || !seal.Padded(pt) {
 		t.Fatalf("open: %d %v", len(pt), err)
 	}
 	if _, err := OpenView(jwe, keyOf, View{NS: "n", Target: "/n/at/x?q=b"}); !errors.Is(err, seal.ErrMismatch) {

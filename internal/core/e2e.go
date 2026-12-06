@@ -134,9 +134,6 @@ func (t *tx) checkSealedKid(jwe string, want seal.PL, what, kns string, epoch in
 	if err != nil || strings.Split(jwe, ".")[1] != "" {
 		return invalid(fmt.Sprintf("the %s is not a compact JWE with alg dir and enc A256GCM", what))
 	}
-	if h.Zip != "" {
-		return invalid(fmt.Sprintf("the %s's protected header has zip: sealed payloads are never compressed (§E.2.2)", what))
-	}
 	if !canonicalE3Header(h.Raw) {
 		return invalid(fmt.Sprintf("the %s's protected header must be canonical JSON with no members but alg, enc, kid and pl (§E.2.2, §E.3.1)", what))
 	}

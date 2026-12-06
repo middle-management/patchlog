@@ -129,7 +129,7 @@ func TestV081ZipSealingResealed(t *testing.T) {
 			t.Fatalf("%s: the compressed sealing is served", what)
 		}
 		h, err := seal.ParseHeader(got)
-		if err != nil || h.Zip != "" || bytes.Contains(h.Raw, []byte(`"zip"`)) {
+		if err != nil || bytes.Contains(h.Raw, []byte(`"zip"`)) {
 			t.Fatalf("%s: header %s, %v", what, h.Raw, err)
 		}
 		if pt := open(t, got, k, "s#1", pl); !bytes.Equal(pt, plain) {

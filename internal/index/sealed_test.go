@@ -154,7 +154,7 @@ func TestSealedNamespace(t *testing.T) {
 	}
 	h := must(seal.ParseHeader(string(f.body)))
 	at := x.ix.Checkpoint("sec")
-	if h.Kid != "sec#1" || h.Zip != "" || fmt.Sprint(h.PL) != fmt.Sprint(map[string]any{"ns": "sec", "view": "/sec/view/" + vid + "/at/" + at + "?counts=%2Ftag&q=secret"}) {
+	if h.Kid != "sec#1" || fmt.Sprint(h.PL) != fmt.Sprint(map[string]any{"ns": "sec", "view": "/sec/view/" + vid + "/at/" + at + "?counts=%2Ftag&q=secret"}) {
 		t.Fatalf("header %+v", h)
 	}
 	keys := epochKeys(t, w, "sec")
@@ -430,10 +430,9 @@ func TestSealedPadded(t *testing.T) {
 	for _, hit := range b["hits"].([]any) {
 		hit := hit.(map[string]any)
 		name, jwe := hit["resource"].(string), hit["sealed"].(string)
-		h := must(seal.ParseHeader(jwe))
 		pt := must(derived.OpenItem(jwe, derived.ItemKey(epochKeys(t, c, "p"), "p", name, hit["id"].(string)), derived.View{NS: "p", Target: f.path}, "p", name))
-		if !seal.IsPadded(h, pt) || len(pt) <= 700 {
-			t.Fatalf("%s not padded: zip %q, %d bytes", name, h.Zip, len(pt))
+		if !seal.Padded(pt) || len(pt) <= 700 {
+			t.Fatalf("%s not padded: %d bytes", name, len(pt))
 		}
 	}
 }

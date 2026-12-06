@@ -85,20 +85,19 @@ func TestSealPadded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if h.Zip != "" || len(pt) != PadLen(len(large)) || !IsPadded(h, pt) || !bytes.Equal(bytes.TrimRight(pt, " "), large) {
-			t.Fatalf("padded seal: zip %q, %d bytes", h.Zip, len(pt))
+		if bytes.Contains(h.Raw, []byte(`"zip"`)) || len(pt) != PadLen(len(large)) || !Padded(pt) || !bytes.Equal(bytes.TrimRight(pt, " "), large) {
+			t.Fatalf("padded seal: header %s, %d bytes", h.Raw, len(pt))
 		}
 	}
-	// Compressed (bytes sealed before v0.65; Seal never compresses,
-	// §E.2.2): doesn't open at all.
+	// A zip header (Seal never compresses, §E.2.2): doesn't open at all.
 	jwe := handJWE(t, k, `{"alg":"dir","enc":"A256GCM","kid":"matches#1","pl":{"id":"1aaaa","kind":"doc","name":"derby","ns":"matches"},"zip":"DEF"}`, Pad(large), true)
 	if _, _, err := Open(jwe, k); !errors.Is(err, ErrFormat) {
 		t.Fatalf("compressed seal opened: %v", err)
 	}
 	// Short, unpadded.
 	jwe, _ = Seal(k, kid, ResourcePL("matches", "derby", "1aaaa", KindDoc), []byte(`{}`))
-	h, pt, _ := Open(jwe, k)
-	if IsPadded(h, pt) {
+	_, pt, _ := Open(jwe, k)
+	if Padded(pt) {
 		t.Fatalf("short seal counted as padded")
 	}
 

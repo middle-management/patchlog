@@ -143,7 +143,7 @@ func (k Key) seal(key []byte, pl seal.PL, body any) (string, error) {
 	if k.Pad {
 		return seal.SealPadded(key, seal.Kid(k.NS, k.Epoch), pl, b)
 	}
-	return seal.SealUncompressed(key, seal.Kid(k.NS, k.Epoch), pl, b)
+	return seal.Seal(key, seal.Kid(k.NS, k.Epoch), pl, b)
 }
 
 // SealView seals a whole response body under the view key of K_n of k.NS

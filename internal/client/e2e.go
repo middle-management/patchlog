@@ -1579,11 +1579,6 @@ func (x *E2E) openSealed(ctx context.Context, name string, e LogEntry, nsOK *cha
 	if err != nil {
 		return nil, "sealed patch set: " + err.Error(), "", nil
 	}
-	if h.Zip != "" {
-		// Bytes sealed before v0.65 don't open, whatever key the reader
-		// holds: flagged and folded as [] (§E.2.2, §E.3.2).
-		return nil, "sealed patch set: zip: sealed payloads are never compressed (§E.2.2)", "", nil
-	}
 	kns, _, err := seal.ParseKid(h.Kid)
 	if err != nil {
 		return nil, "sealed patch set: " + err.Error(), "", nil
@@ -1951,10 +1946,6 @@ func (x *E2E) openSnapshot(ctx context.Context, ns, name, h string, r *response,
 	hd, err := seal.ParseHeader(jwe)
 	if err != nil {
 		return nil, "", bad("%v", err)
-	}
-	if hd.Zip != "" {
-		// Bytes sealed before v0.65 don't open (§E.2.2), whatever key.
-		return nil, "", bad("zip: sealed payloads are never compressed (§E.2.2)")
 	}
 	kns, _, err := seal.ParseKid(hd.Kid)
 	if err != nil {

@@ -231,10 +231,10 @@ func generateFixture(t *testing.T) *fixture {
 	}
 	f.JWE = fxJWE{Key: f.ResourceKey.Key, Kid: kid, PL: pl, Plaintext: pt, JWE: j}
 	big := `{"text":"` + strings.Repeat("patch log ", 300) + `"}`
-	// Seal never compresses (§E.2.2); seal.js still opens bytes sealed with
-	// zip before v0.65, so the fixture carries such a JWE, built by hand.
+	// Seal never compresses (§E.2.2), and seal.js refuses a JWE with zip,
+	// so the fixture carries such a JWE, built by hand.
 	jz, err := legacyZipJWE(ke, kid, seal.NamespaceDocPL("fx", id1), []byte(big))
-	if err != nil || !strings.Contains(string(mustHeader(t, jz).Raw), `"zip":"DEF"`) {
+	if _, perr := seal.ParseHeader(jz); err != nil || perr == nil {
 		t.Fatalf("zip JWE: %v", err)
 	}
 	f.JWEZip = fxJWE{Key: f.EpochKey, Kid: kid, PL: seal.NamespaceDocPL("fx", id1), Plaintext: big, JWE: jz}
@@ -367,11 +367,11 @@ func TestSelfTestFixture(t *testing.T) {
 	if pt, err := seal.OpenExpect(f.JWE.JWE, unb64(t, f.JWE.Key), f.JWE.Kid, seal.PL(f.JWE.PL)); err != nil || string(pt) != f.JWE.Plaintext {
 		t.Fatalf("jwe: %v", err)
 	}
-	// Since v0.78 a JWE with zip doesn't open (§E.2.2, "Reading this spec").
+	// A JWE with zip doesn't open (§E.2.2).
 	if _, err := seal.OpenExpect(f.JWEZip.JWE, unb64(t, f.JWEZip.Key), f.JWEZip.Kid, seal.PL(f.JWEZip.PL)); !errors.Is(err, seal.ErrFormat) {
 		t.Fatalf("zip jwe: %v", err)
 	}
-	if h, pt, err := seal.Open(f.JWEPadded.JWE, unb64(t, f.JWEPadded.Key)); err != nil || !seal.IsPadded(h, pt) || strings.TrimRight(string(pt), " ") != f.JWEPadded.Plaintext {
+	if _, pt, err := seal.Open(f.JWEPadded.JWE, unb64(t, f.JWEPadded.Key)); err != nil || !seal.Padded(pt) || strings.TrimRight(string(pt), " ") != f.JWEPadded.Plaintext {
 		t.Fatalf("padded jwe: %v", err)
 	}
 	for _, p := range f.PadLen {

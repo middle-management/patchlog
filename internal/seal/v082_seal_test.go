@@ -28,7 +28,7 @@ func TestV082NamespaceEventPL(t *testing.T) {
 		t.Fatalf("pl = %v", pl)
 	}
 	k := NewKey()
-	ev, err := SealUncompressed(k, "cat#1", pl, []byte(`{"id":"id1"}`))
+	ev, err := Seal(k, "cat#1", pl, []byte(`{"id":"id1"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestV082NamespaceEventPL(t *testing.T) {
 		if _, err := OpenExpect(ev, k, "cat#1", other); !errors.Is(err, ErrMismatch) {
 			t.Fatalf("the event opened as %v: %v", other, err)
 		}
-		o, _ := SealUncompressed(k, "cat#1", other, []byte(`{"id":"id1"}`))
+		o, _ := Seal(k, "cat#1", other, []byte(`{"id":"id1"}`))
 		if _, err := OpenExpect(o, k, "cat#1", pl); !errors.Is(err, ErrMismatch) {
 			t.Fatalf("%v opened as the event: %v", other, err)
 		}

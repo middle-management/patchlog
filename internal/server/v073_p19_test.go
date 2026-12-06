@@ -616,7 +616,7 @@ func TestV073LegacySealedGrantConverted(t *testing.T) {
 	for _, b := range dec.SignedBlocks() {
 		blocks = append(blocks, base64.RawURLEncoding.EncodeToString(b))
 	}
-	legacy, err := seal.SealUncompressed(keys["s#1"], "s#1", seal.GrantPL("s", sgid),
+	legacy, err := seal.Seal(keys["s#1"], "s#1", seal.GrantPL("s", sgid),
 		jsonv.Canonical(map[string]any{"id": sgid, "root": dec.Blocks[0].Raw, "stored": blocks}))
 	if err != nil {
 		t.Fatal(err)
