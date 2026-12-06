@@ -310,10 +310,13 @@ func (w *v75s) v87Get(path, bearer string) *resp {
 var _ = json.Marshal
 
 // sseFirst opens an event stream and returns what it sends within a
-// moment, as a resp: its status, headers and the events' data.
+// moment, as a resp: its status, headers and the events' data. Only the
+// stream's reading is cut short (300ms after its headers): the answer
+// itself gets as long as a slow runner needs, as the race detector makes
+// CI's.
 func (w *v75s) sseFirst(path, bearer string) *resp {
 	w.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	hr, _ := http.NewRequestWithContext(ctx, "GET", w.srv.URL+path, nil)
 	if bearer != "" {
@@ -325,7 +328,9 @@ func (w *v75s) sseFirst(path, bearer string) *resp {
 		w.t.Fatal(err)
 	}
 	defer r.Body.Close()
-	body, _ := io.ReadAll(r.Body) // until the deadline ends the stream
+	stop := time.AfterFunc(300*time.Millisecond, cancel)
+	defer stop.Stop()
+	body, _ := io.ReadAll(r.Body) // until the stream ends, or is cut short above
 	return &resp{Code: r.StatusCode, H: r.Header, Body: body}
 }
 
