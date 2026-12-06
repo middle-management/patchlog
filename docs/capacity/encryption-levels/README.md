@@ -150,3 +150,65 @@ Over a network, each is a round trip.
   the clients seal in parallel.
 - **What this host can't show:** Postgres, several core instances, and a CDN in front of a sealed
   namespace, where repeat reads of public ciphertext never reach the origin.
+
+# On Postgres
+
+Both benchmarks again, on Postgres 16 (Ubuntu's 16.15, stock settings: `fsync` and
+`synchronous_commit` on, 128 MB `shared_buffers`, `max_connections=300` as in CI) on the same
+4-vCPU container, sharing its CPUs and disk with the clients and the core. Taken on 2026-12-06
+at `860a6dc`. Each run gets a database of its own from `internal/pgtest`, opened with the
+core's default pool (16 connections at 4 CPUs), not the 8 that `pgtest` gives test runs.
+
+```sh
+export PATCHLOG_TEST_PG='postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable'
+go test ./internal/client -run '^$' -bench '^BenchmarkLevels$' -benchtime 0.5s -count 5 > pg-levels.txt
+go test ./internal/client -run '^$' -bench LevelsScale -benchtime 0.5s -count 5 > pg-scale.txt
+```
+
+`pg-levels.txt` and `pg-scale.txt` are the raw output, `pg-*-benchstat.txt` the comparisons.
+Medians of five runs follow, SQLite's beside them where they differ (the SQLite clients axis is
+the file database's).
+
+## Time per operation
+
+| Operation | none | at-rest | sealed | e2e |
+|---|---|---|---|---|
+| create 1 KiB | 2.81 ms | 3.47 ms | 4.79 ms | 5.68 ms |
+| append (small) on a 64 KiB doc | 3.82 ms | 3.18 ms | 3.85 ms | 12.4 ms |
+| read, warm, 1 KiB | 0.09 ms | 0.11 ms | 0.67 ms | 2.01 ms |
+| read, warm, 64 KiB | 0.44 ms | 0.41 ms | 1.89 ms | 3.42 ms |
+| first read, 64 KiB | 1.59 ms | 1.75 ms | 6.91 ms | 6.70 ms |
+| read, warm, 512 KiB | 1.60 ms | 1.64 ms | 13.4 ms | 17.8 ms |
+| server time of that read | 0.28 ms | 0.33 ms | 9.71 ms | 12.8 ms |
+| first read, 512 KiB | 6.18 ms | 6.57 ms | 31.3 ms | 22.9 ms |
+| head of 1024 revisions | 0.35 ms | 0.31 ms | 1.04 ms | 45.9 ms |
+| the same, caches flushed | 0.41 ms | 0.41 ms | 6.69 ms | 53.4 ms |
+
+## Concurrent clients
+
+| | none | at-rest | sealed | e2e |
+|---|---|---|---|---|
+| reads/s, 1 client | 13,700 | 12,300 | 1,390 | 430 |
+| reads/s, 64 clients | 43,100 (SQLite 44,400) | 43,500 (44,700) | 7,270 (12,300) | 3,140 (4,090) |
+| server time per read, 64 clients | 19 µs | 16 µs | 5.6 ms | 15.3 ms |
+| creates/s, 1 client | 355 (SQLite 1,020) | 310 (1,030) | 296 (860) | 210 (570) |
+| creates/s, 16 clients | 1,820 (1,870) | 1,400 (1,570) | 1,040 (1,200) | 1,280 (1,450) |
+| creates/s, 64 clients | 3,670 (1,670) | 2,530 (1,540) | 1,580 (1,230) | 1,880 (1,340) |
+
+## Reading them
+
+- **Writes are slower alone and scale further.** A create waits for its commit's flush: 2.8 ms
+  against SQLite's 0.7 ms with one client. Commits are grouped, so creates/s grow with clients,
+  10× from 1 to 64 for plaintext, past SQLite's single writer from 16 clients on. The levels
+  part more there: at 64 clients at-rest is 31% below plaintext, sealed 57% and e2e 49%, against
+  8%, 26% and 20% on SQLite.
+- **Plaintext and at-rest reads are the same as on SQLite,** served from memory: about 43,000/s
+  at 64 clients.
+- **Sealed and e2e reads cost more than on SQLite,** each reaching the database over a
+  connection rather than in process. A warm sealed read spends 0.4 to 0.6 ms on the server
+  (0.1 ms on SQLite), and 9.7 ms at 512 KiB, where a stored JWE of 683 KiB is read from TOAST.
+  Sealed reads level off at about 7,300/s at 64 clients, e2e at about 3,100/s.
+- **First sealed reads of large documents cost most:** 31 ms at 512 KiB, 27 ms of it on the
+  server sealing and storing the JWE. A sealed head 1024 revisions deep read with caches flushed
+  takes 6.7 ms against 1.0 ms warm.
+- **E2e depth behaves as on SQLite:** linear, 46 ms and 9.5 ms on the server at 1024 revisions.
