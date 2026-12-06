@@ -19,7 +19,6 @@ import (
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
-	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 var update = flag.Bool("update", false, "regenerate static/selftest.json (with node on PATH, also its fromJS part)")
@@ -105,22 +104,21 @@ type fixture struct {
 		X   string `json:"x"`
 		RID string `json:"rid"`
 	} `json:"recipient"`
-	EpochKey        string          `json:"epochKey"`
-	Wrapped         fxWrapped       `json:"wrapped"`
-	WrappedResource fxWrapped       `json:"wrappedResource"`
-	ResourceKey     fxResourceKey   `json:"resourceKey"`
-	JWE             fxJWE           `json:"jwe"`
-	JWEZip          fxJWE           `json:"jweZip"`
-	JWEPadded       fxJWE           `json:"jwePadded"`
-	PadLen          [][2]int        `json:"padLen"`
-	Keyring         json.RawMessage `json:"keyring"`
-	PatchSet        fxPatchSet      `json:"patchSet"`
-	BlobIDs         []fxBlobID      `json:"blobIDs"`
-	BlobE3          fxBlob          `json:"blobE3"`
-	BlobE3Padded    fxBlob          `json:"blobE3Padded"`
-	BlobE2          fxBlob          `json:"blobE2"`
-	PatchSetBlobs   fxPatchSet      `json:"patchSetBlobs"`
-	FromJS          *fromJS         `json:"fromJS,omitempty"`
+	EpochKey        string        `json:"epochKey"`
+	Wrapped         fxWrapped     `json:"wrapped"`
+	WrappedResource fxWrapped     `json:"wrappedResource"`
+	ResourceKey     fxResourceKey `json:"resourceKey"`
+	JWE             fxJWE         `json:"jwe"`
+	JWEZip          fxJWE         `json:"jweZip"`
+	JWEPadded       fxJWE         `json:"jwePadded"`
+	PadLen          [][2]int      `json:"padLen"`
+	PatchSet        fxPatchSet    `json:"patchSet"`
+	BlobIDs         []fxBlobID    `json:"blobIDs"`
+	BlobE3          fxBlob        `json:"blobE3"`
+	BlobE3Padded    fxBlob        `json:"blobE3Padded"`
+	BlobE2          fxBlob        `json:"blobE2"`
+	PatchSetBlobs   fxPatchSet    `json:"patchSetBlobs"`
+	FromJS          *fromJS       `json:"fromJS,omitempty"`
 }
 
 type fxWrapped struct {
@@ -176,15 +174,14 @@ type fxBlob struct {
 
 // fromJS holds outputs of seal.js (run under node) that Go must open.
 type fromJS struct {
-	Wrapped  fxWrapped       `json:"wrapped"`
-	JWE      fxJWE           `json:"jwe"`
-	PatchSet fxPatchSet      `json:"patchSet"`
-	Padded   fxPatchSet      `json:"patchSetPadded"`
-	Blobs    fxPatchSet      `json:"patchSetBlobs"`
-	BlobE3   fxBlob          `json:"blobE3"`
-	BlobE3Pd fxBlob          `json:"blobE3Padded"`
-	BlobE2   fxBlob          `json:"blobE2"`
-	Keyring  json.RawMessage `json:"keyring"`
+	Wrapped  fxWrapped  `json:"wrapped"`
+	JWE      fxJWE      `json:"jwe"`
+	PatchSet fxPatchSet `json:"patchSet"`
+	Padded   fxPatchSet `json:"patchSetPadded"`
+	Blobs    fxPatchSet `json:"patchSetBlobs"`
+	BlobE3   fxBlob     `json:"blobE3"`
+	BlobE3Pd fxBlob     `json:"blobE3Padded"`
+	BlobE2   fxBlob     `json:"blobE2"`
 }
 
 const fixturePath = "static/selftest.json"
@@ -246,11 +243,6 @@ func generateFixture(t *testing.T) *fixture {
 	for _, n := range []int{0, 1, 255, 256, 257, 300, 511, 512, 513, 1000, 1025, 4097, 70000, 1 << 20} {
 		f.PadLen = append(f.PadLen, [2]int{n, seal.PadLen(n)})
 	}
-	ring, err := xwingtest.BuildLegacyKeyring("fx", 3, ke, []*seal.PublicKey{priv.PublicKey()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Keyring, _ = json.Marshal(ring.Value())
 	patches := []any{map[string]any{"op": "add", "path": "", "value": map[string]any{"title": "sealed"}}, map[string]any{"op": "add", "path": "/$nonce", "value": seal.NewNonce()}}
 	ps, err := seal.SealPatchSet(ke, kid, "fx", "derby", "", jsonv.FromGo(patches))
 	if err != nil {
@@ -483,9 +475,6 @@ func checkFromJS(t *testing.T, f *fixture, priv *seal.PrivateKey, js *fromJS) {
 	if _, padded, err := seal.OpenPatchSetPadded([]byte(js.Padded.PatchSet), unb64(t, f.EpochKey), h.Kid, js.Padded.NS, js.Padded.Name, js.Padded.Parent); err != nil || !padded {
 		t.Fatalf("JS padded patch set: padded %v, %v", padded, err)
 	}
-	if _, err := seal.ParseKeyringV2([]byte(js.Keyring)); err == nil {
-		t.Fatal("the JS keyring, of the form before v0.93, parses as a v0.93 one")
-	}
 }
 
 // nodeHarness runs seal.js's self-test against the fixture and prints
@@ -515,8 +504,6 @@ const fx = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
   const asBlob = (x) => ({ key: x.ref.sealed.key, data: S.b64u(blobData), sealed: S.b64u(x.sealed), ref: x.ref });
   const bpatches = [{ op: 'add', path: '', value: { pic: e3.ref } }];
   const bps = await S.sealPatchSet(ke, 'fx#3', 'fx', 'derby', '', bpatches, false, S.blobIDs({ pic: e3.ref }));
-  const kr = S.buildKeyring('fx', 3);
-  await S.keyringAdd(kr, fx.recipient.x, 3, ke);
   process.stdout.write(JSON.stringify({ selfTest, fromJS: {
     wrapped: { kid: 'fx#7', resource: 'derby', wrapped: S.b64u(wrapped), key: S.b64u(key) },
     jwe: { key: S.b64u(jweKey), kid: 'fx#7', pl, plaintext, jwe },
@@ -524,8 +511,7 @@ const fx = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
     patchSetPadded: { ns: 'fx', name: 'derby', parent: '', patches, patchSet: pps, id: await S.revisionID('', pps) },
     patchSetBlobs: { ns: 'fx', name: 'derby', parent: '', patches: bpatches, patchSet: bps, id: await S.revisionID('', bps), blobs: S.blobIDs({ pic: e3.ref }) },
     blobE3: asBlob(e3), blobE3Padded: asBlob(e3p),
-    blobE2: { key: fx.resourceKey.key, kid: 'fx#3', pl: e2pl, data: S.b64u(blobData), sealed: S.b64u(e2) },
-    keyring: kr } }));
+    blobE2: { key: fx.resourceKey.key, kid: 'fx#3', pl: e2pl, data: S.b64u(blobData), sealed: S.b64u(e2) } } }));
 })().catch((e) => { console.error(e); process.exit(1); });
 `
 

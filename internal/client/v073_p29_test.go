@@ -529,52 +529,6 @@ func TestV073P29RelayedKeyWithoutFromNeverSeals(t *testing.T) {
 	}
 }
 
-// P29 review, §E.3.2 (ENC-12): a keyring stored in the format before
-// v0.63 has no from, so nothing seals under its keys, relayed or read in
-// it, whatever senders the view knows or trusts; since v0.78 reads don't
-// open them either ("Reading this spec"). The error names the keyring's
-// form and the remedy, the v0.26.1 client. The stored legacy keyring and
-// its relay are played by the transport, as in
-// TestV073E2ELegacyKeyringRefused.
-func TestV073P29LegacyKeyringNeverSeals(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	v := newP29Env(t, nil)
-	w0 := must(v.x.CreateDocSealed(ctx, "e", "d", map[string]any{"n": 0.0}))
-	ke := must(v.x.Key(ctx, "e#1"))
-	legacy := must(xwingtest.BuildLegacyKeyring("e", 1, ke, []*seal.PublicKey{v.priv.PublicKey()}))
-	body, _ := json.Marshal(legacy.Value())
-	relay := rewriteKeys(t, "e", func(m map[string]any) {
-		delete(m, "from")
-		m["wrapped"] = base64.RawURLEncoding.EncodeToString(legacyWrap(t, v.priv.PublicKey(), "e#1", ke))
-	})
-	rt := roundTrip(func(req *http.Request) (*http.Response, error) {
-		res, err := relay.RoundTrip(req)
-		if err != nil || req.Method != "GET" || !strings.HasPrefix(req.URL.Path, "/r/e/keyring/rev/") || res.StatusCode != 200 {
-			return res, err
-		}
-		io.Copy(io.Discard, res.Body)
-		res.Body.Close()
-		res.Body = io.NopCloser(bytes.NewReader(body))
-		res.ContentLength = int64(len(body))
-		res.Header.Del("Content-Length")
-		return res, nil
-	})
-	c := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt}))
-	for how, x := range map[string]*client.E2E{
-		"own key only":   c.E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv)),
-		"trusted sender": c.E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv)).WithTrusted("", xwingtest.AdminPub(v.priv)),
-	} {
-		_, err := x.SealPatches(ctx, "e", "d", w0.ID, ops(op("replace", "/n", 1)))
-		if !errors.Is(err, client.ErrNoKeys) || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "RotateEpoch") {
-			t.Fatalf("%s: sealing under a legacy keyring's key: %v", how, err)
-		}
-		if _, err := x.Key(ctx, "e#1"); !errors.Is(err, client.ErrNoKeys) {
-			t.Fatalf("%s: reads open it: %v", how, err)
-		}
-	}
-}
-
 // P29 review, Addendum E Levels, §E.3.1 (ENC-27): undo reads a resource's
 // log after its hint, and the base's ns is accepted only for entries up to
 // the branch's fork whether or not the range starts at the genesis, the

@@ -1831,13 +1831,13 @@ async function takeKeys(arr, level) {
 }
 
 /* keyringKey unwraps an e2e epoch key from the namespace's keyring with this identity, from a sender this browser
- * knows (§E.3.2). Nothing opens from a keyring in the format before v0.63, as in internal/client (v0.78 Legacy). */
+ * knows (§E.3.2). Nothing opens from a keyring in another form, as in internal/client. */
 async function keyringKey(ns, epoch) {
   if (!Z.isNamespaceName(ns)) throw new Error(`${JSON.stringify(ns)} is no namespace name (§3.6): no keyring is asked for`);
   if (!ID) throw new Error('no identity: generate or import one in the Keys tab');
   const r = await api('GET', `/r/${ns}/keyring`, { auto: true, label: 'keyring' });
   if (r.status !== 200 || !r.json) throw new Error(`no keyring in ${ns} (GET answered ${r.status})`);
-  if (!Z.isKeyringV2(r.json)) throw new Error(`the keyring of ${ns} is not in the §E.3.2 form: nothing opens from it (a key holder wraps it again with the v0.26.1 client's patchlog e2e migrate-keyring; v0.81 has no such tool)`);
+  if (!Z.isKeyringV2(r.json)) throw new Error(`the keyring of ${ns} is not in the §E.3.2 form: nothing opens from it`);
   const key = await Z.keyringV2EpochKey(Z.parseKeyringV2(r.json), ID, Z.kid(ns, epoch), knownKeys());
   holdEpoch(Z.kid(ns, epoch), key, 'keyring (HPKE-wrapped)');
   return key;
@@ -2715,18 +2715,16 @@ async function importIdentity() {
 
 /* ---- E3 keyring administration (client.E2E InitKeyring / AddReader / RotateEpoch) ---- */
 /* The keyring document (§E.3.2): entries wrapped in HPKE auth mode under this identity, the admin key their from
- * names. A keyring stored in the format before v0.63 is shown, but servers refuse writing it, /keys relays none of its
- * entries and nothing opens from it (v0.78 Legacy): a key holder wraps it again with the v0.26.1 client's patchlog e2e
- * migrate-keyring, which v0.81 removed. */
-const KR = { ns: '', doc: null, legacy: null, head: '', status: 0 };
+ * names. A keyring in another form isn't read. */
+const KR = { ns: '', doc: null, head: '', status: 0 };
 async function loadKeyring() {
-  KR.ns = S.ns; KR.doc = null; KR.legacy = null; KR.head = ''; KR.status = 0; KR.err = '';
+  KR.ns = S.ns; KR.doc = null; KR.head = ''; KR.status = 0; KR.err = '';
   if (!S.ns || S.nsLevel !== 'e2e') return renderKeyring();
   const r = await api('GET', `/r/${S.ns}/keyring`, { auto: true, label: 'keyring' });
   KR.status = r.status;
   if (r.status === 200) {
     try {
-      if (Z.isKeyringV2(r.json)) KR.doc = Z.parseKeyringV2(r.json); else KR.legacy = Z.parseKeyring(r.json);
+      KR.doc = Z.parseKeyringV2(r.json);
       KR.head = r.hdr('X-Revision') || r.etag();
     } catch (err) { KR.err = err.message; }
   }
@@ -2746,11 +2744,6 @@ async function renderKeyring() {
   if (!S.ns || lvl !== 'e2e') { box.className = 'muted'; box.textContent = S.ns ? `${S.ns} is not an e2e namespace (encryption.level ${lvl || 'none'}).` : 'Select an e2e namespace above.'; return; }
   const epoch = ((S.nsDoc || {}).encryption || {}).epoch || 1;
   box.className = '';
-  if (KR.legacy) {
-    box.replaceChildren(h('div', { class: 'state-line' }, h('b', {}, S.ns), h('span', { class: 'badge warn' }, 'keyring format before v0.63'), h('span', { class: 'muted' }, `current epoch ${KR.legacy.current}`)),
-      h('p', { class: 'note' }, 'Servers no longer take this format as the keyring (§E.3.2): /keys relays none of its entries, and nothing opens from it, here or in any v0.81 client. A key holder wraps it again with the v0.26.1 client\'s patchlog e2e migrate-keyring; v0.81 has no such tool.'));
-    return;
-  }
   if (!KR.doc) {
     box.replaceChildren(h('div', { class: 'state-line' }, h('b', {}, S.ns), h('span', { class: 'badge warn' }, KR.status === 404 ? 'no keyring yet' : 'keyring not readable (' + KR.status + ')'), h('span', { class: 'muted' }, 'encryption.epoch ' + epoch)),
       h('p', { class: 'note' }, 'Init keyring creates it with a fresh key for epoch ' + epoch + ', wrapped for this identity.'));
@@ -2787,7 +2780,6 @@ function krKnow() {
     rememberKey(x); toast('Key remembered: its keyring entries open here, and it can be kept in a rotation'); renderKeyring();
   } catch (err) { toast(err.message); }
 }
-function krLegacyRefused() { if (KR.legacy) { toast('The keyring is in the format before v0.63, which nothing opens: a key holder wraps it again with the v0.26.1 client (v0.81 has no migrate-keyring)'); return true; } return false; }
 async function krInit() {
   if (!ID) return toast('Generate or import an identity first');
   try {
@@ -2798,8 +2790,8 @@ async function krInit() {
     const other = readerX();
     if (other) { await Z.keyringV2Add(kr, ID, other, kidStr, key); rememberKey(other); }
     let r;
-    if (KR.doc && Z.keyringV2Epochs(KR.doc, S.ns).length || KR.legacy && KR.legacy.ns === S.ns) return toast('The namespace already has a keyring');
-    if (KR.doc || KR.legacy) r = await api('PATCH', `/r/${S.ns}/keyring`, { ct: PJ, headers: { 'If-Match': quoteId(KR.head) }, body: [{ op: 'replace', path: '', value: kr }], label: 'keyring' });
+    if (KR.doc && Z.keyringV2Epochs(KR.doc, S.ns).length) return toast('The namespace already has a keyring');
+    if (KR.doc) r = await api('PATCH', `/r/${S.ns}/keyring`, { ct: PJ, headers: { 'If-Match': quoteId(KR.head) }, body: [{ op: 'replace', path: '', value: kr }], label: 'keyring' });
     else r = await api('PATCH', `/r/${S.ns}/keyring`, { ct: PJ, headers: { 'If-None-Match': '*' }, body: [{ op: 'add', path: '', value: kr }], label: 'keyring' });
     if (r.ok) { holdEpoch(kidStr, key, 'generated here (Init keyring)'); toast('Keyring created'); await refreshNS(); await loadKeyring(); }
   } catch (err) { toast(err.message); }
@@ -2810,7 +2802,6 @@ async function krAdd() {
     const x = readerX();
     if (!x) return toast('Paste the reader\'s public key');
     await loadKeyring();
-    if (krLegacyRefused()) return;
     if (!KR.doc) return toast('No keyring');
     const kr = Z.keyringV2ForWrite(KR.doc);
     const eps = Z.keyringV2Epochs(kr, S.ns), cur = eps[eps.length - 1];
@@ -2829,7 +2820,6 @@ async function krRotate() {
   try {
     if (!ID) return toast('Generate or import an identity first');
     await loadKeyring();
-    if (krLegacyRefused()) return;
     if (!KR.doc) return toast('No keyring');
     const epoch = ((S.nsDoc || {}).encryption || {}).epoch || 1;
     const eps = Z.keyringV2Epochs(KR.doc, S.ns), cur = eps[eps.length - 1];

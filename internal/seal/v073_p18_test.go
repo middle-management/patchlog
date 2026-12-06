@@ -40,14 +40,14 @@ func TestV073WrappedKeyShape(t *testing.T) {
 		t.Fatalf("round trip %+v %v", back, err)
 	}
 
-	// The form before v0.63: resource and suite.
+	// The form before v0.63 named the resource "resource", which is no
+	// member of an entry: such an entry is a K_e's, under which a K_r's
+	// wrap doesn't open.
 	legacy := map[string]any{"kid": "ns#3", "resource": "derby", "suite": Suite, "wrapped": b64.EncodeToString(wr.Wrapped)}
-	if got, err := ParseWrappedKey(legacy); err != nil || got.Resource != "derby" {
+	if got, err := ParseWrappedKey(legacy); err != nil || got.Resource != "" {
 		t.Fatalf("legacy %+v %v", got, err)
 	}
 	for name, m := range map[string]map[string]any{
-		"other suite":           {"kid": "ns#3", "suite": "hpke-x", "wrapped": "AAAA"},
-		"name and resource":     {"kid": "ns#3", "name": "a", "resource": "b", "wrapped": "AAAA"},
 		"from not a thumbprint": {"kid": "ns#3", "from": "abc", "wrapped": "AAAA"},
 		"empty name":            {"kid": "ns#3", "name": "", "wrapped": "AAAA"},
 	} {

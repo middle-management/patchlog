@@ -61,24 +61,21 @@ func e2eKeyringDocs(t *testing.T, ns, name string, keyrings []map[string]any, pa
 }
 
 // P18 review (ENC-11, §G.5.1): an e2e target's gate refuses every keyring
-// revision in a form before v0.93, a bundle's history included, so a
-// bundle whose keyring history holds one (migrated at the source or not)
-// is refused at step 1, before anything is written, with the reason, and
-// so is a keyring line that isn't a keyring document at all.
-func TestV073LegacyKeyringHistoryAtStep1(t *testing.T) {
+// revision that isn't a keyring document, a bundle's history included, so
+// a bundle whose keyring history holds one is refused at step 1, before
+// anything is written, with the reason.
+func TestV073BadKeyringHistoryAtStep1(t *testing.T) {
 	t.Parallel()
 	k1 := seal.NewKey()
 	reader := identity(t)
-	legacy := must(xwingtest.BuildLegacyKeyring("e", 1, k1, []*seal.PublicKey{reader.PublicKey()})).Value()
 	migrated := must(seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k1, []*seal.PublicKey{reader.PublicKey()})).Value()
 	g := client.GenesisPatches(map[string]any{"v": 1.0})
 	for name, c := range map[string]struct {
 		keyrings []map[string]any
 		want     string
 	}{
-		"legacy then migrated": {[]map[string]any{legacy, migrated}, "isn't a keyring document of §E.3.2"},
-		"legacy head":          {[]map[string]any{migrated, legacy}, "isn't a keyring document of §E.3.2"},
-		"not a keyring":        {[]map[string]any{{"keys": "none"}, migrated}, "isn't a keyring document"},
+		"not a keyring":      {[]map[string]any{{"keys": "none"}, migrated}, "isn't a keyring document"},
+		"not a keyring head": {[]map[string]any{migrated, {"keys": "none"}}, "isn't a keyring document"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

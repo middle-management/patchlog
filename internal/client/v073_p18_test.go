@@ -1,13 +1,7 @@
 package client_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/client"
@@ -116,59 +110,5 @@ func TestV073E2EKeyringAdmin(t *testing.T) {
 	// Administration needs the view's own recipient key.
 	if _, err := v.admin.E2EKeys(nil).InitKeyring(ctx, "e"); err == nil {
 		t.Fatal("InitKeyring without a recipient key")
-	}
-}
-
-// P18, ENC-11, v0.93: a keyring stored in a form before v0.93 isn't read
-// ("Reading this spec"): Keyring and AddReader refuse it as not in the
-// §E.3.2 form, and no key opens from it; RotateEpoch replaces it with one
-// holding only the new epoch's entries. The stored legacy document is
-// played by the transport.
-func TestV073E2ELegacyKeyringRefused(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	v := newE2EAdminEnv(t)
-	must(v.ax.InitKeyring(ctx, "e"))
-	ke := must(v.ax.Key(ctx, "e#1"))
-	legacy, err := xwingtest.BuildLegacyKeyring("e", 1, ke, []*seal.PublicKey{v.adminPriv.PublicKey(), v.readerPriv.PublicKey(), v.writerPriv.PublicKey()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := json.Marshal(legacy.Value())
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	rt := roundTrip(func(req *http.Request) (*http.Response, error) {
-		res, err := base.RoundTrip(req)
-		if err != nil || req.Method != "GET" || !strings.HasPrefix(req.URL.Path, "/r/e/keyring/rev/") || res.StatusCode != 200 {
-			return res, err
-		}
-		io.Copy(io.Discard, res.Body)
-		res.Body.Close()
-		res.Body = io.NopCloser(bytes.NewReader(body))
-		res.ContentLength = int64(len(body))
-		res.Header.Del("Content-Length")
-		return res, nil
-	})
-	aJWK := seal.RecipientJWK(v.adminPriv.PublicKey())
-	old := v.s.Client(t, client.WithBearer(v.k.Grant(t, v.s.Now(), "user:a", []string{"e"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": aJWK})),
-		client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.adminPriv).WithAdmin(xwingtest.Admin(v.adminPriv))
-	if _, _, err := old.Keyring(ctx, "e"); !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "RotateEpoch") {
-		t.Fatalf("Keyring of a legacy document: %v", err)
-	}
-	if _, err := old.AddReader(ctx, "e", v.readerPriv.PublicKey(), false); !errors.Is(err, seal.ErrFormat) {
-		t.Fatalf("AddReader on a legacy document: %v", err)
-	}
-	if e, err := old.RotateEpoch(ctx, "e", v.readerPriv.PublicKey()); err != nil || e != 2 {
-		t.Fatalf("RotateEpoch over a legacy document: %d %v", e, err)
-	}
-	kr, _ := must2(v.ax.Keyring(ctx, "e"))
-	if got := kr.Recipients("e#2"); len(kr.Entries) != 2 || len(got) != 2 {
-		t.Fatalf("the replacing keyring %+v", kr.Entries)
-	}
-	// A reader whose grant has no enc gets no relay; the legacy keyring
-	// holds its key in base mode, which no client opens any more.
-	rd := v.s.Client(t, client.WithBearer(v.k.Grant(t, v.s.Now(), "user:r", []string{"e"}, []string{"read"}, nil)),
-		client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.readerPriv).WithAdmin(xwingtest.Admin(v.readerPriv))
-	if k, err := rd.Key(ctx, "e#1"); err == nil {
-		t.Fatalf("a key opened from a legacy keyring: %x", k)
 	}
 }

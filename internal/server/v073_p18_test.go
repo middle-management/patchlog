@@ -101,7 +101,6 @@ func TestV073KeyringDocument(t *testing.T) {
 		}
 		return m
 	}
-	legacy, _ := xwingtest.BuildLegacyKeyring("e", 1, k1, []*seal.PublicKey{readerPub})
 	other, _ := seal.BuildKeyringV2(xwingtest.Admin(admin), "x", 1, k1, []*seal.PublicKey{readerPub})
 	ahead, _ := seal.BuildKeyringV2(xwingtest.Admin(admin), "e", 2, k1, []*seal.PublicKey{readerPub})
 	withSuite := entry(0)
@@ -111,7 +110,6 @@ func TestV073KeyringDocument(t *testing.T) {
 	badTo := entry(0)
 	badTo["to"] = "1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	for name, doc := range map[string]any{
-		"format before v0.93": legacy.Value(),
 		"another member":      map[string]any{"keys": good["keys"], "ns": "e"},
 		"entry with a suite":  map[string]any{"keys": []any{withSuite}},
 		"entry without from":  map[string]any{"keys": []any{noFrom}},
@@ -128,9 +126,6 @@ func TestV073KeyringDocument(t *testing.T) {
 		if r.Code != 422 || r.Str("code") != "invalid" {
 			t.Errorf("%s: %d %s", name, r.Code, r.Body)
 		}
-		if name == "format before v0.93" && !strings.Contains(r.Str("message"), "signed by an admin key") {
-			t.Errorf("legacy: %s", r.Body)
-		}
 	}
 	// Two entries for one kid and different recipients, with a $nonce.
 	withNonce := map[string]any{"keys": good["keys"], "$nonce": seal.NewNonce()}
@@ -139,8 +134,10 @@ func TestV073KeyringDocument(t *testing.T) {
 	if r := e.get("/r/e/keyring/rev/"+krID, f.readerG); r.Code != 200 || r.H.Get("X-E2E") != "" || r.Obj()["$nonce"] == nil {
 		t.Fatalf("keyring read %d %v %s", r.Code, r.H, r.Body)
 	}
-	// Appending an old-format keyring onto it is refused too.
-	expectCode(t, e.write("PATCH", "e", "keyring", krID, ops(op("replace", "", legacy.Value())), f.adminG), 422, "invalid")
+	// Appending a malformed keyring onto it is refused too.
+	expectCode(t, e.write("PATCH", "e", "keyring", krID, ops(op("replace", "", map[string]any{"keys": []any{noFrom}})), f.adminG), 422, "invalid")
+	// So is a $nonce not of the fresh form (§C.7).
+	expectCode(t, e.write("PATCH", "e", "keyring", krID, ops(op("replace", "", map[string]any{"keys": good["keys"], "$nonce": "x"})), f.adminG), 422, "invalid")
 }
 
 // P18, ENC-9 and ENC-11 (§E.2.3, §E.3.2): /keys relays the keyring

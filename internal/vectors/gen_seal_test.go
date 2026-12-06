@@ -189,7 +189,7 @@ func TestVectorWrappedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	relayed := entry.Relayed()
-	wrapped, wrappedR := b64u.EncodeToString(ke.Wrapped), b64u.EncodeToString(kre.Wrapped)
+	wrapped := b64u.EncodeToString(ke.Wrapped)
 	var vs []any
 	for _, c := range []struct {
 		name string
@@ -214,10 +214,6 @@ func TestVectorWrappedKeys(t *testing.T) {
 	}
 	sigB := b64u.EncodeToString(relayed.Sig)
 	for _, c := range []struct{ name, entry string }{
-		{"before v0.63: resource and suite", `{"kid":"` + kid + `","resource":"derby","suite":"` + seal.Suite + `","wrapped":"` + wrappedR + `"}`},
-		{"name and resource agreeing", `{"kid":"` + kid + `","name":"derby","resource":"derby","wrapped":"` + wrappedR + `"}`},
-		{"name and resource differing", `{"kid":"` + kid + `","name":"derby","resource":"cup","wrapped":"` + wrappedR + `"}`},
-		{"the suite before v0.93", `{"kid":"` + kid + `","suite":"hpke-base-0x0020-0x0001-0x0002","wrapped":"` + wrapped + `"}`},
 		{"from not a thumbprint", `{"alg":"Ed25519","from":"admin","kid":"` + kid + `","sig":"` + sigB + `","wrapped":"` + wrapped + `"}`},
 		{"from without alg and sig, as before v0.93", `{"from":"` + relayed.From + `","kid":"` + kid + `","wrapped":"` + wrapped + `"}`},
 		{"sig of another alg's length", `{"alg":"ML-DSA-65","from":"` + relayed.From + `","kid":"` + kid + `","sig":"` + sigB + `","wrapped":"` + wrapped + `"}`},

@@ -14,8 +14,7 @@
 // own unexported.
 //
 // It also holds tests' fixtures: an admin signing key derived from an
-// X-Wing key (Admin, AdminPub), and keyrings in the form before v0.93
-// (BuildLegacyKeyring), which nothing reads any more.
+// X-Wing key (Admin, AdminPub).
 package xwingtest
 
 import (
@@ -26,10 +25,8 @@ import (
 	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/mlkem/mlkemtest"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha3"
-	"encoding/base64"
 	"errors"
 
 	"github.com/middle-management/patchlog/internal/seal"
@@ -162,31 +159,3 @@ func AdminPub(priv *seal.PrivateKey) sig.PublicKey {
 	}
 	return pub
 }
-
-// LegacyKeyring is a keyring document in the form before v0.93, which no
-// reader opens and no server relays or takes (§E.3.2), for tests that
-// check so.
-type LegacyKeyring struct{ v map[string]any }
-
-// Value is the document.
-func (l *LegacyKeyring) Value() map[string]any { return l.v }
-
-// BuildLegacyKeyring makes the keyring of ns as v0.92 wrote it: entries of
-// only kid, to, from and wrapped, unsigned, each wrapped (here, 80 random
-// bytes: DHKEM(X25519)'s enc and the key's ciphertext) in HPKE auth mode
-// under an X25519 admin key. key and readers name the epoch's key and
-// readers it stands for; it holds no key.
-func BuildLegacyKeyring(ns string, epoch int, key []byte, readers []*seal.PublicKey) (*LegacyKeyring, error) {
-	keys := []any{}
-	for _, r := range readers {
-		w := make([]byte, 80)
-		rand.Read(w)
-		from := make([]byte, 32)
-		rand.Read(from)
-		keys = append(keys, map[string]any{"kid": seal.Kid(ns, epoch), "to": seal.Thumbprint(r),
-			"from": b64.EncodeToString(from), "wrapped": b64.EncodeToString(w)})
-	}
-	return &LegacyKeyring{v: map[string]any{"keys": keys}}, nil
-}
-
-var b64 = base64.RawURLEncoding

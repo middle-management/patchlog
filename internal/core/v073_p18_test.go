@@ -36,14 +36,6 @@ func TestV073KeyringEntries(t *testing.T) {
 		t.Fatalf("no entry of e#2 for other %v", got)
 	}
 
-	// v0.78: a keyring in the format before v0.63 relays nothing.
-	old, err := xwingtest.BuildLegacyKeyring("e", 1, k1, []*seal.PublicKey{reader.PublicKey()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got = keyringEntries(old.Value(), reader.PublicKey(), []int{1}); len(got) != 0 {
-		t.Fatalf("legacy relayed %v", got)
-	}
 	if got := keyringEntries(map[string]any{"v": 1.0}, reader.PublicKey(), []int{1}); got != nil {
 		t.Fatalf("not a keyring %v", got)
 	}

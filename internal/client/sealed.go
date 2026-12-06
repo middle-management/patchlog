@@ -489,11 +489,7 @@ func (c *Client) FetchKeysAnswer(ctx context.Context, ns string, epochs []int, r
 	arr, _ := obj["keys"].([]any)
 	for _, x := range arr {
 		m, _ := x.(map[string]any)
-		// A K_r's resource is "name"; servers before v0.63 said "resource".
 		e := KeyEntry{Kid: str(m, "kid"), Resource: str(m, "name"), View: str(m, "view")}
-		if e.Resource == "" {
-			e.Resource = str(m, "resource")
-		}
 		if ks, ok := m["key"].(string); ok {
 			if e.Key, err = base64.RawURLEncoding.DecodeString(ks); err != nil || len(e.Key) != seal.KeySize {
 				return nil, fmt.Errorf("client: %s: malformed key", e.Kid)

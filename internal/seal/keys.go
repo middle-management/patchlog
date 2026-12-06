@@ -280,10 +280,8 @@ func (w WrappedKey) Value() map[string]any {
 // MarshalJSON returns canonical JSON of Value.
 func (w WrappedKey) MarshalJSON() ([]byte, error) { return jsonv.Canonical(w.Value()), nil }
 
-// ParseWrappedKey parses the model value (or JSON text) of a WrappedKey. It
-// also accepts the form before v0.63, which named a K_r's resource
-// `resource` and carried `suite`: a suite other than Suite is rejected, as
-// is a `resource` beside a `name` that differs. A from must be a
+// ParseWrappedKey parses the model value (or JSON text) of a WrappedKey: a
+// K_r's resource is its name (§E.2.3). A from must be a
 // thumbprint (ValidThumbprint), and comes with an alg of §12.10 and a sig
 // of its length (§E.3.2), which only an entry with a from has. wrapped is
 // WrappedKeySize bytes. Other members are ignored.
@@ -301,14 +299,10 @@ func ParseWrappedKey(v any) (WrappedKey, error) {
 	}
 	var w WrappedKey
 	w.Kid, _ = m["kid"].(string)
-	for _, member := range []string{"name", "resource"} {
-		r, ok := m[member]
-		if !ok {
-			continue
-		}
+	if r, ok := m["name"]; ok {
 		s, ok := r.(string)
-		if !ok || s == "" || w.Resource != "" && w.Resource != s {
-			return WrappedKey{}, fmt.Errorf("%w: wrapped key %s", ErrFormat, member)
+		if !ok || s == "" {
+			return WrappedKey{}, fmt.Errorf("%w: wrapped key name", ErrFormat)
 		}
 		w.Resource = s
 	}
@@ -334,9 +328,6 @@ func ParseWrappedKey(v any) (WrappedKey, error) {
 			return WrappedKey{}, fmt.Errorf("%w: a relayed keyring entry has from, an alg of §12.10 and a sig of its length", ErrFormat)
 		}
 		w.Alg, w.Sig = as, sb
-	}
-	if s, ok := m["suite"]; ok && s != Suite {
-		return WrappedKey{}, fmt.Errorf("%w: unsupported suite", ErrFormat)
 	}
 	ws, _ := m["wrapped"].(string)
 	wb, err := b64.DecodeString(ws)

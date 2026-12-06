@@ -414,18 +414,12 @@ func (t *tx) declaredAt(row *revRow) []ids.ID {
 // namespace and epochs not after encryption.epoch. A keyring in the format
 // before v0.63 is refused like any other document: a key holder writes
 // the §E.3.2 document (v0.81 has no tool that converts the old one).
-// Options.LegacyKeyringNonceForTests lets a $nonce of any form through,
-// as the gate did before v0.76.
 func (t *tx) checkKeyring(n *nsRow, cfg *Config, s *itemState) *Error {
-	check := seal.CheckKeyringV2
-	if t.e.opt.LegacyKeyringNonceForTests {
-		check = seal.ParseKeyringV2
-	}
 	for _, st := range s.steps {
 		if st.del {
 			continue
 		}
-		kr, err := check(st.doc)
+		kr, err := seal.CheckKeyringV2(st.doc)
 		if err != nil {
 			return invalid("the keyring resource of an e2e namespace must be a keyring document, { \"keys\": [{ \"kid\", \"to\", \"from\", \"alg\", \"wrapped\", \"sig\" }] }, each entry an X-Wing wrap signed by an admin key (§E.3.2): " + err.Error())
 		}

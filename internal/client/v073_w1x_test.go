@@ -3,7 +3,6 @@ package client_test
 import (
 	"bytes"
 	"context"
-	"crypto/hpke"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -15,22 +14,6 @@ import (
 	"github.com/middle-management/patchlog/internal/seal"
 	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
-
-// legacyWrap wraps key, the K_e of kid, for pub under the HPKE info
-// keyrings were stored with before v0.63 ("patchlog-keys-v1" LF kid), as
-// a keyring written by v0.22.0 holds it.
-func legacyWrap(t *testing.T, pub *seal.PublicKey, kid string, key []byte) []byte {
-	t.Helper()
-	pk, err := hpke.MLKEM768X25519().NewPublicKey(pub.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, err := hpke.Seal(pk, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte("patchlog-keys-v1\n"+kid), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return w
-}
 
 // rewriteKeys returns a transport that passes the keys of every 200 answer
 // of POST /ns/{ns}/keys through edit.
@@ -58,13 +41,9 @@ func rewriteKeys(t *testing.T, ns string, edit func(m map[string]any)) http.Roun
 	})
 }
 
-// W1X, v0.78 ("Reading this spec"): a keyring stored before v0.63 holds
-// keys wrapped under the old info, which /keys relayed as stored, without
-// from (§E.2.3, §E.3.2). No reader opens such an entry any more: it has no
-// sender, and the old info isn't tried. A relayed entry it can't open is
-// still no reason to stop before the keyring. The relay is played by the
-// transport. Formerly the reader opened the legacy entry.
-func TestW1XRelayedLegacyKeyringEntries(t *testing.T) {
+// W1X (§E.2.3, §E.3.2): a relayed entry the reader can't open is no
+// reason to stop before the keyring. The relay is played by the transport.
+func TestW1XRelayedEntryThatDoesntOpen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := clienttest.New(t, clienttest.Options{Auth: true, KeyStore: keyStore(t)})
@@ -88,18 +67,8 @@ func TestW1XRelayedLegacyKeyringEntries(t *testing.T) {
 	}
 	readerGrant := k.Grant(t, s.Now(), "user:r", []string{"secret"}, []string{"read"}, map[string]any{"enc": rJWK})
 
-	// The relayed entry of a stored legacy keyring, under the old info.
-	legacy := rewriteKeys(t, "secret", func(m map[string]any) {
-		delete(m, "from")
-		m["wrapped"] = base64.RawURLEncoding.EncodeToString(legacyWrap(t, rPriv.PublicKey(), kid, ke))
-	})
-	rd := s.Client(t, client.WithBearer(readerGrant), client.WithHTTPClient(&http.Client{Transport: legacy}))
-	if k, err := rd.E2E(rPriv).WithAdmin(xwingtest.Admin(rPriv)).Key(ctx, kid); err == nil {
-		t.Fatalf("relayed entry of a keyring stored before v0.63 opened: %x", k)
-	}
-
-	// A relayed entry that opens under neither info: the keyring, which
-	// this reader may read, still gives the key, from an admin it knows.
+	// A relayed entry that doesn't open: the keyring, which this reader may
+	// read, still gives the key, from an admin it knows.
 	broken := rewriteKeys(t, "secret", func(m map[string]any) {
 		w, _ := base64.RawURLEncoding.DecodeString(m["wrapped"].(string))
 		w[len(w)-1] ^= 1

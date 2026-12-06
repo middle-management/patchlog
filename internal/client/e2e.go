@@ -46,7 +46,7 @@ package client
 //     §E.3.2), each entry wrapped in HPKE base mode and signed with the
 //     view's admin signing key (WithAdmin), which its from names;
 //     RotateEpoch bumps encryption.epoch in the same batch. A keyring in
-//     a form before v0.93 isn't read: a key holder writes a new one.
+//     another form isn't read.
 //
 // Epoch keys come from keys added with AddKey, else (with a recipient
 // private key) from POST /ns/{ns}/keys, which relays the keyring entries
@@ -2443,8 +2443,8 @@ func snapshotEpoch(ns string, current int, d *E2EDoc) int {
 // keyring reads the keyring resource of ns as ns sees it (its base's, read
 // through, in a branch without one): the keyring document (§E.3.2), and
 // its head. One that isn't in that form, such as one written before v0.93,
-// is an error wrapping seal.ErrFormat, with its head: no client reads it
-// ("Reading this spec"), and a key holder replaces it (RotateEpoch).
+// is an error wrapping seal.ErrFormat: no client reads it ("Reading this
+// spec").
 func (x *E2E) keyring(ctx context.Context, ns string) (kr *seal.KeyringV2, head string, err error) {
 	h, d, err := x.c.Load(ctx, ns, KeyringName)
 	if err != nil {
@@ -2454,15 +2454,14 @@ func (x *E2E) keyring(ctx context.Context, ns string) (kr *seal.KeyringV2, head 
 		return nil, "", &APIError{Status: 404, Code: "not_found", Method: "GET", Path: "/r/" + ns + "/" + KeyringName}
 	}
 	if kr, err = seal.ParseKeyringV2(d.Value); err != nil {
-		return nil, h.ID, fmt.Errorf("client: the keyring of %s is not in the §E.3.2 form, as one written before v0.93 isn't; a key holder replaces it with RotateEpoch: %w", ns, err)
+		return nil, h.ID, fmt.Errorf("client: the keyring of %s is not in the §E.3.2 form, as one written before v0.93 isn't: %w", ns, err)
 	}
 	return kr, h.ID, nil
 }
 
 // Keyring reads the keyring resource of ns (§E.3.2) as ns sees it and
 // returns it with its head. One not in the §E.3.2 form, such as one
-// written before v0.93, is an error wrapping seal.ErrFormat, returned with
-// the head, which RotateEpoch replaces.
+// written before v0.93, is an error wrapping seal.ErrFormat.
 func (x *E2E) Keyring(ctx context.Context, ns string) (*seal.KeyringV2, string, error) {
 	return x.keyring(ctx, ns)
 }
@@ -2532,10 +2531,8 @@ func replaceRoot(v any) []any {
 
 // keyringDoc is the document a write of kr sends: a keyring carries no
 // other member but a fresh $nonce (§E.3.2, §C.7), so one read with the
-// keyring is replaced by a fresh one, never copied. A $nonce stored before
-// v0.76 may have another form, which the server refuses, and /keys relays
-// nothing from its keyring; writing a fresh one mends it. A keyring
-// without a $nonce stays without, as E3 needs none (§C.7).
+// keyring is replaced by a fresh one, never copied. A keyring without a
+// $nonce stays without, as E3 needs none (§C.7).
 func keyringDoc(kr *seal.KeyringV2) map[string]any {
 	if kr.Nonce != "" {
 		kr.Nonce = seal.NewNonce()
@@ -2619,19 +2616,13 @@ func (x *E2E) AddReader(ctx context.Context, ns string, reader *seal.PublicKey, 
 // wrapped for exactly readers and the view's own recipient, written to the
 // keyring together with encryption.epoch + 1 in one batch. It needs a grant
 // chained to a * key (§7.4) and returns the new epoch. A keyring not in
-// the §E.3.2 form, such as one written before v0.93, is replaced by one
-// holding only the new epoch's entries: no reader gets the older epochs'
-// keys from it.
+// the §E.3.2 form is an error wrapping seal.ErrFormat (Keyring).
 func (x *E2E) RotateEpoch(ctx context.Context, ns string, readers ...*seal.PublicKey) (int, error) {
 	admin, err := x.adminKey()
 	if err != nil {
 		return 0, err
 	}
 	kr, head, err := x.Keyring(ctx, ns)
-	replaced := errors.Is(err, seal.ErrFormat) && head != ""
-	if replaced {
-		kr, err = &seal.KeyringV2{}, nil
-	}
 	if err != nil {
 		return 0, err
 	}
@@ -2639,7 +2630,7 @@ func (x *E2E) RotateEpoch(ctx context.Context, ns string, readers ...*seal.Publi
 	if err != nil {
 		return 0, err
 	}
-	if cur := kr.Current(ns); cur != cfg.Epoch && !replaced {
+	if cur := kr.Current(ns); cur != cfg.Epoch {
 		return 0, fmt.Errorf("client: the keyring of %s is at epoch %d but encryption.epoch is %d", ns, cur, cfg.Epoch)
 	}
 	key := seal.NewKey()
