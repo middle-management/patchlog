@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -603,6 +604,13 @@ func (e *Engine) Close() error {
 		// the engine's database holds.
 		if err := e.checkDerived(context.Background()); err != nil {
 			panic(err)
+		}
+	}
+	if testing.Testing() {
+		// The oracle of the start-up check (earlierdraft.go): nothing
+		// this version wrote is ever taken for an earlier draft's.
+		if found, err := earlierDraftData(e.db, e.pg); err == nil && len(found) > 0 {
+			panic(fmt.Sprintf("core: this version's data taken for an earlier draft's: %+v", found))
 		}
 	}
 	err := e.db.Close()

@@ -238,3 +238,23 @@ func TestCheckUpgradePending(t *testing.T) {
 		t.Error("check-upgrade wrote to the database")
 	}
 }
+
+// In a database upgraded at T, holding data from an earlier draft then
+// (upgrades.earlier), a keyring whose head was written before T is an
+// earlier draft's; one written after it is this version's.
+func TestEarlierDraftKeyringUpgradeTime(t *testing.T) {
+	for _, c := range []struct {
+		created int64
+		refused bool
+	}{{500, true}, {2000, false}} {
+		o := newOldDB(t, -1)
+		o.exec(`UPDATE upgrades SET at = 1000, earlier = ? WHERE spec = '0.93'`, true)
+		o.exec(`INSERT INTO e2e_epochs (ns, epoch, created) VALUES (1, 1, 0)`)
+		o.exec(`INSERT INTO resources (res, ns, name, head_seq, state) VALUES (1, 1, 'keyring', 1, 0)`)
+		o.exec(`INSERT INTO revisions (seq, res, id, kind, author, created) VALUES (1, 1, ?, 0, 1, ?)`, make([]byte, 20), c.created)
+		found, err := earlierDraftData(o.db, o.pg)
+		if err != nil || (len(found) > 0) != c.refused {
+			t.Errorf("keyring written at %d: %v %v", c.created, found, err)
+		}
+	}
+}

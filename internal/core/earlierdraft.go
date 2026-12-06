@@ -171,10 +171,12 @@ func earlierDraftData(db *sql.DB, pg bool) ([]EarlierDraftData, error) {
 			var earlier bool
 			err := db.QueryRow(`SELECT at, earlier FROM upgrades WHERE spec = '0.93'`).Scan(&at, &earlier)
 			switch {
-			case errors.Is(err, sql.ErrNoRows):
-			case err != nil:
+			case err != nil && !errors.Is(err, sql.ErrNoRows):
 				return nil, err
-			case !earlier:
+			case err != nil, !earlier:
+				// No record in a schema that has the table, which the
+				// migration adding it fills: as loadAudTransition reads
+				// it, a database without data from an earlier draft.
 				none = true
 			default:
 				before = fmt.Sprintf(` AND v.created < %d`, at)

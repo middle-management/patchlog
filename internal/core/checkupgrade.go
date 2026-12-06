@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/schema"
 	"github.com/middle-management/patchlog/internal/sqlitedsn"
 )
@@ -73,8 +74,12 @@ func CheckUpgrade(ctx context.Context, opt Options) (*UpgradeReport, error) {
 	if rep.Pending, err = pendingMigrations(ctx, db, pg); err != nil {
 		return nil, fmt.Errorf("reading the migrations applied: %w", err)
 	}
+	// Namespace documents are in every schema's ns_config.
+	if rep.Documents, err = unreadableNSDocs(db, opt); err != nil {
+		return nil, fmt.Errorf("checking namespace documents: %w", err)
+	}
 	if len(rep.Pending) > 0 {
-		rep.NotChecked = append(rep.NotChecked, fmt.Sprintf("documents: %d migrations are pending, and documents are checked on this version's schema only; check again once a start of this version has migrated the database", len(rep.Pending)))
+		rep.NotChecked = append(rep.NotChecked, fmt.Sprintf("schema revisions documents are typed by: %d migrations are pending, and they are checked on this version's schema only; check again once a start of this version has migrated the database", len(rep.Pending)))
 		return rep, nil
 	}
 	e := &Engine{db: db, pg: pg, opt: opt, validator: schema.NewValidator(), docs: newDocCache(defaultDocCacheBytes),
@@ -83,10 +88,51 @@ func CheckUpgrade(ctx context.Context, opt Options) (*UpgradeReport, error) {
 		return nil, err
 	}
 	defer e.comp.close()
-	if rep.Documents, rep.NotChecked, err = e.unreadableDocuments(ctx); err != nil {
-		return nil, fmt.Errorf("checking documents: %w", err)
+	docs, notChecked, err := e.unreadableSchemas(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("checking schema revisions: %w", err)
 	}
+	rep.Documents = mergeFindings(rep.Documents, docs)
+	rep.NotChecked = append(rep.NotChecked, notChecked...)
 	return rep, nil
+}
+
+// unreadableNSDocs finds the namespaces not purged whose namespace
+// document in force this version's parser refuses (configErr), by SQL
+// alone, at whatever migration the schema is.
+func unreadableNSDocs(db *sql.DB, opt Options) ([]EarlierDraftData, error) {
+	var out []EarlierDraftData
+	err := schemaProbe{db: db}.each(`SELECT n.name, c.doc FROM namespaces n JOIN ns_config c ON c.seq = n.config_seq WHERE n.purged = 0 ORDER BY n.name`, func(r *sql.Rows) error {
+		var name, doc string
+		if err := r.Scan(&name, &doc); err != nil {
+			return err
+		}
+		v, err := jsonv.Parse([]byte(doc))
+		if err == nil {
+			_, err = parseConfigIn(v, opt.Limits, opt.Maximums, configMode{stored: true})
+		}
+		if err != nil {
+			out = append(out, EarlierDraftData{Namespace: name, What: []string{"its namespace document, which this version's parser refuses (it answers 500 until an operator's forced purge): " + err.Error()}})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// mergeFindings joins two lists of findings by namespace.
+func mergeFindings(a, b []EarlierDraftData) []EarlierDraftData {
+	m := map[string][]string{}
+	for _, l := range [][]EarlierDraftData{a, b} {
+		for _, f := range l {
+			m[f.Namespace] = append(m[f.Namespace], f.What...)
+		}
+	}
+	out := make([]EarlierDraftData, 0, len(m))
+	for ns, what := range m {
+		out = append(out, EarlierDraftData{Namespace: ns, What: what})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Namespace < out[j].Namespace })
+	return out
 }
 
 // openReadOnly opens the database at path for reading only: SQLite in
@@ -170,32 +216,15 @@ func pendingMigrations(ctx context.Context, db *sql.DB, pg bool) ([]string, erro
 	return out, nil
 }
 
-// unreadableDocuments finds, in namespaces not purged, a namespace
-// document this version's parser refuses (configErr), and the schema
-// revisions live documents are typed by ($schema) that don't compile now.
-// A schema revision it can't load (purged, pruned, in a branch's drafts)
-// is no failure of the check's: a write meets it as schema_unavailable.
-func (e *Engine) unreadableDocuments(ctx context.Context) (out []EarlierDraftData, notChecked []string, err error) {
+// unreadableSchemas finds, in namespaces not purged, the schema revisions
+// live documents are typed by ($schema) that don't compile now. One that
+// is unknown, purged or pruned is no failure of the check's: a write meets
+// it as schema_unavailable. One it can't load for another reason, such as
+// a branch's draft or a document it can't open, is named in notChecked.
+func (e *Engine) unreadableSchemas(ctx context.Context) (out []EarlierDraftData, notChecked []string, err error) {
 	found := map[string][]string{}
 	err = e.read(ctx, func(t *tx) error {
-		rows, err := t.Query(`SELECT ` + nsCols + ` FROM namespaces WHERE purged = 0 ORDER BY name`)
-		t.must(err)
-		var nss []*nsRow
-		for rows.Next() {
-			n, err := scanNS(rows)
-			t.must(err)
-			nss = append(nss, n)
-		}
-		rows.Close()
-		for _, n := range nss {
-			if n.configSeq == 0 {
-				continue
-			}
-			if _, err := t.configErr(n.configSeq); err != nil {
-				found[n.name] = append(found[n.name], "its namespace document, which this version's parser refuses (it answers 500 until an operator's forced purge): "+err.Error())
-			}
-		}
-		rows, err = t.Query(`SELECT DISTINCT n.name, v.schema_ref FROM resources r JOIN namespaces n ON n.ns = r.ns JOIN revisions v ON v.seq = r.head_seq
+		rows, err := t.Query(`SELECT DISTINCT n.name, v.schema_ref FROM resources r JOIN namespaces n ON n.ns = r.ns JOIN revisions v ON v.seq = r.head_seq
 			WHERE n.purged = 0 AND r.state = ? AND v.schema_ref IS NOT NULL ORDER BY n.name, v.schema_ref`, stateLive)
 		t.must(err)
 		type typed struct{ ns, ref string }
@@ -206,21 +235,33 @@ func (e *Engine) unreadableDocuments(ctx context.Context) (out []EarlierDraftDat
 			refs = append(refs, x)
 		}
 		rows.Close()
+		var branch error
 		load := func(r schema.Ref) (any, error) {
 			n := t.schemaNS(r.NS)
-			if n == nil || n.isBranch() {
+			if n == nil {
 				return nil, schema.ErrUnavailable
 			}
-			return t.schemaRevIn(n, r)
+			if n.isBranch() {
+				branch = fmt.Errorf("%s is a branch's draft", r.Path())
+				return nil, branch
+			}
+			return loadSafely(func() (any, error) { return t.schemaRevIn(n, r) })
 		}
 		for _, x := range refs {
 			if _, ok := schema.ParseRef(x.ref); !ok {
 				continue
 			}
+			branch = nil
 			_, err := e.validator.ValidateBudget(map[string]any{"$schema": x.ref}, load, 0)
 			var se *schema.SchemaError
-			if errors.As(err, &se) {
+			var ve *schema.ValidationError
+			var ue *schema.UnavailableError
+			switch {
+			case err == nil, errors.As(err, &ve), errors.As(err, &ue), errors.Is(err, schema.ErrUnavailable) && branch == nil:
+			case errors.As(err, &se):
 				found[x.ns] = append(found[x.ns], fmt.Sprintf("documents typed by %s, a schema revision this version doesn't compile: %s", x.ref, se.Msg))
+			default:
+				notChecked = append(notChecked, fmt.Sprintf("namespace %s: documents typed by %s: %v", x.ns, x.ref, err))
 			}
 		}
 		return nil
@@ -233,4 +274,15 @@ func (e *Engine) unreadableDocuments(ctx context.Context) (out []EarlierDraftDat
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Namespace < out[j].Namespace })
 	return out, notChecked, nil
+}
+
+// loadSafely runs load, a schema revision's load, turning a panic of the
+// engine's (a document it can't open) into an error.
+func loadSafely(load func() (any, error)) (d any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			d, err = nil, fmt.Errorf("%v", r)
+		}
+	}()
+	return load()
 }

@@ -114,9 +114,10 @@ How to write an entry (each version's section becomes its GitHub release notes):
   `--accept-grants-without-aud-until` (use `index --follow-aud-transition`).
 - **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for
   readers; X25519 key files are refused.
-- **E2E namespaces:** a keyring written before this version is neither read nor replaced, and its
-  content is lost: export old epoch keys with the old binary first if you need it, then make an
-  admin signing key, give readers `--trusted-signer`, and keep new content in a new e2e namespace.
+- **E2E namespaces:** a keyring written before v0.93 is neither read nor replaced, its content is
+  lost, and a database holding one doesn't start: export old epoch keys and content with the old
+  binary first, purge those namespaces there, then make an admin signing key, give readers
+  `--trusted-signer`, and keep new content in a new e2e namespace.
 - **Sealed bundles and encrypted archives written before this version can't be read.**
 - **Data from earlier drafts is refused, not read as it was:** a stored schema revision or rule
   fragment only an earlier version accepted (a `semver` format, a pattern only raw RE2 took) makes
@@ -138,8 +139,8 @@ How to write an entry (each version's section becomes its GitHub release notes):
   refused before any migration runs, naming the namespaces. Export them with the version that
   wrote them first (spec, Upgrading to v0.93). An unencrypted database upgrades as before.
 - **Check before upgrading:** `patchlog check-upgrade --db PATH` opens the database read-only and
-  lists what this version won't read (exit 1 if anything); with migrations pending it checks the
-  documents only after a start has migrated it.
+  lists what this version won't read (exit 1 if anything); with migrations pending it checks
+  schema revisions only after a start has migrated it.
 - **Documents an earlier draft wrote:** a namespace whose stored document this version refuses
   answers `500` but to an operator's forced purge (`POST /ns/{ns}/purge?force=1`, no freeze
   needed); retention skips it, logging it once.

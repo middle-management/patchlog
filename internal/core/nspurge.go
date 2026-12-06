@@ -1269,6 +1269,9 @@ func (t *tx) purgeUnreadable(n *nsRow, req Request, ifMatch string, force bool, 
 	if err != nil {
 		return "", cerr
 	}
+	if ok, _ := a.verified.Allows("purge-ns"); !ok {
+		return "", forbidden("the grant does not allow purge-ns")
+	}
 	if ifMatch == "" {
 		return "", apiErr(428, "precondition_required")
 	}

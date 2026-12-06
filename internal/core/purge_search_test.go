@@ -88,9 +88,9 @@ func TestPurgeSearch(t *testing.T) {
 				// purged namespace.
 				_, err := t.Exec(`UPDATE namespaces SET purged = 1 WHERE name IN ('gone', 'gone2')`)
 				t.must(err)
-				_, err = t.Exec(`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver) VALUES (?, 'doc', 'k', 'x', 'j', 0, 1)`, id("so"))
+				_, err = t.Exec(`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver) VALUES (?, 'doc', 'k', 'x', 'j', 0, 2)`, id("so"))
 				t.must(err)
-				_, err = t.Exec(`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver) VALUES (?, 'doc', 'k2', 'other', 'j', 0, 1)`, id("so"))
+				_, err = t.Exec(`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver) VALUES (?, 'doc', 'k2', 'other', 'j', 0, 2)`, id("so"))
 				t.must(err)
 				_, err = t.Exec(`INSERT INTO blob_epochs (ns, name, bid, epoch, created) VALUES (?, 'x', ?, 1, 0)`, id("bo"), make([]byte, 20))
 				t.must(err)
@@ -184,7 +184,7 @@ func TestPGPurgeSearchPlans(t *testing.T) {
 	// analyzes): "x" looks rare, which once turned the first seek into an
 	// aggregate over all of its rows.
 	if _, err := e.db.Exec(`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver)
-			SELECT (SELECT MIN(ns) FROM namespaces), 'doc', 'k' || g, 'n' || g, 'j', 0, 1 FROM generate_series(1, 5000) g;
+			SELECT (SELECT MIN(ns) FROM namespaces), 'doc', 'k' || g, 'n' || g, 'j', 0, 2 FROM generate_series(1, 5000) g;
 		INSERT INTO blob_epochs (ns, name, bid, epoch, created)
 			SELECT (SELECT MIN(ns) FROM namespaces), 'n' || g, decode(lpad(to_hex(g), 40, '0'), 'hex'), 1, 0 FROM generate_series(1, 5000) g;
 		ANALYZE sealed; ANALYZE blob_epochs; DELETE FROM sealed; DELETE FROM blob_epochs`); err != nil {
@@ -211,7 +211,7 @@ func TestPGPurgeSearchPlans(t *testing.T) {
 		// sealings come: 500 each in three namespaces.
 		post0 := tx.nsByName("post0").id
 		for _, q := range []string{
-			`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver) SELECT b.ns, 'doc', 'k' || g, 'x', 'j', 0, 1
+			`INSERT INTO sealed (ns, kind, key, name, jwe, created, kver) SELECT b.ns, 'doc', 'k' || g, 'x', 'j', 0, 2
 				FROM namespaces b, generate_series(1, 500) g WHERE b.name IN ('pre0', 'pre1', 'post0')`,
 			`INSERT INTO blob_epochs (ns, name, bid, epoch, created) SELECT b.ns, 'x', decode(lpad(to_hex(g), 40, '0'), 'hex'), 1, 0
 				FROM namespaces b, generate_series(1, 500) g WHERE b.name IN ('pre0', 'pre1', 'post0')`,

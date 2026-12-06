@@ -552,8 +552,8 @@ transactions; no migration runs) and lists what this version won't read:
   namespace answers `500`), and schema revisions documents are typed by that no longer compile.
   An operator's forced purge (`patchlog ns purge NS --force --yes` with an operator grant, no freeze
   needed) removes such a namespace; retention skips it, logging it once. With migrations
-  pending, the documents are checked only once a start of this version has migrated the
-  database, and the report says so.
+  pending, the schema revisions are checked only once a start of this version has migrated the
+  database, and the report says so (exit 1); namespace documents are checked either way.
 
 ### Postgres (D.8)
 
@@ -2205,8 +2205,9 @@ curl -X PATCH $B/ns/vault -H "$P" -H 'If-None-Match: *' -H "Authorization: Beare
   resource, written by key holders with ordinary writes; nothing else but a `$nonce` of the fresh
   form (v0.76), entries of exactly those members with `wrapped` of 1168 bytes and `sig` of its
   `alg`'s length, no two for one `kid` and `to`, kids of this namespace and no epoch after
-  `encryption.epoch`. Anything else, a keyring written before v0.93 included, is `422 invalid`,
-  and `/keys` relays nothing from a stored one (the start logs a warning naming the namespace).
+  `encryption.epoch`. Anything else, a keyring written before v0.93 included, is `422 invalid`;
+  a database holding one stored before v0.93 doesn't start (see
+  [Checking before an upgrade](#checking-before-an-upgrade)).
   `/keys` relays a reader's entries with `from`, `alg` and `sig`, and the reader rebuilds the
   signed input with its own thumbprint as `to`. A client opens and seals only under an entry
   whose `sig` verifies under a signing key it trusts to distribute keys for the namespace the
@@ -3538,7 +3539,8 @@ patchlog e2e keys vault                                         # what /keys giv
 Keys and keyrings made before v0.93 (X25519 identities, keyrings of unsigned entries) are no
 longer read, and no command reads, rotates or replaces such a keyring: as "Upgrading to v0.93"
 in the spec has it, that end-to-end content is lost unless its keys were first exported with an
-earlier version. Make X-Wing identities for the readers and a signing key for the admin, and keep
+earlier version, and a database still holding such a keyring keeps `serve` from starting
+(`patchlog check-upgrade` names the namespaces). Make X-Wing identities for the readers and a signing key for the admin, and keep
 new content in a new e2e namespace (`patchlog e2e init`).
 
 **Grants.** `patchlog grant inspect TOKEN` decodes a grant offline (its blocks, scopes, expiry;

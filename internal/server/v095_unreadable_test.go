@@ -47,6 +47,12 @@ func TestUnreadableNamespaceDocument(t *testing.T) {
 	e.mkNS("old", map[string]any{"read": "grant", "keys": []any{admin.entry("*")}, "retention": []any{map[string]any{"keep": map[string]any{"revisions": 3.0}}}})
 	g := e.grant(admin, "user:admin", []string{"old"}, allVerbs)
 	e.create("old", "x", map[string]any{"v": 1.0}, g)
+	// A namespace whose documents are typed by a schema revision an
+	// earlier draft stored, which this version doesn't compile.
+	e.mkNS("typed", map[string]any{"read": "grant", "keys": []any{admin.entry("*")}})
+	tg := e.grant(admin, "user:admin", []string{"typed"}, allVerbs)
+	sid := e.create("typed", "s", map[string]any{"$schema": dialect, "type": "object"}, tg)
+	e.create("typed", "d", map[string]any{"$schema": "/r/typed/s/rev/" + sid}, tg)
 	head := e.nsHead("old", g)
 	db, pg := v0261DB(t, path)
 	q := `UPDATE ns_config SET doc = ? WHERE seq = (SELECT config_seq FROM namespaces WHERE name = 'old')`
@@ -56,6 +62,22 @@ func TestUnreadableNamespaceDocument(t *testing.T) {
 	broken := `{"keys":[` + string(mustJSON(t, admin.entry("*"))) + `],"read":"grant","rules":[{"op":"an-earlier-drafts-op","path":"/x"}]}`
 	if _, err := db.Exec(q, broken); err != nil {
 		t.Fatal(err)
+	}
+	stale := `{"$schema":"` + dialect + `","type":"object","properties":{"v":{"type":"string","format":"an-earlier-drafts-format"}}}`
+	for _, q := range []string{
+		`UPDATE heads SET doc = ? WHERE res = (SELECT res FROM resources WHERE name = 's')`,
+		`UPDATE revisions SET patches = ? WHERE res = (SELECT res FROM resources WHERE name = 's')`,
+	} {
+		v := stale
+		if strings.HasPrefix(q, "UPDATE revisions") {
+			v = `[{"op":"add","path":"","value":` + stale + `}]`
+		}
+		if pg {
+			q = strings.Replace(q, "?", "$1", 1)
+		}
+		if _, err := db.Exec(q, v); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e.e.FlushCaches()
 	if r := e.get("/r/old/x", g); r.Code != 500 {
@@ -68,7 +90,8 @@ func TestUnreadableNamespaceDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Unreadable() || len(rep.Documents) != 1 || rep.Documents[0].Namespace != "old" || len(rep.Pending) != 0 {
+	if !rep.Unreadable() || len(rep.Documents) != 2 || rep.Documents[0].Namespace != "old" || rep.Documents[1].Namespace != "typed" ||
+		!strings.Contains(rep.Documents[1].What[0], "doesn't compile") || len(rep.Pending) != 0 || len(rep.NotChecked) != 0 {
 		t.Fatalf("check-upgrade: %+v", rep)
 	}
 	if fileSum(t, path) != before {
@@ -92,6 +115,8 @@ func TestUnreadableNamespaceDocument(t *testing.T) {
 	}
 	opg := mint(t, e.opPriv, map[string]any{"kid": "operator", "sub": "op:root", "ns": []any{"old"}, "can": []any{"purge-ns"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)})
+	// An operator grant that doesn't allow purge-ns: 403.
+	expectCode(t, e.do(req{method: "POST", path: "/ns/old/purge?force=1", ifMatch: head, bearer: e.operatorGrant("old")}), 403, "forbidden")
 	expect(t, e.do(req{method: "POST", path: "/ns/old/purge?force=1", bearer: opg}), 428)
 	// Its head can't be read (500), but a stale If-Match's 412 names it,
 	// as patchlog ns purge --force --yes takes it.
@@ -100,7 +125,7 @@ func TestUnreadableNamespaceDocument(t *testing.T) {
 	}
 	expect(t, e.do(req{method: "POST", path: "/ns/old/purge?force=1", ifMatch: head, bearer: opg}), 204)
 	expectCode(t, e.get("/r/old/x", g), 410, "purged")
-	if rep, err := core.CheckUpgrade(ctx, core.Options{Path: path}); err != nil || rep.Unreadable() {
+	if rep, err := core.CheckUpgrade(ctx, core.Options{Path: path}); err != nil || len(rep.Documents) != 1 || rep.Documents[0].Namespace != "typed" {
 		t.Fatalf("check-upgrade after the purge: %+v %v", rep, err)
 	}
 }
