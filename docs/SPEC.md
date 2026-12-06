@@ -1,6 +1,6 @@
 # Patch Log — Specification
 
-Status: draft v0.94 · 2026-12-05. See Changes at the end, and CHANGELOG.md for the full history.
+Status: draft v0.95 · 2026-12-06. See Changes at the end, and CHANGELOG.md for the full history.
 
 **Scope.** This document is the protocol: what a server stores, checks and answers. The core (§1–§10, §12, §13) specifies, implementation-neutrally, identity, validation, rules, the HTTP API with its filtered reads, caching, deletion, namespaces, atomic batches and branches for collaboratively edited JSON documents. Its addenda cover:
 
@@ -407,7 +407,7 @@ Config revision ids use the revision formula (§3.3) over the namespace document
 **Branch entries** are written in the **base's** chain (§7.6).
 
 -
-**`source`** is hashed with the entry. `origin` is present only for a source in another deployment (Addendum G), as that deployment's canonical origin in the form of §C.3, `https` or on loopback (one recorded before v0.93 is kept as recorded), and `ids` has at most one member per batch item, named by its resource. A `source` of any other shape is `400` (`bad_input`), a request-shape error (§6.2).
+**`source`** is hashed with the entry. `origin` is present only for a source in another deployment (Addendum G), as that deployment's canonical origin in the form of §C.3, `https` or on loopback (one recorded before v0.93 is kept as recorded; an `http` origin of a declared network isn't recordable, so that deployment's history stays inside its network), and `ids` has at most one member per batch item, named by its resource. A `source` of any other shape is `400` (`bad_input`), a request-shape error (§6.2).
 
 -
 **Batch entries** (§7.5) list the batch's config change first, if it has one, then one `head` or `tombstone` entry per resource, in request order, each with the resource's **final** entry. Intermediate revisions are in the resource logs.
@@ -1349,7 +1349,7 @@ At E2, a sealed revision's, namespace document's or blob's `ETag` adds `.{e}`, t
 In `X-Revision`, `X-Namespace-Revision`, `X-Config-Revision`, `X-Log-Next` and `Last-Event-ID`, an id is unquoted.
 
 -
-**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.94", "auth": "grants" }`: the deployment's canonical origin (§C.3), which its grants name in `aud` (§C.1), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
+**`GET /`** answers `{ "origin": "https://cms.example", "spec": "0.95", "auth": "grants" }`: the deployment's canonical origin (§C.3), which its grants name in `aud` (§C.1), the spec version it implements, as dotted decimal numbers compared component by component, and whether authentication is on (`grants`) or `disabled` (§1). Addendum C adds `jwks_uri` (§C.4). A client, peer or tool MUST NOT refuse a deployment on the version alone; endpoints show what is offered (`404 not_offered` for an optional one, a plain `404` from an older server).
 
 -
 **Transport.** Every request carrying a credential (a grant in `Authorization` or `Source-Authorization`, an edge-grant cookie or signed URL, an edge's verification headers, §C.5.3), every response of a private namespace, and every read of keys a verifier trusts (`GET /`, `jwks_uri`, §C.4) travels over TLS on every hop, the onward hop after a proxy, load balancer or edge ends TLS included, but one over loopback (`127.0.0.0/8`, `::1`, or `localhost` resolved only to them), a Unix-domain socket or a declared network.
@@ -1358,10 +1358,10 @@ In `X-Revision`, `X-Namespace-Revision`, `X-Config-Revision`, `X-Log-Next` and `
 A **declared network** is address ranges whose traffic an operator protects by other means, such as an encrypting mesh, WireGuard or a private link. It is configuration, off by default, and SHOULD be logged at startup. A hop is in it when its connection's own TCP peer address is in a range and it arrived over the protecting mesh, tunnel or link; a forwarding header (`X-Forwarded-For`, `Forwarded`) never counts. A range holds no address that relays plain traffic from outside it, such as a NAT gateway, a node port or a proxy listening outside it.
 
   -
-A canonical origin is `https`, or `http` on loopback only, for development, or where every client reaches the deployment from within its declared network, its host a name no other deployment uses, as `aud` tells deployments apart by origin alone (§C.3).
+A canonical origin is `https`, or `http` on loopback only, for development, or where every client reaches the deployment from within its declared network, its host a name, never an IP address, that no other deployment uses, as `aud` tells deployments apart by origin alone (§C.3).
 
   -
-Clients, services and tools never send a credential over plain `http`, nor trust keys read so (`GET /`, `jwks_uri`, §C.4), but to loopback, or to an origin each is configured for with its declared network's ranges, that origin alone (a `jwks_uri` outside it never) and only at an address in those ranges, never by default for every host (§11). Origins, edges and services treat one that reaches them so other than over loopback, a Unix-domain socket or their own declared network as absent.
+Clients, services and tools, an origin's proxy to its services included, never send a credential over plain `http`, nor trust keys read so (`GET /`, `jwks_uri`, §C.4), but to loopback, or to an origin each is configured for with its declared network's ranges, that origin alone (a `jwks_uri` outside it never) and only at an address in those ranges, never by default for every host (§11). That address is the one the connection uses, connected directly, never through a forward proxy: its peer, or one it resolved and pinned the connection to; a redirect carries the credential only to that origin, checked again. Origins, edges and services treat one that reaches them so other than over loopback, a Unix-domain socket or their own declared network as absent.
 
   -
 TLS SHOULD use a hybrid post-quantum key exchange, such as X25519MLKEM768.
@@ -2490,7 +2490,7 @@ A filtered log isn't chain-verifiable (§10): batch ids don't hash what is serve
 A `view` or `ns_id` not in text form (§3.2) is `400` (`bad_input`), a request-shape error (§6.2).
 
 -
-Ranges are tagged as their unfiltered forms (§9), and immutable but for later purges, which clear them (§8.3), and archive restores, which needn't clear them (Cost).
+Ranges are tagged as their unfiltered forms (§9), and immutable but for later purges, which clear them (§8.3), and archive restores, which needn't clear them but MAY (Cost).
 
 -
 A URL under the prefix without `at` (a `…/log` without `live`, §7.7), and a partial reader's request at an unfiltered `/heads`, namespace log or events URL, answer `302`, `private, no-store`, to the filtered form, a range at the current `at`, a long-poll or stream with its query. A resource's URLs answer in place (Answers).
@@ -2689,7 +2689,7 @@ The CDN is purged by the tag `ns:{ns}` (§9).
 
 -
 
-**Shared storage.** Storage that keeps something of several namespaces once, such as identical entries, an author or a stored grant, removes this namespace's references, and then whatever no other namespace refers to (§5).
+**Shared storage.** Storage that keeps something of several namespaces once, such as identical entries, an author or a stored grant, removes this namespace's references, and then whatever no other namespace refers to (§5). Numbers it frees, such as row ids and database sequences, may be given again only once nothing kept refers to them, an instance's cache included.
 
 -
 
@@ -3394,7 +3394,16 @@ A **grant** is a signed token presented as `Authorization: Bearer <grant>`. It c
 
 -
 
-**Grants from before `aud`.** A deployment that accepted grants under an earlier draft MAY, after upgrading to v0.93, accept a root block without `aud` as if it carried its own, logging each. Its upgrade time is when it first ran v0.93 or later, recorded once. This lasts until a configured end no later than that time plus the longest `maxTtl` its keys then in force had, and only for a grant whose key was then in force with a `maxTtl` (§C.4), its `exp` no later than that time plus that `maxTtl`. An edge grant exchanged for one expires by then. Its services follow the same end, none of their own. A root block whose `aud` is present and isn't the deployment's is always `401`. After the end this has no effect.
+**Grants from before `aud`.** A deployment that accepted grants under an earlier draft MAY, after upgrading to v0.93, accept a root block without `aud` as if it carried its own, logging each, until a configured end. A root block whose `aud` is present and isn't the deployment's is always `401`. After the end this has no effect.
+
+-
+Its upgrade time is when it first ran v0.93 or later, recorded once; recording it at the first start of a build that keeps the record will do, but an earlier time its operator knows SHOULD be recorded instead. One that held no namespace then accepted no grants under an earlier draft, and accepts none without `aud`.
+
+-
+The end, one per deployment, is no later than the upgrade time plus the longest `maxTtl` any of its keys then in force had. A grant qualifies only where its key, the same `kid` and `pub`, was then in force, with a `maxTtl` (§C.4), in the namespace it is checked against, a branch's bases' keys counting as its own, and its `exp` is no later than the upgrade time plus that `maxTtl` as it was then; none qualifies at a purged namespace (§8.5). An edge grant exchanged for one expires by the end, an end moved earlier included (by rotating the keys that minted it, if need be).
+
+-
+Its services follow the same end, none of their own. A service accepts such a grant only on its deployment's word, asked with it each time, for every namespace the answer draws on (as `GET /ns/{ns}/principal`), at the canonical origin it is configured to serve and following no redirect, before any other answer that depends on the grant: it answers `401` where the deployment does, never `403`, `410` or another answer there. One that doesn't ask answers `401`, as outside a transition, and one that gets no answer `503`, never as the grant allows. A service exchanges no edge grant for one.
 
 -
 
@@ -4022,7 +4031,7 @@ A client calls it at sign-out, or before another user signs in on the same brows
 
 -
 
-**Services verify as the origin does.** A service that verifies grants locally applies keys, scopes, revocations, `grantSize` and `rulesPerGrant` exactly as §C.2 does, `readScope` included, and `aud` against the canonical origin of the deployment it serves.
+**Services verify as the origin does.** A service that verifies grants locally applies keys, scopes, revocations, `grantSize` and `rulesPerGrant` exactly as §C.2 does, `readScope` included, and `aud` against the canonical origin of the deployment it serves, a root block without one only as §C.1 Grants from before `aud` says.
 
 -
 
@@ -4510,7 +4519,7 @@ They reach back no more than that base's `historyEpochs` at `at` before its epoc
 **Wrapping.** Keys are wrapped to `enc` with HPKE's single-shot Seal and Open (RFC 9180, section 6.1).
 
   -
-`enc` is an X-Wing public key (§12.10) as a JWK of only `kty: "AKP"`, `alg: "MLKEM768-X25519"` and `pub`, its 1216 bytes in base64url without padding (1622 characters), in the grant's root block. An `enc` of another form, or in a narrowing block, is `401` (§C.1), and so, at `/keys`, is one whose ML-KEM-768 key fails FIPS 203's encapsulation key check (section 7.2); no client wraps to one either. A grant without one is answered as **Responses** says.
+`enc` is an X-Wing public key (§12.10) as a JWK of only `kty: "AKP"`, `alg: "MLKEM768-X25519"` and `pub`, its 1216 bytes in base64url without padding (1622 characters), in the grant's root block. An `enc` of another form, or in a narrowing block, is `401` (§C.1), and so, at `/keys`, is one whose ML-KEM-768 key fails FIPS 203's encapsulation key check (section 7.2); nothing wraps to one either (§E.3.2, §G.5.1.1). Decoding or verifying a grant elsewhere needn't run that check. A grant without one is answered as **Responses** says.
 
   -
 HPKE runs in base mode, for `keyring` entries too (§E.3.2), with the suite X-Wing (`0x647a`), HKDF-SHA256 (`0x0001`) and AES-256-GCM (`0x0002`) of §12.10, and an empty `aad`.
@@ -5873,18 +5882,14 @@ Every value of this addendum is the reference's, but I.21's tokens other than th
 
 ## Changes
 
-The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.93:
+The full history is in CHANGELOG.md, and the conformance checklist in CONFORMANCE.md. Since v0.94:
 
-- **v0.94:** the reference's notes on v0.93 answered, with a declared network and a transition for grants from before `aud`.
+- **v0.95:** the reference's notes on v0.94 answered: how the transition for grants without `aud` is measured and followed, and how clients check a declared network's addresses.
 
-  - **Declared networks** (§7 Transport). An operator may declare address ranges whose traffic it protects by other means (an encrypting mesh, WireGuard, a private link). Credentials over plain `http` from a connection whose own peer address is in a range are kept; a forwarding header never counts. A canonical origin may be `http` only where every client reaches it from within the network, and clients send credentials over plain `http` only to an origin each is configured for, never by default.
+  - **Grants from before `aud`** (§C.1). The upgrade time is recorded once, at the first start of a build that keeps the record; a deployment that held no namespace then accepts no grant without `aud`. A key counts only if it was in force then in the namespace checked, a branch's bases' keys counting as its own. The end is one per deployment. A service accepts such a grant only once its own deployment has, for every namespace its answer draws on, asking before any other answer that depends on the grant, and exchanges no edge grant for one.
 
-  - **Grants from before `aud`** (§C.1). After upgrading, a deployment MAY accept a root block without `aud` until a configured end no later than the upgrade plus the longest `maxTtl` of its keys, logging each. A present `aud` that isn't the deployment's is always `401`.
+  - **Declared-network clients** (§7 Transport, TOOLS §11). A client checks the address its connection actually uses, never through a proxy nor after a redirect to another host: the peer it reached, or a resolution it pins. Where it can do neither, as in a browser, it sends only to an IP-address host in the ranges.
 
-  - **Upgrading to v0.93** (Reading this spec). Sealed and end-to-end data, bundles and archives from before v0.93 fall under the earlier-drafts rule, and are lost unless their keys are first exported with an earlier implementation.
+  - **Notes.** Another deployment doesn't record an `http` origin of a declared network, so that network's history stays inside it. Decoding a grant needn't run the FIPS 203 check. A namespace purge frees numbers a deployment may give again. An archive restore may clear `ns:{ns}`.
 
-  - **Notes.** Origins a deployment records are `https` or loopback. A non-origin `aud` is another deployment's. §9 lists the answers alike for every reader. A recipient of another `suite` is skipped. Grants are minted at Biscuit block version 3. A read that ignores the grant gets none of its shape errors, but at a purged namespace. At `/ns/{ns}/rev/{ns_id}/r/{name}` the reader's check comes first. A database outage is `unavailable`. An earlier draft's sealed row may be converted once its cache tags are purged. TOOLS names private key files' forms, and allows trust in a signer for every namespace of a deployment. Sign-out clears a client's own caches.
-
-  - **Vectors.** The reference has confirmed the values v0.93 recomputed, so §I.28 no longer lists them.
-
-  - **The reference changes:** per-origin client opt-in, the bounded `aud` transition, and the notes' items.
+  - **The reference changes:** the services' order of checks, the clients' pinned resolution, and the notes' items.
