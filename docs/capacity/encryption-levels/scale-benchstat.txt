@@ -1,0 +1,113 @@
+goos: linux
+goarch: amd64
+pkg: github.com/middle-management/patchlog/internal/client
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+                                                 │     none     │               at-rest               │                sealed                 │                   e2e                    │
+                                                 │    sec/op    │    sec/op     vs base               │    sec/op      vs base                │     sec/op      vs base                  │
+LevelsScale/axis=depth/op=read-warm/depth=1-4      121.2µ ± ∞ ¹   117.9µ ± ∞ ¹        ~ (p=0.690 n=5)    276.4µ ± ∞ ¹  +128.13% (p=0.008 n=5)     768.8µ ± ∞ ¹    +534.50% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=8-4      108.5µ ± ∞ ¹   116.3µ ± ∞ ¹        ~ (p=0.841 n=5)    310.9µ ± ∞ ¹  +186.49% (p=0.008 n=5)    1048.2µ ± ∞ ¹    +865.80% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=64-4     123.9µ ± ∞ ¹   126.7µ ± ∞ ¹        ~ (p=0.841 n=5)    332.6µ ± ∞ ¹  +168.43% (p=0.008 n=5)    2919.8µ ± ∞ ¹   +2256.45% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=256-4    198.5µ ± ∞ ¹   206.7µ ± ∞ ¹   +4.13% (p=0.008 n=5)    402.8µ ± ∞ ¹  +102.94% (p=0.008 n=5)    9334.5µ ± ∞ ¹   +4603.25% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=1024-4   500.2µ ± ∞ ¹   526.0µ ± ∞ ¹        ~ (p=1.000 n=5)    693.6µ ± ∞ ¹   +38.67% (p=0.008 n=5)   60734.5µ ± ∞ ¹  +12042.12% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1-4      150.4µ ± ∞ ¹   152.7µ ± ∞ ¹        ~ (p=1.000 n=5)    347.5µ ± ∞ ¹  +131.06% (p=0.008 n=5)     802.8µ ± ∞ ¹    +433.83% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=8-4      135.4µ ± ∞ ¹   144.7µ ± ∞ ¹        ~ (p=0.421 n=5)    337.8µ ± ∞ ¹  +149.54% (p=0.008 n=5)    1160.7µ ± ∞ ¹    +757.45% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=64-4     152.7µ ± ∞ ¹   158.3µ ± ∞ ¹        ~ (p=0.690 n=5)    393.1µ ± ∞ ¹  +157.46% (p=0.008 n=5)    3387.2µ ± ∞ ¹   +2118.29% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=256-4    276.9µ ± ∞ ¹   226.5µ ± ∞ ¹  -18.17% (p=0.008 n=5)    519.6µ ± ∞ ¹   +87.67% (p=0.008 n=5)   14075.2µ ± ∞ ¹   +4983.90% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1024-4   581.8µ ± ∞ ¹   555.7µ ± ∞ ¹        ~ (p=0.421 n=5)   2275.2µ ± ∞ ¹  +291.02% (p=0.008 n=5)   69253.0µ ± ∞ ¹  +11802.30% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=1K-4          698.0µ ± ∞ ¹   716.3µ ± ∞ ¹        ~ (p=0.095 n=5)    759.1µ ± ∞ ¹    +8.75% (p=0.016 n=5)    1429.0µ ± ∞ ¹    +104.72% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=1K-4       108.7µ ± ∞ ¹   112.8µ ± ∞ ¹        ~ (p=0.310 n=5)    347.7µ ± ∞ ¹  +220.00% (p=0.008 n=5)     895.0µ ± ∞ ¹    +723.73% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=1K-4      332.0µ ± ∞ ¹   399.0µ ± ∞ ¹  +20.19% (p=0.016 n=5)    601.3µ ± ∞ ¹   +81.12% (p=0.008 n=5)    1981.5µ ± ∞ ¹    +496.89% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=16K-4         1.188m ± ∞ ¹   1.183m ± ∞ ¹        ~ (p=0.690 n=5)    1.150m ± ∞ ¹         ~ (p=1.000 n=5)     2.233m ± ∞ ¹     +87.98% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=16K-4      241.6µ ± ∞ ¹   226.7µ ± ∞ ¹        ~ (p=0.690 n=5)    658.4µ ± ∞ ¹  +172.51% (p=0.008 n=5)    1502.6µ ± ∞ ¹    +521.90% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=16K-4     609.7µ ± ∞ ¹   644.5µ ± ∞ ¹        ~ (p=0.095 n=5)   1025.3µ ± ∞ ¹   +68.17% (p=0.008 n=5)    2461.1µ ± ∞ ¹    +303.67% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=128K-4        4.218m ± ∞ ¹   4.019m ± ∞ ¹        ~ (p=0.690 n=5)    4.177m ± ∞ ¹         ~ (p=0.841 n=5)     7.814m ± ∞ ¹     +85.23% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=128K-4     918.0µ ± ∞ ¹   918.9µ ± ∞ ¹        ~ (p=0.841 n=5)   2183.5µ ± ∞ ¹  +137.85% (p=0.008 n=5)    5007.2µ ± ∞ ¹    +445.45% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=128K-4    1.217m ± ∞ ¹   1.581m ± ∞ ¹  +29.88% (p=0.008 n=5)    4.120m ± ∞ ¹  +238.55% (p=0.008 n=5)     5.666m ± ∞ ¹    +365.61% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=512K-4        13.60m ± ∞ ¹   14.32m ± ∞ ¹   +5.26% (p=0.008 n=5)    13.97m ± ∞ ¹         ~ (p=0.056 n=5)     27.61m ± ∞ ¹    +102.93% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=512K-4     2.143m ± ∞ ¹   2.162m ± ∞ ¹        ~ (p=0.548 n=5)    5.986m ± ∞ ¹  +179.32% (p=0.008 n=5)    16.655m ± ∞ ¹    +677.20% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=512K-4    3.256m ± ∞ ¹   4.446m ± ∞ ¹  +36.54% (p=0.008 n=5)   14.111m ± ∞ ¹  +333.34% (p=0.008 n=5)    17.594m ± ∞ ¹    +440.29% (p=0.008 n=5)
+geomean                                            491.0µ         510.2µ         +3.93%                  1.040m        +111.86%                   4.415m          +799.16%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                                 │    none     │               at-rest               │               sealed                │                 e2e                 │
+                                                 │   req/op    │   req/op     vs base                │   req/op     vs base                │   req/op     vs base                │
+LevelsScale/axis=depth/op=read-warm/depth=1-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=8-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=64-4     1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=256-4    1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=1024-4   1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   3.000 ± ∞ ¹  +200.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=8-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=64-4     1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=256-4    1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1024-4   1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   3.000 ± ∞ ¹  +200.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=1K-4          1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=1K-4       1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=1K-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.001 ± ∞ ¹  +0.10% (p=0.008 n=5)     5.003 ± ∞ ¹  +400.30% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=16K-4         1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=16K-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=16K-4     1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.002 ± ∞ ¹  +0.20% (p=0.008 n=5)     5.004 ± ∞ ¹  +400.40% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=128K-4        1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=128K-4     1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=128K-4    1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.007 ± ∞ ¹  +0.70% (p=0.008 n=5)     5.009 ± ∞ ¹  +400.90% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=512K-4        1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=512K-4     1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=512K-4    1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.026 ± ∞ ¹  +2.60% (p=0.008 n=5)     5.029 ± ∞ ¹  +402.90% (p=0.008 n=5)
+geomean                                            1.000         1.000        +0.00%                   1.002        +0.16%                   2.782        +178.16%
+¹ need >= 6 samples for confidence interval at level 0.95
+² all samples are equal
+
+                                                 │     none     │               at-rest               │                 sealed                 │                   e2e                    │
+                                                 │ server-µs/op │ server-µs/op  vs base               │ server-µs/op   vs base                 │  server-µs/op   vs base                  │
+LevelsScale/axis=depth/op=read-warm/depth=1-4       14.55 ± ∞ ¹    14.02 ± ∞ ¹        ~ (p=0.690 n=5)    112.80 ± ∞ ¹   +675.26% (p=0.008 n=5)     414.30 ± ∞ ¹   +2747.42% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=8-4       12.75 ± ∞ ¹    13.44 ± ∞ ¹        ~ (p=0.952 n=5)    128.20 ± ∞ ¹   +905.49% (p=0.008 n=5)     553.90 ± ∞ ¹   +4244.31% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=64-4      16.22 ± ∞ ¹    16.92 ± ∞ ¹        ~ (p=0.841 n=5)    133.40 ± ∞ ¹   +722.44% (p=0.008 n=5)    1248.00 ± ∞ ¹   +7594.20% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=256-4     32.50 ± ∞ ¹    34.79 ± ∞ ¹   +7.05% (p=0.008 n=5)    153.80 ± ∞ ¹   +373.23% (p=0.008 n=5)    3155.00 ± ∞ ¹   +9607.69% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=1024-4    51.57 ± ∞ ¹    54.67 ± ∞ ¹        ~ (p=0.841 n=5)    193.30 ± ∞ ¹   +274.83% (p=0.008 n=5)   11662.00 ± ∞ ¹  +22513.92% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1-4       17.10 ± ∞ ¹    18.16 ± ∞ ¹        ~ (p=1.000 n=5)    142.60 ± ∞ ¹   +733.92% (p=0.008 n=5)     419.90 ± ∞ ¹   +2355.56% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=8-4       15.24 ± ∞ ¹    16.14 ± ∞ ¹        ~ (p=0.310 n=5)    141.60 ± ∞ ¹   +829.13% (p=0.008 n=5)     598.00 ± ∞ ¹   +3823.88% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=64-4      19.50 ± ∞ ¹    20.64 ± ∞ ¹        ~ (p=0.690 n=5)    153.30 ± ∞ ¹   +686.15% (p=0.008 n=5)    1317.00 ± ∞ ¹   +6653.85% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=256-4     44.66 ± ∞ ¹    36.77 ± ∞ ¹  -17.67% (p=0.008 n=5)    208.80 ± ∞ ¹   +367.53% (p=0.008 n=5)    4629.00 ± ∞ ¹  +10264.98% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1024-4    61.48 ± ∞ ¹    60.51 ± ∞ ¹        ~ (p=0.548 n=5)   1506.00 ± ∞ ¹  +2349.58% (p=0.008 n=5)   13843.00 ± ∞ ¹  +22416.27% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=1K-4           455.4 ± ∞ ¹    476.5 ± ∞ ¹        ~ (p=0.095 n=5)     535.0 ± ∞ ¹    +17.48% (p=0.008 n=5)      700.9 ± ∞ ¹     +53.91% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=1K-4        13.10 ± ∞ ¹    13.44 ± ∞ ¹        ~ (p=0.310 n=5)    138.90 ± ∞ ¹   +960.31% (p=0.008 n=5)     485.00 ± ∞ ¹   +3602.29% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=1K-4       133.7 ± ∞ ¹    165.7 ± ∞ ¹  +23.93% (p=0.008 n=5)     331.6 ± ∞ ¹   +148.02% (p=0.008 n=5)     1001.0 ± ∞ ¹    +648.69% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=16K-4          877.1 ± ∞ ¹    864.4 ± ∞ ¹        ~ (p=0.841 n=5)     870.3 ± ∞ ¹          ~ (p=1.000 n=5)     1191.0 ± ∞ ¹     +35.79% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=16K-4       47.69 ± ∞ ¹    44.70 ± ∞ ¹        ~ (p=0.421 n=5)    267.20 ± ∞ ¹   +460.29% (p=0.008 n=5)     770.30 ± ∞ ¹   +1515.22% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=16K-4      339.6 ± ∞ ¹    372.2 ± ∞ ¹   +9.60% (p=0.008 n=5)     657.1 ± ∞ ¹    +93.49% (p=0.008 n=5)     1223.0 ± ∞ ¹    +260.13% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=128K-4        3.272k ± ∞ ¹   3.136k ± ∞ ¹        ~ (p=0.690 n=5)    3.274k ± ∞ ¹          ~ (p=0.690 n=5)     4.382k ± ∞ ¹     +33.92% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=128K-4      88.41 ± ∞ ¹    84.96 ± ∞ ¹        ~ (p=0.500 n=5)    748.30 ± ∞ ¹   +746.40% (p=0.008 n=5)    2499.00 ± ∞ ¹   +2726.60% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=128K-4     588.3 ± ∞ ¹    908.5 ± ∞ ¹  +54.43% (p=0.008 n=5)    2634.0 ± ∞ ¹   +347.73% (p=0.008 n=5)     2789.0 ± ∞ ¹    +374.08% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=512K-4        10.82k ± ∞ ¹   11.54k ± ∞ ¹   +6.66% (p=0.008 n=5)    10.96k ± ∞ ¹          ~ (p=0.095 n=5)     16.40k ± ∞ ¹     +51.66% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=512K-4      153.3 ± ∞ ¹    153.5 ± ∞ ¹        ~ (p=1.000 n=5)    1976.0 ± ∞ ¹  +1188.98% (p=0.008 n=5)     8537.0 ± ∞ ¹   +5468.82% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=512K-4    1.617k ± ∞ ¹   2.797k ± ∞ ¹  +72.97% (p=0.008 n=5)    9.434k ± ∞ ¹   +483.43% (p=0.008 n=5)     8.595k ± ∞ ¹    +431.54% (p=0.008 n=5)
+geomean                                             106.0          113.1         +6.63%                   503.4         +374.73%                   1.974k         +1761.16%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                                 │     none      │                at-rest                │                 sealed                 │                   e2e                    │
+                                                 │   wire-B/op   │   wire-B/op    vs base                │   wire-B/op    vs base                 │    wire-B/op     vs base                 │
+LevelsScale/axis=depth/op=read-warm/depth=1-4      1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.881Ki ± ∞ ¹  +49.30% (p=0.008 n=5)       2.115Ki ± ∞ ¹    +67.91% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=8-4      1.355Ki ± ∞ ¹   1.355Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   2.009Ki ± ∞ ¹  +48.20% (p=0.008 n=5)       5.171Ki ± ∞ ¹   +281.48% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=64-4     2.227Ki ± ∞ ¹   2.227Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   3.172Ki ± ∞ ¹  +42.46% (p=0.008 n=5)      29.899Ki ± ∞ ¹  +1242.85% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=256-4    5.531Ki ± ∞ ¹   5.531Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   7.579Ki ± ∞ ¹  +37.02% (p=0.008 n=5)     115.204Ki ± ∞ ¹  +1982.79% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-warm/depth=1024-4   19.08Ki ± ∞ ¹   19.08Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   25.64Ki ± ∞ ¹  +34.41% (p=0.008 n=5)      457.53Ki ± ∞ ¹  +2298.17% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1-4      1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.881Ki ± ∞ ¹  +49.30% (p=0.008 n=5)       2.115Ki ± ∞ ¹    +67.91% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=8-4      1.355Ki ± ∞ ¹   1.355Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   2.009Ki ± ∞ ¹  +48.20% (p=0.008 n=5)       5.171Ki ± ∞ ¹   +281.48% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=64-4     2.227Ki ± ∞ ¹   2.227Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   3.172Ki ± ∞ ¹  +42.46% (p=0.008 n=5)      29.899Ki ± ∞ ¹  +1242.85% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=256-4    5.531Ki ± ∞ ¹   5.531Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   7.579Ki ± ∞ ¹  +37.02% (p=0.008 n=5)     115.204Ki ± ∞ ¹  +1982.79% (p=0.008 n=5)
+LevelsScale/axis=depth/op=read-cold/depth=1024-4   19.08Ki ± ∞ ¹   19.08Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   25.64Ki ± ∞ ¹  +34.41% (p=0.008 n=5)      457.53Ki ± ∞ ¹  +2298.17% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=1K-4          1.449Ki ± ∞ ¹   1.449Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.449Ki ± ∞ ¹        ~ (p=1.000 n=5) ²     2.047Ki ± ∞ ¹    +41.24% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=1K-4       1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.887Ki ± ∞ ¹  +49.77% (p=0.008 n=5)       2.121Ki ± ∞ ¹    +68.37% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=1K-4      1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.887Ki ± ∞ ¹  +49.77% (p=0.008 n=5)       2.395Ki ± ∞ ¹    +90.08% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=16K-4         16.34Ki ± ∞ ¹   16.34Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   16.34Ki ± ∞ ¹        ~ (p=1.000 n=5) ²     21.90Ki ± ∞ ¹    +34.03% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=16K-4      16.15Ki ± ∞ ¹   16.15Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   21.74Ki ± ∞ ¹  +34.62% (p=0.008 n=5)       21.97Ki ± ∞ ¹    +36.06% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=16K-4     16.15Ki ± ∞ ¹   16.15Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   21.74Ki ± ∞ ¹  +34.62% (p=0.008 n=5)       22.25Ki ± ∞ ¹    +37.76% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=128K-4        128.4Ki ± ∞ ¹   128.4Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   128.4Ki ± ∞ ¹        ~ (p=1.000 n=5) ²     171.3Ki ± ∞ ¹    +33.42% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=128K-4     128.2Ki ± ∞ ¹   128.2Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   171.2Ki ± ∞ ¹  +33.50% (p=0.008 n=5)       171.4Ki ± ∞ ¹    +33.68% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=128K-4    128.2Ki ± ∞ ¹   128.2Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   171.2Ki ± ∞ ¹  +33.50% (p=0.008 n=5)       171.7Ki ± ∞ ¹    +33.89% (p=0.008 n=5)
+LevelsScale/axis=size/op=create/size=512K-4        512.4Ki ± ∞ ¹   512.4Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   512.4Ki ± ∞ ¹        ~ (p=1.000 n=5) ²     683.3Ki ± ∞ ¹    +33.36% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-warm/size=512K-4     512.2Ki ± ∞ ¹   512.2Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   683.1Ki ± ∞ ¹  +33.37% (p=0.008 n=5)       683.4Ki ± ∞ ¹    +33.42% (p=0.008 n=5)
+LevelsScale/axis=size/op=read-first/size=512K-4    512.2Ki ± ∞ ¹   512.2Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   683.1Ki ± ∞ ¹  +33.37% (p=0.008 n=5)       683.6Ki ± ∞ ¹    +33.47% (p=0.008 n=5)
+geomean                                            11.89Ki         11.89Ki        +0.00%                   15.67Ki        +31.79%                     37.88Ki         +218.72%
+¹ need >= 6 samples for confidence interval at level 0.95
+² all samples are equal

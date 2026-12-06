@@ -1,0 +1,70 @@
+goos: linux
+goarch: amd64
+pkg: github.com/middle-management/patchlog/internal/client
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+                                                │     none     │               at-rest               │                sealed                 │                  e2e                  │
+                                                │    sec/op    │    sec/op     vs base               │    sec/op      vs base                │    sec/op      vs base                │
+LevelsScale/axis=clients/op=read/clients=1-4      126.9µ ± ∞ ¹   132.0µ ± ∞ ¹        ~ (p=0.548 n=5)    412.5µ ± ∞ ¹  +225.16% (p=0.008 n=5)    975.5µ ± ∞ ¹  +668.99% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=4-4      33.16µ ± ∞ ¹   32.30µ ± ∞ ¹        ~ (p=0.548 n=5)   103.71µ ± ∞ ¹  +212.74% (p=0.008 n=5)   327.49µ ± ∞ ¹  +887.55% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=16-4     26.75µ ± ∞ ¹   25.82µ ± ∞ ¹        ~ (p=0.548 n=5)    87.66µ ± ∞ ¹  +227.69% (p=0.008 n=5)   247.50µ ± ∞ ¹  +825.16% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=64-4     22.54µ ± ∞ ¹   22.39µ ± ∞ ¹        ~ (p=0.841 n=5)    81.56µ ± ∞ ¹  +261.91% (p=0.008 n=5)   244.63µ ± ∞ ¹  +985.49% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=1-4    977.8µ ± ∞ ¹   975.2µ ± ∞ ¹        ~ (p=0.690 n=5)   1157.8µ ± ∞ ¹   +18.41% (p=0.008 n=5)   1754.7µ ± ∞ ¹   +79.46% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=4-4    661.3µ ± ∞ ¹   712.6µ ± ∞ ¹   +7.76% (p=0.008 n=5)    912.7µ ± ∞ ¹   +38.01% (p=0.008 n=5)    778.0µ ± ∞ ¹   +17.64% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=16-4   535.9µ ± ∞ ¹   635.2µ ± ∞ ¹  +18.54% (p=0.008 n=5)    832.9µ ± ∞ ¹   +55.43% (p=0.008 n=5)    689.9µ ± ∞ ¹   +28.75% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=64-4   599.9µ ± ∞ ¹   648.3µ ± ∞ ¹   +8.07% (p=0.008 n=5)    816.2µ ± ∞ ¹   +36.07% (p=0.008 n=5)    744.5µ ± ∞ ¹   +24.12% (p=0.008 n=5)
+geomean                                           164.2µ         170.2µ         +3.71%                  348.9µ        +112.57%                  584.2µ        +255.88%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                                │     none      │               at-rest                │                sealed                │                 e2e                 │
+                                                │     ops/s     │     ops/s      vs base               │     ops/s      vs base               │    ops/s      vs base               │
+LevelsScale/axis=clients/op=read/clients=1-4       7.883k ± ∞ ¹    7.573k ± ∞ ¹        ~ (p=0.548 n=5)    2.424k ± ∞ ¹  -69.25% (p=0.008 n=5)   1.025k ± ∞ ¹  -87.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=4-4      30.155k ± ∞ ¹   30.957k ± ∞ ¹        ~ (p=0.548 n=5)    9.642k ± ∞ ¹  -68.03% (p=0.008 n=5)   3.054k ± ∞ ¹  -89.87% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=16-4     37.380k ± ∞ ¹   38.724k ± ∞ ¹        ~ (p=0.548 n=5)   11.407k ± ∞ ¹  -69.48% (p=0.008 n=5)   4.040k ± ∞ ¹  -89.19% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=64-4     44.373k ± ∞ ¹   44.669k ± ∞ ¹        ~ (p=0.841 n=5)   12.261k ± ∞ ¹  -72.37% (p=0.008 n=5)   4.088k ± ∞ ¹  -90.79% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=1-4     1023.0 ± ∞ ¹    1025.0 ± ∞ ¹        ~ (p=0.690 n=5)     863.7 ± ∞ ¹  -15.57% (p=0.008 n=5)    569.9 ± ∞ ¹  -44.29% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=4-4     1.512k ± ∞ ¹    1.403k ± ∞ ¹   -7.21% (p=0.008 n=5)    1.096k ± ∞ ¹  -27.51% (p=0.008 n=5)   1.285k ± ∞ ¹  -15.01% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=16-4    1.866k ± ∞ ¹    1.574k ± ∞ ¹  -15.65% (p=0.008 n=5)    1.201k ± ∞ ¹  -35.64% (p=0.008 n=5)   1.449k ± ∞ ¹  -22.35% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=64-4    1.667k ± ∞ ¹    1.543k ± ∞ ¹   -7.44% (p=0.008 n=5)    1.225k ± ∞ ¹  -26.51% (p=0.008 n=5)   1.343k ± ∞ ¹  -19.44% (p=0.008 n=5)
+geomean                                            6.092k          5.873k         -3.59%                  2.866k        -52.95%                 1.712k        -71.90%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                                │    none     │               at-rest               │               sealed                │                 e2e                 │
+                                                │   req/op    │   req/op     vs base                │   req/op     vs base                │   req/op     vs base                │
+LevelsScale/axis=clients/op=read/clients=1-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=4-4      1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=16-4     1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=64-4     1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   2.000 ± ∞ ¹  +100.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=1-4    1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=4-4    1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=16-4   1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=64-4   1.000 ± ∞ ¹   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   1.000 ± ∞ ¹       ~ (p=1.000 n=5) ²   4.000 ± ∞ ¹  +300.00% (p=0.008 n=5)
+geomean                                           1.000         1.000        +0.00%                   1.000        +0.00%                   2.828        +182.84%
+¹ need >= 6 samples for confidence interval at level 0.95
+² all samples are equal
+
+                                                │     none     │               at-rest               │                 sealed                  │                   e2e                    │
+                                                │ server-µs/op │ server-µs/op  vs base               │ server-µs/op   vs base                  │  server-µs/op   vs base                  │
+LevelsScale/axis=clients/op=read/clients=1-4       15.22 ± ∞ ¹    15.68 ± ∞ ¹        ~ (p=0.690 n=5)    172.50 ± ∞ ¹   +1033.38% (p=0.008 n=5)     527.00 ± ∞ ¹   +3362.55% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=4-4       14.56 ± ∞ ¹    13.66 ± ∞ ¹        ~ (p=0.310 n=5)    216.50 ± ∞ ¹   +1386.95% (p=0.008 n=5)     917.90 ± ∞ ¹   +6204.26% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=16-4      13.88 ± ∞ ¹    14.08 ± ∞ ¹        ~ (p=0.841 n=5)    480.70 ± ∞ ¹   +3363.26% (p=0.008 n=5)    3034.00 ± ∞ ¹  +21758.79% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=64-4      16.45 ± ∞ ¹    15.27 ± ∞ ¹        ~ (p=0.421 n=5)   4030.00 ± ∞ ¹  +24398.48% (p=0.008 n=5)   14307.00 ± ∞ ¹  +86872.64% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=1-4     737.2 ± ∞ ¹    745.1 ± ∞ ¹        ~ (p=0.222 n=5)     904.7 ± ∞ ¹     +22.72% (p=0.008 n=5)     1029.0 ± ∞ ¹     +39.58% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=4-4    2.474k ± ∞ ¹   2.654k ± ∞ ¹   +7.28% (p=0.008 n=5)    3.452k ± ∞ ¹     +39.53% (p=0.008 n=5)     2.561k ± ∞ ¹           ~ (p=0.095 n=5)
+LevelsScale/axis=clients/op=create/clients=16-4   8.300k ± ∞ ¹   9.839k ± ∞ ¹  +18.54% (p=0.008 n=5)   12.952k ± ∞ ¹     +56.05% (p=0.008 n=5)    10.261k ± ∞ ¹     +23.63% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=64-4   37.35k ± ∞ ¹   40.47k ± ∞ ¹   +8.36% (p=0.008 n=5)    49.76k ± ∞ ¹     +33.21% (p=0.008 n=5)     45.66k ± ∞ ¹     +22.25% (p=0.008 n=5)
+geomean                                            270.4          278.6         +3.01%                  1.864k          +589.19%                   3.562k         +1217.21%
+¹ need >= 6 samples for confidence interval at level 0.95
+
+                                                │     none      │                at-rest                │                 sealed                 │                 e2e                  │
+                                                │   wire-B/op   │   wire-B/op    vs base                │   wire-B/op    vs base                 │   wire-B/op    vs base               │
+LevelsScale/axis=clients/op=read/clients=1-4      1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.883Ki ± ∞ ¹  +49.46% (p=0.008 n=5)     2.117Ki ± ∞ ¹  +68.06% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=4-4      1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.883Ki ± ∞ ¹  +49.46% (p=0.008 n=5)     2.117Ki ± ∞ ¹  +68.06% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=16-4     1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.883Ki ± ∞ ¹  +49.46% (p=0.008 n=5)     2.117Ki ± ∞ ¹  +68.06% (p=0.008 n=5)
+LevelsScale/axis=clients/op=read/clients=64-4     1.260Ki ± ∞ ¹   1.260Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.883Ki ± ∞ ¹  +49.46% (p=0.008 n=5)     2.117Ki ± ∞ ¹  +68.06% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=1-4    1.449Ki ± ∞ ¹   1.449Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.449Ki ± ∞ ¹        ~ (p=1.000 n=5) ²   2.047Ki ± ∞ ¹  +41.24% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=4-4    1.449Ki ± ∞ ¹   1.449Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.449Ki ± ∞ ¹        ~ (p=1.000 n=5) ²   2.047Ki ± ∞ ¹  +41.24% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=16-4   1.449Ki ± ∞ ¹   1.449Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.449Ki ± ∞ ¹        ~ (p=1.000 n=5) ²   2.047Ki ± ∞ ¹  +41.24% (p=0.008 n=5)
+LevelsScale/axis=clients/op=create/clients=64-4   1.449Ki ± ∞ ¹   1.449Ki ± ∞ ¹       ~ (p=1.000 n=5) ²   1.449Ki ± ∞ ¹        ~ (p=1.000 n=5) ²   2.047Ki ± ∞ ¹  +41.24% (p=0.008 n=5)
+geomean                                           1.351Ki         1.351Ki        +0.00%                   1.652Ki        +22.25%                   2.082Ki        +54.07%
+¹ need >= 6 samples for confidence interval at level 0.95
+² all samples are equal

@@ -89,6 +89,13 @@ type Options struct {
 	// from before aud (core.Options.AcceptGrantsWithoutAudUntil, §C.1),
 	// which then needs Engine.RecordUpgrade.
 	AudTransitionEnd time.Time
+	// Path, if set, is the SQLite database file to open in place of an
+	// in-memory database (or Postgres, see pgtest), which has one
+	// connection: concurrent reads that reach the database queue on it.
+	Path string
+	// Limits, if set, are the deployment's default limits (§6.6) in place
+	// of core.DefaultLimits, e.g. rates a benchmark can't exhaust.
+	Limits core.Limits
 }
 
 // Server is a running test server.
@@ -115,8 +122,12 @@ func New(t testing.TB, opt Options) *Server {
 	if opt.Start.IsZero() {
 		opt.Start = time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	}
-	o := core.Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: Origin, AuthDisabled: !opt.Auth, LongPollInterval: opt.LongPoll, Purger: nopPurger{}, KeyStore: opt.KeyStore,
-		Archiver: opt.Archiver, RetentionInterval: -1, AcceptGrantsWithoutAudUntil: opt.AudTransitionEnd}
+	path := opt.Path
+	if path == "" {
+		path = pgtest.DB(t)
+	}
+	o := core.Options{Path: path, BlobDir: t.TempDir(), Origin: Origin, AuthDisabled: !opt.Auth, LongPollInterval: opt.LongPoll, Purger: nopPurger{}, KeyStore: opt.KeyStore,
+		Archiver: opt.Archiver, RetentionInterval: -1, Limits: opt.Limits, AcceptGrantsWithoutAudUntil: opt.AudTransitionEnd}
 	if opt.LogPageSize > 0 || opt.LogPageBytes > 0 {
 		o.Maximums = core.DefaultMaximums()
 		if opt.LogPageSize > 0 {
