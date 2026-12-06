@@ -59,6 +59,7 @@ import (
 // 10,100), shared by the instances on one --db.
 type indexCmd struct {
 	API                string        `arg:"--api,env:PATCHLOG_API" default:"http://localhost:8080" placeholder:"URL" help:"base URL of the patch-log API"`
+	Origin             string        `arg:"--origin" placeholder:"URL" help:"URL to reach the deployment's origin at, where --api is a mirror or CDN in front of it: a 410 purged from --api drops the namespace's rows only once the origin answers it too; meanwhile they are kept, and the disagreement logged, with the same grant (TOOLS §G.2). Default: --api is taken to be the origin, which is safe only when it is"`
 	DB                 string        `arg:"--db" default:"index.db" placeholder:"PATH" help:"SQLite database path of the index"`
 	Addr               string        `arg:"--addr" default:":8081" help:"listen address of the query API"`
 	NS                 string        `arg:"--ns,required" placeholder:"NS,NS" help:"comma-separated namespaces to follow"`
@@ -123,7 +124,7 @@ func (a *indexCmd) run(string) {
 			log.Fatal(err)
 		}
 	}
-	opt := index.Options{FollowAudTransition: a.FollowAudTransition, ValidationSteps: steps, Client: c, DB: a.DB, Namespaces: nss, Branches: a.Branches, Rebuild: a.Rebuild,
+	opt := index.Options{FollowAudTransition: a.FollowAudTransition, ValidationSteps: steps, Client: c, Origin: a.Origin, DB: a.DB, Namespaces: nss, Branches: a.Branches, Rebuild: a.Rebuild,
 		UntypedListing: a.UntypedListing, MinWait: a.MinWait, Recipient: recipient, FetchConcurrency: a.FetchConcurrency}
 	if a.SSE {
 		opt.FollowOptions = append(opt.FollowOptions, followSSE())

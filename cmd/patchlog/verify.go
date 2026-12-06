@@ -22,6 +22,7 @@ import (
 type verifyCmd struct {
 	toolArgs
 	From     string   `arg:"--from" placeholder:"NS_ID" help:"a namespace entry you trust: the chain is checked from the entry after it (default: from the first entry, genesis)"`
+	Origin   string   `arg:"--origin" placeholder:"URL" help:"URL to reach the deployment's origin at, where --api is a mirror or CDN in front of it: a 410 purged from --api is reported as purged only once the origin answers it too, and as a mismatch where the origin serves the namespace, with the same grant (TOOLS §G.2). Default: --api is taken to be the origin, which is safe only when it is"`
 	Resource []string `arg:"--resource,separate" placeholder:"NAME" help:"check only this resource's log (repeatable); default every resource; the namespace chain is checked either way"`
 	NS       string   `arg:"positional,required"`
 }
@@ -40,6 +41,12 @@ type verifyResult struct {
 func (a *verifyCmd) exec(ctx context.Context, out, _ io.Writer) error {
 	// Only the whole log verifies: a partial reader's is filtered (§10).
 	c := a.client().Unfiltered()
+	if a.Origin != "" {
+		if err := client.CheckOriginURL(a.Origin); err != nil {
+			return fmt.Errorf("--origin: %w", err)
+		}
+		c = c.With(client.WithOrigin(a.Origin))
+	}
 	say := func(format string, args ...any) {
 		if !a.JSON {
 			fmt.Fprintf(out, format+"\n", args...)
@@ -48,6 +55,11 @@ func (a *verifyCmd) exec(ctx context.Context, out, _ io.Writer) error {
 	entries, head, err := verify.Namespace(ctx, c, a.NS, a.From)
 	var ve *verify.Error
 	if errors.As(err, &ve) {
+		say("MISMATCH namespace %s: %v", a.NS, err)
+		return a.report(out, a.NS, a.From, head, 0, nil, 1)
+	}
+	if client.IsPurgeDisputed(err) {
+		// The mirror's 410 purged, which the origin disputes (§G.2).
 		say("MISMATCH namespace %s: %v", a.NS, err)
 		return a.report(out, a.NS, a.From, head, 0, nil, 1)
 	}

@@ -75,6 +75,8 @@ How to write an entry (each version's section becomes its GitHub release notes):
 
 - The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant
   listens there too; `PATCHLOG_BIND=0.0.0.0` shares it with other hosts on purpose.
+- `verify`, `index` and `janitor --origin URL` (`follow.WithOrigin`, `client.WithOrigin`) confirm a
+  mirror's or CDN's `410 purged` at the origin before dropping anything (TOOLS §G.2).
 - A namespace purge also removes the authors and stored grants (subject ids, root grant metadata)
   that no other namespace refers to (§8.5 Shared storage), and those earlier purges left.
 

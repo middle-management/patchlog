@@ -119,27 +119,22 @@ close.
    nothing. Rebuilding would judge each stored grant under the namespace document in force at
    its entry; discarding the batches' content, the text's other choice, isn't offered either.
 
-3. **A `410` read through a mirror** (TOOLS §G.2 Verification, §10, FED-1, Grant scope scenario
-   112). "Such a consumer confirms a `410` (`purged`), which carries nothing to verify, at the
-   origin before dropping anything". The reference's consumers (`follow`, `verify`, the index,
-   the janitor) read from the URL they are given and have no notion of an origin behind it: one
-   pointed at a mirror or a CDN acts on its `410` alone.
 
-4. **Transport outside `serve`** (§7 Transport, HTTP-85; was v0.93 Open 1). Origins, edges and
+3. **Transport outside `serve`** (§7 Transport, HTTP-85; was v0.93 Open 1). Origins, edges and
    services treat a credential that reaches them over plain http, other than over loopback, a
    Unix-domain socket or their own declared network, as absent. The reference does so in `serve`
    only (`--declared-network`). The index and dav services take no declared network and keep such
    credentials, so behind a proxy on another host they need a TLS sidecar, or a proxy on their own
    host, to conform.
 
-5. **Namespace-key `alg` case** (§C.4 "`alg: "Ed25519"`", §12.10 "one of another `alg`, compared
+4. **Namespace-key `alg` case** (§C.4 "`alg: "Ed25519"`", §12.10 "one of another `alg`, compared
    exactly, is refused", v0.94). The reference accepts a namespace key whose `alg` is `Ed25519` in
    any case (`strings.EqualFold` in `internal/grant/keys.go` and `internal/janitor/janitor.go`),
    and its capacity tools (`cmd/capacity`) and many tests write `"ed25519"` into namespace
    documents. v0.94's "compared exactly" makes a new namespace document with another spelling
    `422` (`invalid`); documents already written with `"ed25519"` would have to stay readable.
 
-6. **Converting an earlier draft's sealed rows** (§E.2.2 Stored once, Reading this spec, Encryption
+5. **Converting an earlier draft's sealed rows** (§E.2.2 Stored once, Reading this spec, Encryption
    scenario 95; was v0.93 Open 18). v0.94 allows converting a row an earlier draft sealed "if the
    resource's cache tags are purged before the converted bytes are served, and a conditional read
    naming the row's `ETag` gets the converted bytes (`200`), never `304`". The reference re-seals
@@ -149,7 +144,7 @@ close.
    bytes are served and a record of converted rows that keeps their `ETag` from `304` (or
    discarding such rows instead, as the earlier-drafts rule also allows).
 
-7. **`serve`'s service proxies and declared networks** (§7 Transport, TOOLS §11). `serve --index`
+6. **`serve`'s service proxies and declared networks** (§7 Transport, TOOLS §11). `serve --index`
    and the playground's tree proxy forward `Authorization` only over https or to loopback
    (`internal/server/serviceproxy.go`); they take no `--plain-http-origin`, so a core proxying to
    an index over plain http in its declared network forwards no grant, and private searches through
@@ -162,7 +157,7 @@ in a stricter form, so they are no longer deviations: the Deviations list is gon
 names most answers ("Notes"); the rest were found by reading the v0.94 text and CONFORMANCE against
 it. "n" below means v0.93 Open n. By the reference's reading 20 notes are settled (note 20 only in
 part); 6, 16 and the rest of 20 stay open, carried above as v0.94 Open 6 to 8. Note 18's answer
-leaves Reference gap 6; gap 4 is reworded for declared networks, gap 5 re-quoted, and gap 7 is
+leaves Reference gap 5; gap 3 is reworded for declared networks, gap 4 re-quoted, and gap 6 is
 new.
 
 - **1** (where "treat as absent" applies): §7 Transport: "but one over loopback ..., a
@@ -171,7 +166,7 @@ new.
   header (`X-Forwarded-For`, `Forwarded`) never counts"; Grant scope scenario 128. Changed:
   `cmd/patchlog/transport.go` (`serve --declared-network`, which replaces
   `--trust-plain-http-from`), `TestPlainCredentialsDeclared`. The index and dav still keep such
-  credentials (Reference gap 4).
+  credentials (Reference gap 3).
 - **2** (foreign origins and `https`): §3.5 "`origin` ... `https` or on loopback (one recorded
   before v0.93 is kept as recorded)"; ID-6. Changed: `internal/sig/sig.go`
   (`RecordedOrigin`), `internal/server/request.go` (a `source.origin` over plain http to another
@@ -225,7 +220,7 @@ new.
 - **18** (sealings from an earlier draft): §E.2.2 Stored once "A row an earlier draft sealed MAY
   be converted instead, if the resource's cache tags are purged before the converted bytes are
   served, and a conditional read naming the row's `ETag` gets the converted bytes (`200`), never
-  `304`". The reference converts without either condition: Reference gap 6.
+  `304`". The reference converts without either condition: Reference gap 5.
 - **19** (`schema` at E3): §7.4 "absent where it has none and while the namespace is at E3,
   whatever the level it was written at", and a batch's "one per resource, each on its head item".
   The reference's reading; no change.
@@ -263,7 +258,7 @@ registry. Its change log names two answers ("Notes"); the rest were found by rea
 text and CONFORMANCE against it. "n" below means v0.92 Open n. By the reference's reading 3 notes
 are settled (2, 4 and 10); 1, 3, 5, 6, 7, 8 and 9 stay open, carried above as v0.93 Open 14 to
 20 (note 1 with `aud` added to the shape errors it is about). No reference gap is closed.
-Reference gap 4 is new with v0.93; gap 5 is older, found while implementing §12.10.
+Reference gap 3 is new with v0.93; gap 4 is older, found while implementing §12.10.
 
 - **2** (the index's `410` and a malformed grant): SERVICES §A.4: "purged: `410` (`purged`), after a
   grant's request-shape errors (§C.2 item 1) and otherwise whatever the grant, as at the origin
@@ -293,7 +288,7 @@ Reference gap 4 is new with v0.93; gap 5 is older, found while implementing §12
   --aud`); `private, no-cache` downstream with `304` only for the current grant's answer, lifetimes
   kept for ciphertext alike for every reader (v0.93 Open 4), and `Clear-Site-Data: "cache"` on
   withdrawals; credentials only over TLS or loopback in clients and tools, `serve --tls-cert`, and
-  https-or-loopback `--origin` (v0.93 Open 1 and 2, Reference gap 4); X-Wing `enc` keys and wraps,
+  https-or-loopback `--origin` (v0.93 Open 1 and 2, Reference gap 3); X-Wing `enc` keys and wraps,
   signed `keyring` entries with `--trusted-signer` (v0.93 Open 7), sealed bundles and archives under
   X-Wing; `ML-DSA-65` beside `Ed25519` for author signatures and `keyring` entries, namespace keys
   refused in any other `alg` (`TestV093NamespaceKeysStayEd25519`).

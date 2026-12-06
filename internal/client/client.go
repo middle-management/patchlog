@@ -71,6 +71,9 @@ type Client struct {
 	// go through in public namespaces, per grant, shared with With copies.
 	unfilteredOnly bool
 	views          *viewTable
+	// origin is where a 410 purged from base is confirmed (WithOrigin,
+	// origin.go), "" where base is taken to be the origin.
+	origin string
 	// plain are the origins credentials may go to over plain http, each
 	// with its declared network's ranges (WithPlainHTTPOrigin, §7
 	// Transport), shared with With copies; ownTransport, that requests go
@@ -172,6 +175,7 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 	for _, o := range opts {
 		o(c)
 	}
+	c.normOrigin()
 	if c.optErr != nil {
 		return nil, c.optErr
 	}
@@ -190,7 +194,7 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 // origins of WithPlainHTTPOrigin (which belongs to New).
 func (c *Client) With(opts ...Option) *Client {
 	n := &Client{base: c.base, hc: c.hc, bearer: c.bearer, author: c.author, keys: c.keys, sourceAuth: c.sourceAuth, signer: c.signer, levels: c.levels,
-		unfilteredOnly: c.unfilteredOnly, views: c.views, plain: c.plain, ownTransport: c.ownTransport,
+		unfilteredOnly: c.unfilteredOnly, views: c.views, origin: c.origin, plain: c.plain, ownTransport: c.ownTransport,
 		// Copied, so options appending to them don't write into c's.
 		keyringSigners: c.keyringSigners.with("", nil)}
 	c.rootMu.Lock()
@@ -199,6 +203,7 @@ func (c *Client) With(opts ...Option) *Client {
 	for _, o := range opts {
 		o(n)
 	}
+	n.normOrigin()
 	// The shared HTTP client already refuses redirects (New); setting that
 	// again would race with its requests in flight. Only a client an
 	// option swapped in needs it.
@@ -449,7 +454,9 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, rq *
 	if err != nil {
 		return nil, err
 	}
-	return &response{status: res.StatusCode, header: res.Header, body: b, method: method, path: path}, nil
+	// A 410 purged from a mirror counts once the origin confirms it
+	// (WithOrigin, origin.go).
+	return c.checkPurge(ctx, &response{status: res.StatusCode, header: res.Header, body: b, method: method, path: path})
 }
 
 // viewPrefixRe is a view's prefix /ns/{ns}/view/{view} (§7.9 URLs).

@@ -115,6 +115,15 @@ import (
 type Options struct {
 	// Bases are the namespaces whose branch trees are cleaned.
 	Bases []string
+	// Origin is the URL of the origin behind the client's base URL, where
+	// that is a mirror or CDN (client.WithOrigin): a 410 purged read there
+	// is confirmed at the origin, with the client's grant, before the
+	// janitor acts on it, such as counting a purged successor from what it
+	// read of it before the purge (§F.6). A purge the origin disputes, or
+	// can't confirm for now, keeps the branch, and is reported and tried
+	// again at the next sweep. "" takes the client's base URL to be the
+	// origin, which is safe only when it is.
+	Origin string
 	// DryRun only reports: nothing is purged.
 	DryRun bool
 	// Now is the clock (default time.Now).
@@ -277,6 +286,9 @@ func New(c *client.Client, opt Options) *Janitor {
 	}
 	if opt.Interval <= 0 {
 		opt.Interval = time.Minute
+	}
+	if opt.Origin != "" {
+		c = c.With(client.WithOrigin(opt.Origin))
 	}
 	return &Janitor{c: c, opt: opt, seenCap: maxSeen}
 }

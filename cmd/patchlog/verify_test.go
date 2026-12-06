@@ -122,3 +122,51 @@ func TestVerifyCommand(t *testing.T) {
 		t.Errorf("tampered --json: %v\n%s", err, out)
 	}
 }
+
+// verify --origin: through a mirror, a 410 purged counts only once the
+// origin answers it too (TOOLS §G.2). One the origin disputes is a
+// mismatch; one it can't confirm for now is an error that says so.
+func TestVerifyOrigin(t *testing.T) {
+	t.Parallel()
+	s := clienttest.New(t, clienttest.Options{})
+	ctx := context.Background()
+	if _, errw, err := clientRun(t, ctx, s.URL, "ns", "create", "docs", `{"read":"public"}`); err != nil {
+		t.Fatalf("%v\n%s", err, errw)
+	}
+	mirror, way := s.Mirror(t), s.Mirror(t)
+	run := func(args ...string) (string, error) {
+		t.Helper()
+		out, _, err := clientRun(t, ctx, mirror.URL, append([]string{"verify", "docs"}, args...)...)
+		return out, err
+	}
+	if out, err := run("--origin", way.URL); err != nil {
+		t.Fatalf("live: %v\n%s", err, out)
+	}
+	mirror.Purge("docs", "1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if _, err := run(); err == nil || !strings.Contains(err.Error(), "410 purged") {
+		t.Errorf("without --origin: %v, want the mirror's 410", err)
+	}
+	out, err := run("--origin", way.URL)
+	if err == nil || !strings.Contains(err.Error(), "1 mismatch") || !strings.Contains(out, "MISMATCH namespace docs: ") || !strings.Contains(out, "answers 302") {
+		t.Errorf("disputed: %v\n%s", err, out)
+	}
+	way.SetDown(true)
+	if _, err := run("--origin", way.URL); err == nil || !strings.Contains(err.Error(), "can't be confirmed at the origin") {
+		t.Errorf("origin down: %v", err)
+	}
+	if _, err := run("--origin", "not a url"); err == nil || !strings.Contains(err.Error(), "--origin") {
+		t.Errorf("bad --origin: %v", err)
+	}
+	// Purged at the origin too: confirmed, a purged namespace as before.
+	way.SetDown(false)
+	mirror.Unpurge("docs")
+	for _, args := range [][]string{{"ns", "config", "docs", `[{"op":"add","path":"/frozen","value":true}]`}, {"ns", "purge", "docs", "--yes"}} {
+		if _, errw, err := clientRun(t, ctx, s.URL, args...); err != nil {
+			t.Fatalf("%q: %v\n%s", args, err, errw)
+		}
+	}
+	out, err = run("--origin", way.URL)
+	if err == nil || !strings.Contains(err.Error(), "410 purged") || strings.Contains(out, "MISMATCH") {
+		t.Errorf("confirmed: %v\n%s", err, out)
+	}
+}
