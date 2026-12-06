@@ -34,7 +34,12 @@ import (
 //     the read cache's meta counter and flushes the document, data key and
 //     epoch key caches, as the local commit path does (Engine.invalidate).
 //     cache_gen is read as committed, not by xid, so a long transaction
-//     holding back xmin doesn't delay it.
+//     holding back xmin doesn't delay it;
+//   - a purged namespace also makes it forget the authors it cached and
+//     the grant roots, as the purging instance does: the purge may have
+//     removed some (collectShared). Until then, a write here that names a
+//     removed author from the cache is refused by the database and runs
+//     again (isRemoved); the cache only spares it that.
 //
 // A wake-up is a hint: waiters re-read from their own since, so a late one
 // delays and never loses anything. The read cache serves nothing unless a
@@ -93,6 +98,9 @@ func (e *Engine) tailPoll(ctx context.Context, s *tailState) error {
 		return err
 	}
 	inv := invalidation{}
+	// forget: a namespace was purged, which may have removed authors and
+	// grants no other namespace refers to (collectShared).
+	forget := false
 	if to > s.from {
 		// One row per entry, or per item of a batch: its namespace, whether
 		// it changes what reads return beyond the log, and the resource it
@@ -100,7 +108,7 @@ func (e *Engine) tailPoll(ctx context.Context, s *tailState) error {
 		// (entryResources): a write, purge or prune names its resource by
 		// res; a batch's items by name in its body, its only entries whose
 		// body is read here.
-		rows, err := tx.Query(`SELECT n.name, l.kind IN (`+metaKinds+`),
+		rows, err := tx.Query(`SELECT n.name, l.kind IN (`+metaKinds+`), false,
 				CASE WHEN l.kind IN (`+resourceKinds+`) THEN r.name
 					WHEN l.kind = `+batchKind+` AND e->>'kind' IN ('head', 'tombstone') THEN e->>'resource' END
 			FROM ns_log l JOIN namespaces n ON n.ns = l.ns
@@ -108,7 +116,7 @@ func (e *Engine) tailPoll(ctx context.Context, s *tailState) error {
 			LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN l.kind = `+batchKind+` THEN l.body::jsonb->'entries' END) e ON true
 			WHERE l.xid >= $1::text::xid8 AND l.xid < $2::text::xid8
 			UNION ALL
-			SELECT n.name, true, NULL FROM namespaces n
+			SELECT n.name, true, true, NULL FROM namespaces n
 			WHERE n.purged_xid >= $1::text::xid8 AND n.purged_xid < $2::text::xid8`,
 			strconv.FormatUint(s.from, 10), xmin)
 		if err != nil {
@@ -117,13 +125,14 @@ func (e *Engine) tailPoll(ctx context.Context, s *tailState) error {
 		wake := map[string]map[string]bool{} // as tx.wake
 		for rows.Next() {
 			var name string
-			var meta bool
+			var meta, purged bool
 			var res sql.NullString
-			if err := rows.Scan(&name, &meta, &res); err != nil {
+			if err := rows.Scan(&name, &meta, &purged, &res); err != nil {
 				rows.Close()
 				return err
 			}
 			inv.meta = inv.meta || meta
+			forget = forget || purged
 			cur, seen := wake[name]
 			if !seen {
 				inv.nss = append(inv.nss, name)
@@ -156,6 +165,10 @@ func (e *Engine) tailPoll(ctx context.Context, s *tailState) error {
 	}
 	if gen != s.gen {
 		inv.meta = true
+	}
+	if forget {
+		e.ids.forgetAuthors()
+		e.grantRoots.reset()
 	}
 	if inv.meta {
 		inv.flushDocs, inv.flushDEKs, inv.flushEpochKeys = true, true, true

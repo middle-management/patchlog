@@ -119,34 +119,22 @@ close.
    nothing. Rebuilding would judge each stored grant under the namespace document in force at
    its entry; discarding the batches' content, the text's other choice, isn't offered either.
 
-3. **Author and stored-grant rows a namespace purge leaves** (§5, §8.5 Shared storage, DEL-12;
-   was v0.91 Open 1, which v0.92 answered). "Storage that keeps something of several namespaces
-   once, such as identical entries, an author or a stored grant, removes this namespace's
-   references, and then whatever no other namespace refers to." The reference deletes every row
-   of the purged namespace, but not the `authors` and `grants` rows they pointed into, even where
-   nothing else refers to them. Doing it safely needs more than a `DELETE`: nothing indexes those
-   dictionaries by namespace except `ns_grants`, so "nothing else refers to" means a scan of
-   `revisions`, `ns_log` and `ns_config` (or new indexes on their busiest columns); the engine
-   caches author ids by name in every instance, and SQLite may give a freed number to a new
-   author or grant; and on Postgres a concurrent write in another namespace can reuse a grant row
-   the purge is deleting, with no foreign key to stop it. A per-namespace record of authors, as
-   `ns_grants` is of grants, plus a lock on reuse, would close it.
 
-4. **Transport outside `serve`** (§7 Transport, HTTP-85; was v0.93 Open 1). Origins, edges and
+3. **Transport outside `serve`** (§7 Transport, HTTP-85; was v0.93 Open 1). Origins, edges and
    services treat a credential that reaches them over plain http, other than over loopback, a
    Unix-domain socket or their own declared network, as absent. The reference does so in `serve`
    only (`--declared-network`). The index and dav services take no declared network and keep such
    credentials, so behind a proxy on another host they need a TLS sidecar, or a proxy on their own
    host, to conform.
 
-5. **Namespace-key `alg` case** (§C.4 "`alg: "Ed25519"`", §12.10 "one of another `alg`, compared
+4. **Namespace-key `alg` case** (§C.4 "`alg: "Ed25519"`", §12.10 "one of another `alg`, compared
    exactly, is refused", v0.94). The reference accepts a namespace key whose `alg` is `Ed25519` in
    any case (`strings.EqualFold` in `internal/grant/keys.go` and `internal/janitor/janitor.go`),
    and its capacity tools (`cmd/capacity`) and many tests write `"ed25519"` into namespace
    documents. v0.94's "compared exactly" makes a new namespace document with another spelling
    `422` (`invalid`); documents already written with `"ed25519"` would have to stay readable.
 
-6. **Converting an earlier draft's sealed rows** (§E.2.2 Stored once, Reading this spec, Encryption
+5. **Converting an earlier draft's sealed rows** (§E.2.2 Stored once, Reading this spec, Encryption
    scenario 95; was v0.93 Open 18). v0.94 allows converting a row an earlier draft sealed "if the
    resource's cache tags are purged before the converted bytes are served, and a conditional read
    naming the row's `ETag` gets the converted bytes (`200`), never `304`". The reference re-seals
@@ -156,7 +144,7 @@ close.
    bytes are served and a record of converted rows that keeps their `ETag` from `304` (or
    discarding such rows instead, as the earlier-drafts rule also allows).
 
-7. **`serve`'s service proxies and declared networks** (§7 Transport, TOOLS §11). `serve --index`
+6. **`serve`'s service proxies and declared networks** (§7 Transport, TOOLS §11). `serve --index`
    and the playground's tree proxy forward `Authorization` only over https or to loopback
    (`internal/server/serviceproxy.go`); they take no `--plain-http-origin`, so a core proxying to
    an index over plain http in its declared network forwards no grant, and private searches through
@@ -169,7 +157,7 @@ in a stricter form, so they are no longer deviations: the Deviations list is gon
 names most answers ("Notes"); the rest were found by reading the v0.94 text and CONFORMANCE against
 it. "n" below means v0.93 Open n. By the reference's reading 20 notes are settled (note 20 only in
 part); 6, 16 and the rest of 20 stay open, carried above as v0.94 Open 6 to 8. Note 18's answer
-leaves Reference gap 6; gap 4 is reworded for declared networks, gap 5 re-quoted, and gap 7 is
+leaves Reference gap 5; gap 3 is reworded for declared networks, gap 4 re-quoted, and gap 6 is
 new.
 
 - **1** (where "treat as absent" applies): §7 Transport: "but one over loopback ..., a
@@ -178,7 +166,7 @@ new.
   header (`X-Forwarded-For`, `Forwarded`) never counts"; Grant scope scenario 128. Changed:
   `cmd/patchlog/transport.go` (`serve --declared-network`, which replaces
   `--trust-plain-http-from`), `TestPlainCredentialsDeclared`. The index and dav still keep such
-  credentials (Reference gap 4).
+  credentials (Reference gap 3).
 - **2** (foreign origins and `https`): §3.5 "`origin` ... `https` or on loopback (one recorded
   before v0.93 is kept as recorded)"; ID-6. Changed: `internal/sig/sig.go`
   (`RecordedOrigin`), `internal/server/request.go` (a `source.origin` over plain http to another
@@ -232,7 +220,7 @@ new.
 - **18** (sealings from an earlier draft): §E.2.2 Stored once "A row an earlier draft sealed MAY
   be converted instead, if the resource's cache tags are purged before the converted bytes are
   served, and a conditional read naming the row's `ETag` gets the converted bytes (`200`), never
-  `304`". The reference converts without either condition: Reference gap 6.
+  `304`". The reference converts without either condition: Reference gap 5.
 - **19** (`schema` at E3): §7.4 "absent where it has none and while the namespace is at E3,
   whatever the level it was written at", and a batch's "one per resource, each on its head item".
   The reference's reading; no change.
@@ -270,7 +258,7 @@ registry. Its change log names two answers ("Notes"); the rest were found by rea
 text and CONFORMANCE against it. "n" below means v0.92 Open n. By the reference's reading 3 notes
 are settled (2, 4 and 10); 1, 3, 5, 6, 7, 8 and 9 stay open, carried above as v0.93 Open 14 to
 20 (note 1 with `aud` added to the shape errors it is about). No reference gap is closed.
-Reference gap 4 is new with v0.93; gap 5 is older, found while implementing §12.10.
+Reference gap 3 is new with v0.93; gap 4 is older, found while implementing §12.10.
 
 - **2** (the index's `410` and a malformed grant): SERVICES §A.4: "purged: `410` (`purged`), after a
   grant's request-shape errors (§C.2 item 1) and otherwise whatever the grant, as at the origin
@@ -300,7 +288,7 @@ Reference gap 4 is new with v0.93; gap 5 is older, found while implementing §12
   --aud`); `private, no-cache` downstream with `304` only for the current grant's answer, lifetimes
   kept for ciphertext alike for every reader (v0.93 Open 4), and `Clear-Site-Data: "cache"` on
   withdrawals; credentials only over TLS or loopback in clients and tools, `serve --tls-cert`, and
-  https-or-loopback `--origin` (v0.93 Open 1 and 2, Reference gap 4); X-Wing `enc` keys and wraps,
+  https-or-loopback `--origin` (v0.93 Open 1 and 2, Reference gap 3); X-Wing `enc` keys and wraps,
   signed `keyring` entries with `--trusted-signer` (v0.93 Open 7), sealed bundles and archives under
   X-Wing; `ML-DSA-65` beside `Ed25519` for author signatures and `keyring` entries, namespace keys
   refused in any other `alg` (`TestV093NamespaceKeysStayEd25519`).
@@ -320,12 +308,14 @@ v0.92 answers the 10 notes open from v0.91 and the six storage-bounds questions 
 reading the v0.92 text and CONFORMANCE against it, and where a clause or scenario settles a note,
 the bullet quotes it. "n" below means v0.91 Open n. By the reference's reading 5 notes and all six
 storage questions are settled; 4, 6, 7, 8 and 9 stay open, carried above as v0.92 Open 5 to 9.
-Note 1's answer leaves Reference gap 3, and v0.91's Reference gap 4 (a grant's request-shape
-errors at a purged namespace) is closed.
+Note 1's answer left a reference gap, since closed (its bullet), and v0.91's Reference gap 4 (a
+grant's request-shape errors at a purged namespace) is closed.
 
 - **1** (what "authorship" a namespace purge removes): §8.5 Shared storage: "removes this
   namespace's references, and then whatever no other namespace refers to (§5)", "such as ...
-  an author or a stored grant"; DEL-12. The reference doesn't yet: Reference gap 3.
+  an author or a stored grant"; DEL-12. As the reference now does: a namespace purge removes the
+  authors and stored grants no other namespace refers to, found from per-namespace records of them
+  (`ns_authors`, `ns_grants`; `TestPurgeCollectsAuthorsAndGrants`).
 - **2** (a purged branch's base and position): §5: "A base's `branch` entry (§3.5), its name,
   `at` and `target` included, is the base's, kept while the base is"; STO-3, scenario 109. The
   reference stores that entry's body, so the base's log serves it and its chain verifies after
