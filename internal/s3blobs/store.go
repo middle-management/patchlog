@@ -14,8 +14,8 @@
 //
 // The package doesn't depend on the engine: it satisfies core.BlobStore
 // through standard library types. It speaks S3's REST API itself
-// (client.go), signing with the AWS SDK's SigV4 signer, and finds
-// credentials as the AWS SDKs do (creds.go).
+// (client.go), signing with the AWS SDK's SigV4 signer, and takes
+// credentials from the SDK's configuration loader (creds.go).
 package s3blobs
 
 import (
@@ -27,7 +27,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -48,14 +47,13 @@ type Store struct {
 //	s3://patchlog-blobs/prod?region=eu-west-1
 //	s3://blobs?region=us-east-1&endpoint=http://localhost:8333   (SeaweedFS)
 //
-// The region defaults to $AWS_REGION, else $AWS_DEFAULT_REGION, else (with
-// an endpoint only) us-east-1. Credentials come from the AWS chain
-// (creds.go: environment, web identity, shared files, container or
-// instance role). endpoint is an S3-compatible service's URL; with one,
+// The region defaults to the AWS configuration's (AWS_REGION, the
+// profile's), else, with an endpoint only, us-east-1. Credentials come
+// from the AWS configuration too (creds.go). endpoint is an S3-compatible service's URL; with one,
 // requests address the bucket in the path (path-style=false turns that
 // off), as they do for a bucket whose name has a dot (which a TLS
 // certificate for *.s3.amazonaws.com doesn't cover).
-func Open(_ context.Context, rawurl string) (*Store, error) {
+func Open(ctx context.Context, rawurl string) (*Store, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil || u.Scheme != "s3" || u.Host == "" {
 		return nil, fmt.Errorf("s3blobs: an S3 URL is s3://<bucket>/<prefix>?region=…&endpoint=…, got %q", rawurl)
@@ -68,11 +66,9 @@ func Open(_ context.Context, rawurl string) (*Store, error) {
 			return nil, fmt.Errorf("s3blobs: %q: unknown parameter %q", rawurl, k)
 		}
 	}
-	region := q.Get("region")
-	for _, env := range []string{"AWS_REGION", "AWS_DEFAULT_REGION"} {
-		if region == "" {
-			region = os.Getenv(env)
-		}
+	creds, region, err := loadConfig(ctx, q.Get("region"))
+	if err != nil {
+		return nil, fmt.Errorf("s3blobs: AWS configuration: %w", err)
 	}
 	endpoint := q.Get("endpoint")
 	pathStyle := endpoint != "" || strings.Contains(u.Host, ".")
@@ -85,7 +81,7 @@ func Open(_ context.Context, rawurl string) (*Store, error) {
 	case endpoint != "" && region == "":
 		region = "us-east-1"
 	case endpoint == "" && region == "":
-		return nil, fmt.Errorf("s3blobs: %q: no region: give region=… or set AWS_REGION", rawurl)
+		return nil, fmt.Errorf("s3blobs: %q: no region: give region=…, set AWS_REGION, or set one in the AWS profile", rawurl)
 	case endpoint == "":
 		endpoint = "https://s3." + region + "." + dnsSuffix(region)
 	}
@@ -94,10 +90,6 @@ func Open(_ context.Context, rawurl string) (*Store, error) {
 		return nil, fmt.Errorf("s3blobs: %q: endpoint: want http(s)://host[:port], got %q", rawurl, endpoint)
 	}
 	ep.Path = ""
-	creds, err := defaultCredentials(region)
-	if err != nil {
-		return nil, fmt.Errorf("s3blobs: %w", err)
-	}
 	prefix := strings.Trim(u.Path, "/")
 	if prefix != "" {
 		prefix += "/"

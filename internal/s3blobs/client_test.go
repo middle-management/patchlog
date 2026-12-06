@@ -2,11 +2,9 @@ package s3blobs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -37,7 +35,9 @@ func clearAWSEnv(t *testing.T) {
 // escaping and the payload hash as S3 checks them.
 func TestSigningExamples(t *testing.T) {
 	ep, _ := url.Parse("https://s3.amazonaws.com")
-	c := newClient(ep, false, "us-east-1", static("test", "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", ""))
+	c := newClient(ep, false, "us-east-1", aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		return aws.Credentials{AccessKeyID: "AKIAIOSFODNN7EXAMPLE", SecretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}, nil
+	}))
 	c.now = func() time.Time { return time.Date(2013, 5, 24, 0, 0, 0, 0, time.UTC) }
 	for _, tc := range []struct {
 		name   string
@@ -163,14 +163,16 @@ func TestOpenRegion(t *testing.T) {
 
 func retrieve(t *testing.T) (aws.Credentials, error) {
 	t.Helper()
-	p, err := defaultCredentials("eu-north-1")
+	p, _, err := loadConfig(context.Background(), "eu-north-1")
 	if err != nil {
 		return aws.Credentials{}, err
 	}
 	return p.Retrieve(context.Background())
 }
 
-func TestCredentialsEnvAndProfiles(t *testing.T) {
+// The SDK's loader is wired in: keys from the environment, else from the
+// profile's shared files, and the region from the profile.
+func TestCredentials(t *testing.T) {
 	clearAWSEnv(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "env-id")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "env-secret")
@@ -182,101 +184,19 @@ func TestCredentialsEnvAndProfiles(t *testing.T) {
 	clearAWSEnv(t)
 	home := os.Getenv("HOME")
 	os.MkdirAll(filepath.Join(home, ".aws"), 0o700)
-	os.WriteFile(filepath.Join(home, ".aws", "credentials"), []byte("# keys\n[default]\naws_access_key_id = file-id\naws_secret_access_key=file-secret\n\n[other]\naws_access_key_id = other-id\naws_secret_access_key = other-secret\n"), 0o600)
-	os.WriteFile(filepath.Join(home, ".aws", "config"), []byte("[profile sso]\nsso_start_url = https://example.awsapps.com/start\n[profile cfg]\naws_access_key_id = cfg-id\naws_secret_access_key = cfg-secret\n"), 0o600)
-	for profile, want := range map[string]string{"": "file-id", "other": "other-id", "cfg": "cfg-id"} {
-		t.Setenv("AWS_PROFILE", profile)
-		if c, err := retrieve(t); err != nil || c.AccessKeyID != want {
-			t.Errorf("profile %q: %+v %v", profile, c, err)
-		}
+	os.WriteFile(filepath.Join(home, ".aws", "credentials"), []byte("[default]\naws_access_key_id = file-id\naws_secret_access_key = file-secret\n[other]\naws_access_key_id = other-id\naws_secret_access_key = other-secret\n"), 0o600)
+	os.WriteFile(filepath.Join(home, ".aws", "config"), []byte("[profile other]\nregion = ap-south-1\n"), 0o600)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(home, ".aws", "credentials"))
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(home, ".aws", "config"))
+	if c, err := retrieve(t); err != nil || c.AccessKeyID != "file-id" {
+		t.Fatalf("default profile: %+v %v", c, err)
 	}
-	t.Setenv("AWS_PROFILE", "sso")
-	if _, err := retrieve(t); err == nil || !strings.Contains(err.Error(), "SSO") {
-		t.Errorf("an SSO profile: %v", err)
+	t.Setenv("AWS_PROFILE", "other")
+	if c, err := retrieve(t); err != nil || c.AccessKeyID != "other-id" {
+		t.Fatalf("profile other: %+v %v", c, err)
 	}
-	t.Setenv("AWS_PROFILE", "missing")
-	if _, err := retrieve(t); err == nil {
-		t.Error("a missing profile")
-	}
-}
-
-func TestCredentialsContainer(t *testing.T) {
-	clearAWSEnv(t)
-	exp := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "pod-token" || r.URL.Path != "/v1/credentials" {
-			http.Error(w, "no", 401)
-			return
-		}
-		fmt.Fprintf(w, `{"AccessKeyId":"ctr-id","SecretAccessKey":"ctr-secret","Token":"ctr-token","Expiration":"%s"}`, exp.Format(time.RFC3339))
-	}))
-	defer srv.Close()
-	tokenFile := filepath.Join(t.TempDir(), "token")
-	os.WriteFile(tokenFile, []byte("pod-token\n"), 0o600)
-	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", srv.URL+"/v1/credentials")
-	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", tokenFile)
-	c, err := retrieve(t)
-	if err != nil || c.AccessKeyID != "ctr-id" || c.SessionToken != "ctr-token" || !c.CanExpire || c.Expires.After(exp) {
-		t.Fatalf("%+v %v", c, err)
-	}
-}
-
-func TestCredentialsIMDS(t *testing.T) {
-	clearAWSEnv(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == "PUT" && r.URL.Path == "/latest/api/token" && r.Header.Get("X-Aws-Ec2-Metadata-Token-Ttl-Seconds") != "":
-			w.Write([]byte("imds-token"))
-		case r.Header.Get("X-Aws-Ec2-Metadata-Token") != "imds-token":
-			http.Error(w, "no", 401)
-		case r.URL.Path == "/latest/meta-data/iam/security-credentials/":
-			w.Write([]byte("my-role\n"))
-		case r.URL.Path == "/latest/meta-data/iam/security-credentials/my-role":
-			fmt.Fprintf(w, `{"Code":"Success","AccessKeyId":"ec2-id","SecretAccessKey":"ec2-secret","Token":"ec2-token","Expiration":"%s"}`,
-				time.Now().Add(6*time.Hour).UTC().Format(time.RFC3339))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	t.Setenv("AWS_EC2_METADATA_SERVICE_ENDPOINT", srv.URL)
-	if c, err := retrieve(t); err != nil || c.AccessKeyID != "ec2-id" || c.SessionToken != "ec2-token" {
-		t.Fatalf("%+v %v", c, err)
-	}
-	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-	if _, err := retrieve(t); err == nil {
-		t.Fatal("IMDS disabled")
-	}
-}
-
-func TestCredentialsWebIdentity(t *testing.T) {
-	clearAWSEnv(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.ParseForm()
-		if r.Form.Get("Action") != "AssumeRoleWithWebIdentity" || r.Form.Get("WebIdentityToken") != "jwt" ||
-			r.Form.Get("RoleArn") != "arn:aws:iam::123456789012:role/patchlog" || r.Form.Get("RoleSessionName") != "pod" {
-			w.WriteHeader(400)
-			w.Write([]byte(`<ErrorResponse><Error><Code>InvalidParameter</Code></Error></ErrorResponse>`))
-			return
-		}
-		fmt.Fprintf(w, `<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleWithWebIdentityResult>
-<Credentials><AccessKeyId>sts-id</AccessKeyId><SecretAccessKey>sts-secret</SecretAccessKey><SessionToken>sts-token</SessionToken>
-<Expiration>%s</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`,
-			time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
-	}))
-	defer srv.Close()
-	tokenFile := filepath.Join(t.TempDir(), "token")
-	os.WriteFile(tokenFile, []byte("jwt"), 0o600)
-	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", tokenFile)
-	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/patchlog")
-	t.Setenv("AWS_ROLE_SESSION_NAME", "pod")
-	t.Setenv("AWS_ENDPOINT_URL_STS", srv.URL)
-	c, err := retrieve(t)
-	if err != nil || c.AccessKeyID != "sts-id" || c.SessionToken != "sts-token" || !c.CanExpire {
-		t.Fatalf("%+v %v", c, err)
-	}
-	os.Remove(tokenFile)
-	if _, err := (&webIdentity{http: http.DefaultClient, tokenFile: tokenFile}).Retrieve(context.Background()); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("missing token file: %v", err)
+	s, err := Open(context.Background(), "s3://b")
+	if err != nil || s.c.region != "ap-south-1" || s.c.endpoint.String() != "https://s3.ap-south-1.amazonaws.com" {
+		t.Fatalf("region from the profile: %+v %v", s, err)
 	}
 }

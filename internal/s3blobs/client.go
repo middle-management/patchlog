@@ -4,9 +4,8 @@ package s3blobs
 // GetObject (whole or a range), DeleteObject, ListObjectsV2, HeadBucket
 // and CreateBucket. Requests are signed with Signature Version 4 by the
 // AWS SDK's own signer (aws/signer/v4, in the SDK's core module), so
-// nothing here does cryptography of its own; the SDK's generated S3 client
-// and its configuration loader, which this replaces, made the binary some
-// 11 MB larger.
+// nothing here does cryptography of its own; the SDK's generated S3
+// client, which this replaces, made the binary some 7 MB larger.
 
 import (
 	"bytes"

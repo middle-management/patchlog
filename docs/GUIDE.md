@@ -731,14 +731,13 @@ decide which bytes exist (`internal/core/blobstore.go`).
   - `file:///var/lib/patchlog/blobs`, a directory (`internal/fsblobs`); `--blob-dir DIR` (or
     `PATCHLOG_BLOB_DIR`) is short for it;
   - `s3://bucket/prefix?region=eu-west-1`, an S3 bucket (`internal/s3blobs`); the region
-    defaults to `AWS_REGION`. `endpoint=URL` names an S3-compatible service (SeaweedFS, Ceph,
-    R2, …), addressed path-style unless `path-style=false`. Credentials come from, in order:
-    `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`; a web identity (`AWS_WEB_IDENTITY_TOKEN_FILE`
-    and `AWS_ROLE_ARN`, as EKS IRSA sets them); static keys of `AWS_PROFILE` (or `default`) in
-    `~/.aws/credentials` or `~/.aws/config`; the ECS task role or EKS Pod Identity; the EC2
-    instance role (IMDSv2). SSO, `role_arn` and `credential_process` profiles aren't
-    supported: the store speaks S3's REST API itself, signed with the AWS SDK's SigV4 signer,
-    rather than linking the SDK's S3 client.
+    defaults to the AWS configuration's (`AWS_REGION`, the profile's). `endpoint=URL` names an
+    S3-compatible service (SeaweedFS, Ceph, R2, …), addressed path-style unless
+    `path-style=false`. Credentials come from the AWS SDK's configuration loader, as for any
+    AWS tool: the environment, `AWS_PROFILE` in `~/.aws` (keys, SSO, `role_arn`,
+    `credential_process`), a web identity (EKS IRSA), the ECS task role or EKS Pod Identity, the
+    EC2 instance role. The S3 calls themselves are the store's own, signed with the SDK's SigV4
+    signer, rather than the SDK's generated S3 client.
 
   By default `<db>.blobs` next to a SQLite file. `:memory:` keeps bytes in the database, and so
   does Postgres without a store (see above). `patchlog archive restore` takes the same flags. A
