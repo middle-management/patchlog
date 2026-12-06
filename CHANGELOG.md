@@ -10,6 +10,13 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Fixes
+
+- The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant
+  listens there too; `PATCHLOG_BIND=0.0.0.0` shares it with other hosts on purpose.
+
 ## v0.39.0
 
 ### schema import
