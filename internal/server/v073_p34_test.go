@@ -97,12 +97,12 @@ func TestV073EncryptedArchiveIsSealedBundle(t *testing.T) {
 			if err != nil || s.Lines != 3 || !s.Header.Authors {
 				t.Fatalf("sealed archive: %v %+v", err, s)
 			}
-			rd, err := e.e.ReadArchive(ctx, "m", "a", bytes.NewReader(raw))
+			rd, err := e.e.ArchiveReader(ctx, "m", "a")(bytes.NewReader(raw))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if s2, err := bundle.Verify(rd); err != nil || s2.Digest != s.Digest {
-				t.Fatalf("ReadArchive: %v", err)
+				t.Fatalf("ArchiveReader: %v", err)
 			}
 			// Another resource's archive key isn't a recipient.
 			other, err := e.e.ArchiveIdentity(ctx, "m", "b")
@@ -140,7 +140,7 @@ func TestV073EncryptedArchiveIsSealedBundle(t *testing.T) {
 				t.Fatal(err)
 			}
 			expect(t, e.purge("m", "a", revs[4], "admin"), 204)
-			if _, err := e.e.ReadArchive(ctx, "m", "a", bytes.NewReader(kept)); !errors.Is(err, core.ErrArchiveKeyDestroyed) {
+			if _, err := e.e.ArchiveReader(ctx, "m", "a")(bytes.NewReader(kept)); !errors.Is(err, core.ErrArchiveKeyDestroyed) {
 				t.Fatalf("purged resource's archive opened: %v", err)
 			}
 			if _, err := e.e.ArchiveIdentity(ctx, "m", "a"); !errors.Is(err, core.ErrArchiveKeyDestroyed) {

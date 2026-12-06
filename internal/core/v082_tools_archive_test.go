@@ -91,7 +91,7 @@ func (w *v82toolsArchives) chain(ns string, e2e, nonces bool) []string {
 }
 
 // pruned prunes ns/a below horizon and returns the archive's bundle,
-// decrypted where the namespace is encrypted (Engine.ReadArchive).
+// decrypted where the namespace is encrypted (Engine.ArchiveReader).
 func (w *v82toolsArchives) pruned(ns, horizon string, e2e bool) []byte {
 	w.t.Helper()
 	ctx := w.ctx
@@ -107,7 +107,7 @@ func (w *v82toolsArchives) pruned(ns, horizon string, e2e bool) []byte {
 		w.t.Fatalf("%s/a pruned to %s, want %s", ns, res.Horizon, horizon)
 	}
 	raw := v82toolsMust(os.ReadFile(filepath.Join(w.dir, ns, "a", horizon+".jsonl")))
-	r := v82toolsMust(w.srv.Engine.ReadArchive(ctx, ns, "a", bytes.NewReader(raw)))
+	r := v82toolsMust(w.srv.Engine.ArchiveReader(ctx, ns, "a")(bytes.NewReader(raw)))
 	return v82toolsMust(io.ReadAll(r))
 }
 

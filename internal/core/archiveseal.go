@@ -27,8 +27,6 @@ import (
 // a plain bundle's are: a pruned attachment is one blob line, and one that
 // --max-blob-size allows can be longer sealed than that bound, which would
 // leave the archive, the only copy of the pruned bytes, unreadable.
-// Archives written before v0.73 are in a chunked AES-256-GCM format of
-// their own ("PLAR", crypt.go), which Engine.ReadArchive still reads.
 // Sealed bundles written before v0.93 wrap K_b with DHKEM(X25519) under
 // the archive key of info "patchlog-archive-key-v1": a reader opens no
 // recipient of another suite (§G.5.1.1), so they no longer open.
@@ -78,7 +76,7 @@ var ErrNotEncrypted = errors.New("the resource's namespace isn't encrypted; its 
 // namespace, with which bundle tools can open them too (seal.OpenBundle,
 // bundle.Unseal; an archive with a line longer than seal.MaxBundleLine,
 // the blob line of an attachment over about 144 MiB, or 128 MiB padded,
-// opens with seal.OpenBundleMax and no bound, as Engine.ReadArchive opens
+// opens with seal.OpenBundleMax and no bound, as Engine.ArchiveReader opens
 // it). It needs the key store. An unpurged resource whose data key is
 // gone, or a purged one, is ErrArchiveKeyDestroyed (§8.3, §E.1);
 // one outside encrypted namespaces is ErrNotEncrypted.

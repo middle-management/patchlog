@@ -1911,9 +1911,8 @@ curl -X PATCH $B/ns/matches -H "$P" -H 'If-Match: "{config_id}"' -H "Authorizati
   another suite (§G.5.1.1).
   Lines are padded where the namespace sets `encryption.pad`, and archive lines are written and
   read without the sealed-bundle reader's 256 MiB line bound, so attachments of any size
-  `--max-blob-size` allows restore. Archives written before v0.73, a chunked AES-GCM stream
-  under `HKDF(data key, salt, "patchlog-archive-v1")` (`PLAR\x01`), stay readable; `patchlog
-  archive restore --master-key FILE` opens both.
+  `--max-blob-size` allows restore; `patchlog archive restore --master-key FILE` opens them.
+  Archives written before v0.73 (`PLAR\x01`) are no longer read.
 - **Turning it on** for an existing namespace (a `*` key, §7.4) encrypts its stored rows and
   its grants in the config write's transaction; reads handle mixed rows by
   the version byte. Lowering or removing the level is `422`, and so is a branch below its base

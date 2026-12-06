@@ -34,11 +34,9 @@ func TestV073ArchiveIdentityDerivation(t *testing.T) {
 	}
 }
 
-// P34, CIS-34 (§8.6): Engine.ReadArchive reads the three forms an archive
-// can have: a plain bundle as it is; a sealed bundle (§G.5.1.1) to the
-// resource's archive key, as the archiver writes it now; and the
-// chunked "PLAR" format encrypted archives had before v0.73, which stays
-// readable. A sealed bundle to another key is ErrNotRecipient, and
+// P34, CIS-34 (§8.6): Engine.ArchiveReader reads the two forms an archive
+// can have: a plain bundle as it is, and a sealed bundle (§G.5.1.1) to the
+// resource's archive key, as the archiver writes it. A sealed bundle to another key is ErrNotRecipient, and
 // ArchiveReader reads the keys before it is called, so it needs no
 // transaction of its own.
 func TestV073ReadArchiveForms(t *testing.T) {
@@ -64,12 +62,10 @@ func TestV073ReadArchiveForms(t *testing.T) {
 		}
 	}
 	bundleBytes := []byte(`{"authors":true,"bundle":1}` + "\n" + `{"a":1}` + "\n")
-	var dek []byte
 	var sealed bytes.Buffer
 	if err := e.update(ctx, func(t2 *tx) error {
 		n := t2.nsByName("enc")
 		own := t2.resource(n.id, "a")
-		dek = t2.dek(own.id, false)
 		sw, err := t2.archiveBundleSealer(n, own.id)(&sealed)
 		if err != nil {
 			return err
@@ -84,13 +80,6 @@ func TestV073ReadArchiveForms(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var legacy bytes.Buffer
-	lw, err := sealArchive(&legacy, dek)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lw.Write(bundleBytes)
-	lw.Close()
 	_, eve, _ := seal.GenerateRecipient()
 	var other bytes.Buffer
 	ow, _ := seal.NewBundleWriter(&other, []*seal.PublicKey{eve.PublicKey()})
@@ -98,7 +87,7 @@ func TestV073ReadArchiveForms(t *testing.T) {
 	ow.Close()
 
 	read := func(ns string, b []byte) ([]byte, error) {
-		r, err := e.ReadArchive(ctx, ns, "a", bytes.NewReader(b))
+		r, err := e.ArchiveReader(ctx, ns, "a")(bytes.NewReader(b))
 		if err != nil {
 			return nil, err
 		}
@@ -111,7 +100,6 @@ func TestV073ReadArchiveForms(t *testing.T) {
 		"plain bundle":            {"plain", bundleBytes},
 		"plain bundle, encrypted": {"enc", bundleBytes},
 		"sealed bundle":           {"enc", sealed.Bytes()},
-		"legacy chunked (PLAR)":   {"enc", legacy.Bytes()},
 	} {
 		got, err := read(c.ns, c.b)
 		if err != nil || !bytes.Equal(got, bundleBytes) {
@@ -124,11 +112,9 @@ func TestV073ReadArchiveForms(t *testing.T) {
 	if _, err := read("enc", other.Bytes()); !errors.Is(err, seal.ErrNotRecipient) {
 		t.Fatalf("a sealed bundle to another key: %v", err)
 	}
-	// Encrypted archives where the namespace isn't encrypted.
-	for _, b := range [][]byte{sealed.Bytes(), legacy.Bytes()} {
-		if _, err := read("plain", b); err == nil {
-			t.Fatal("an encrypted archive of a namespace without encryption was read")
-		}
+	// An encrypted archive where the namespace isn't encrypted.
+	if _, err := read("plain", sealed.Bytes()); err == nil {
+		t.Fatal("an encrypted archive of a namespace without encryption was read")
 	}
 	// ArchiveReader's function reads inside a write transaction (a
 	// restore's), on a database with one connection too.

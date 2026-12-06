@@ -38,7 +38,7 @@ func TestVectorArchiveKey(t *testing.T) {
 	for _, n := range []byte{0x00, 0x10} {
 		dek := p38Seed(n)
 		k := archiveIdentity(dek)
-		// The key opens an archive sealed to it, as Engine.ReadArchive
+		// The key opens an archive sealed to it, as Engine.ArchiveReader
 		// does, and no other key does.
 		var buf bytes.Buffer
 		w, err := seal.NewBundleWriter(&buf, []*seal.PublicKey{k.PublicKey()})
