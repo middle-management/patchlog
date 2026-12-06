@@ -55,8 +55,9 @@ type releaseVerbCmd struct {
 	PublishVal  string   `arg:"--publish-value" placeholder:"JSON" help:"plan: the value step 3 sets --publish to (default true)"`
 	LeaveOut    bool     `arg:"--leave-out" help:"rebase: each branch's switch, although the replay leaves resources the old branch changed unrecorded in the successor (left out of an item, purged in the successor only), giving them up (§F.5): their changes stay only in the frozen old branch"`
 	Digest      string   `arg:"--digest" placeholder:"D" help:"approve: the plan digest you reviewed (plan prints it); approval fails unless planning again gives it (§F.9)"`
-	Identity    []string `arg:"--identity,separate" placeholder:"KEY.JWK" help:"rebase: file with an X25519 private key (a private JWK {kty, crv, x, d}, or base64url d) for e2e namespaces (Addendum E.3): the key the keyrings (and --bearer's enc) name, to read the branch and re-encrypt for the target (§F.8); repeatable when they name different keys"`
-	Reader      []string `arg:"--reader,separate" placeholder:"PUB.JWK" help:"rebase, e2e: file with the X25519 public key (a JWK {kty, crv, x}, or base64url x) of a reader each successor's keyring wraps its key for, besides those of the old branch's readers the identities know (repeatable, §F.8.1)"`
+	Identity    []string `arg:"--identity,separate" placeholder:"KEY.JWK" help:"rebase: file with an X-Wing private key (a private JWK {kty, alg, pub, priv}, or its base64url seed) for e2e namespaces (Addendum E.3): the key the keyrings (and --bearer's enc) name, to read the branch and re-encrypt for the target (§F.8); repeatable when they name different keys"`
+	AdminKey    string   `arg:"--admin-key,env:PATCHLOG_ADMIN_KEY" placeholder:"SIGNER.JWK" help:"rebase, e2e: file with a keyring admin's private signing key (Ed25519 or ML-DSA-65), which signs the entries of each successor's keyring (§F.8.1, §E.3.2)"`
+	Reader      []string `arg:"--reader,separate" placeholder:"PUB.JWK" help:"rebase, e2e: file with the X-Wing public key (a JWK {kty, alg, pub}) of a reader each successor's keyring wraps its key for, besides the identities (repeatable, §F.8.1)"`
 	Resolve     []string `arg:"--resolve,separate" placeholder:"KEY/NAME=FILE.json" help:"resolution of a content resource's conflict, against its base's head (§F.3); repeatable"`
 	SourceGrant []string `arg:"--source-grant,separate" placeholder:"GRANT" help:"a grant sent as Source-Authorization with every batch (reads a branch: blobs, drafts; §7.8, §6.1); repeatable"`
 	Release     string   `arg:"positional,required" placeholder:"/r/{ns}/{release}" help:"the release document"`
@@ -81,7 +82,7 @@ func (a *releaseVerbCmd) run(sub string) {
 			toolFatal(err)
 		}
 		res, err := merge.RebaseRelease(ctx, c, merge.RebaseReleaseOptions{Release: link, Suffix: a.Suffix, LeaveOut: a.LeaveOut, SuccessorReaders: succReaders,
-			Plan: merge.Options{E2E: e2eView(c, a.Identity), Signer: tf.signer()}})
+			Plan: merge.Options{E2E: e2eView(c, identityArgs{Identity: a.Identity, AdminKey: a.AdminKey}), Signer: tf.signer()}})
 		if tf.JSON {
 			out := map[string]any{"result": res}
 			if err != nil {

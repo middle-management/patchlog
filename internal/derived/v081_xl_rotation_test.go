@@ -14,6 +14,7 @@ import (
 	"github.com/middle-management/patchlog/internal/derived"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // xrev2-leaks, target 3: Check with an Info read before an E3 rotation that
@@ -38,12 +39,12 @@ func TestV081XLCheckRotationLeavesServiceOut(t *testing.T) {
 		svcJWK, svc, _ := seal.GenerateRecipient()
 		ac := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:admin", []string{"e"}, []string{"read", "create", "append", "config"},
 			map[string]any{"enc": adminJWK})))
-		ax := ac.E2E(admin)
+		ax := ac.E2E(admin).WithAdmin(xwingtest.Admin(admin))
 		if _, err := ax.InitKeyring(ctx, "e", svc.PublicKey()); err != nil {
 			t.Fatal(err)
 		}
 		sc := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "svc:x", []string{"e"}, []string{"read"}, map[string]any{"enc": svcJWK})),
-			client.WithKeyringSenders(admin.PublicKey()))
+			client.WithTrustedKeyringSigners("", xwingtest.AdminPub(admin)))
 		keys := derived.NewKeys(sc, svc)
 		info, err := keys.Info(ctx, "e")
 		if err != nil || info.Level != derived.LevelE2E {

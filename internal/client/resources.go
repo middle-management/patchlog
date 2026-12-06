@@ -183,14 +183,6 @@ type Doc struct {
 	// lack them.
 	Modified time.Time
 	Digest   string
-	// Rules is the schema rules marker of a schema document (§6.1), from
-	// schema.RulesHeader, which RulesKnown says the server sent: Legacy
-	// when it didn't, as a server from before markers, a sealed or e2e
-	// namespace, and any document that isn't a schema leave it out. A
-	// validator compiles the revision under it, as its server does
-	// (schema.Validator.ValidateMarked).
-	Rules      schema.Rules
-	RulesKnown bool
 	// Kid is the kid of the sealed document as served, "{ns}#{e}" naming
 	// the epoch the revision is served under (§E.2.2), "" for a document
 	// served in the clear.
@@ -298,31 +290,10 @@ func (c *Client) Doc(ctx context.Context, ns, name, id string) (*Doc, error) {
 	if t, err := http.ParseTime(r.header.Get("Last-Modified")); err == nil {
 		d.Modified = t
 	}
-	d.Rules, d.RulesKnown = schema.ParseRules(r.header.Get(schema.RulesHeader))
 	if !isJOSE(r) {
 		d.Digest = reprSHA256(r.header.Get("Repr-Digest"))
 	}
 	return d, nil
-}
-
-// SchemaRules reads the schema rules marker of revision id of ns/name, as
-// Doc.Rules and Doc.RulesKnown give it, with a HEAD request (immutable).
-func (c *Client) SchemaRules(ctx context.Context, ns, name, id string) (schema.Rules, bool, error) {
-	if err := checkRes(ns, name); err != nil {
-		return schema.Legacy, false, err
-	}
-	if err := checkID("revision", id); err != nil {
-		return schema.Legacy, false, err
-	}
-	r, err := c.do(ctx, "HEAD", "/r/"+ns+"/"+name+"/rev/"+id, nil, nil)
-	if err != nil {
-		return schema.Legacy, false, err
-	}
-	if r.status != 200 {
-		return schema.Legacy, false, r.apiError()
-	}
-	rules, known := schema.ParseRules(r.header.Get(schema.RulesHeader))
-	return rules, known, nil
 }
 
 // ReprDigest is the sha-256 of b in the RFC 9530 form, sha-256=:<base64>:,
@@ -371,7 +342,7 @@ type LogEntry struct {
 	Author     string
 	// Via is the delegation chain of the grant the entry was written
 	// under, its delegatees in order (§7.1, §C.1); nil when there are
-	// none, and from servers before v0.63, which don't serve it.
+	// none.
 	Via       []string
 	Created   string
 	Signature string // author signature (§C.3), if served

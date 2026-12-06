@@ -12,10 +12,103 @@ How to write an entry (each version's section becomes its GitHub release notes):
 
 ## Unreleased
 
+### Spec v0.93
+
+- Grants name their deployment: a root block's `aud` must be the origin `GET /` gives, or the
+  grant is `401`. `grant mint --aud URL`; `schema import --grant-block` takes `aud` from `--api`.
+- Private plaintext is `private, no-cache` in browsers, revalidated against the current grant;
+  sealed ciphertext keeps its lifetime. `DELETE /edge-grants` answers `Clear-Site-Data: "cache"`.
+- Clients and tools send a grant over plain http to loopback only; `serve --tls-cert/--tls-key`
+  serves HTTPS.
+- Keys are wrapped with X-Wing (ML-KEM-768 + X25519) everywhere: `/keys`, e2e keyrings, sealed
+  bundles and archives. A grant's `enc` is an X-Wing key (`kty: "AKP"`).
+- E2E keyring entries are signed by an admin key; clients open only entries signed by a key they
+  trust (`--trusted-signer`, replacing `--keyring-sender` and `--trusted-sender`).
+- Author signatures and grant signers may use ML-DSA-65; `bundle keygen --alg` makes such keys.
+- Before rebasing, clients take a found revision as theirs only if their own principal wrote it.
+- The index answers a malformed or oversized grant `401`/`413` before a purged namespace's `410`.
+
+### Spec v0.94
+
+- Declared networks: `serve --declared-network CIDR` keeps credentials over plain http from a
+  connection whose own peer is in a range, never by a forwarding header; `--origin` may be http.
+- Credentials go over plain http only to a configured origin, at an address in its ranges:
+  `--plain-http-origin ORIGIN=CIDR`, Go `client.WithPlainHTTPOrigin`, TS `plainHttpOrigins`.
+- `serve --accept-grants-without-aud-until TIME` accepts grants without `aud` within §C.1's bounds
+  (logged, clamped to the upgrade plus the longest `maxTtl`); `index --follow-aud-transition`.
+- Any present `aud` is an `aud`: an empty or non-origin one names another deployment (`401`).
+- A batch's `source.origin`, and an imported bundle's origin, must be https or loopback.
+- Grant key files (`--key-file`, `--grant-key-file`) also take an Ed25519 private JWK.
+- Sign-out clears a client's own caches: TypeScript `signOut()` and `clearCaches()`, Go
+  `Client.SignOut()`; a TypeScript token source returning another token clears them too.
+- `GET /` gives `"spec": "0.94"`.
+
+### Storage
+
+- Blob bytes can live in S3 or an S3-compatible store: `serve --blob-store s3://bucket/prefix?region=…[&endpoint=…]`
+  (or `PATCHLOG_BLOB_STORE`), so instances sharing a database need no shared volume. Credentials
+  and the default region come from the usual AWS configuration ([Blob storage](docs/GUIDE.md#blob-storage)).
+  `--blob-store file:///DIR` is `--blob-dir DIR`, which keeps working; `archive restore` takes both.
+
+### Removed
+
+- `X-Schema-Rules`, the schema rules marker of a revision read (Go: `client.Doc.Rules`,
+  `Doc.RulesKnown`, `Client.SchemaRules`); every schema compiles under this version.
+- `schema import --declare-schema` (for servers before spec v0.36).
+- `patchlog e2e migrate-keyring`'s removal message: it is an unknown command.
+- `e2e rotate --yes` replacing a keyring written before v0.93, and Go `RotateEpoch` doing so.
+- A config write keeping a member, revocation or key entry an earlier draft stored unchanged:
+  every member is checked.
+- `OTEL_*_EXPORTER=logging` (OpenTelemetry's old name for `console`).
+- Sealed payloads with a `zip` header (refused as malformed); `/keys` entries' `resource` and
+  `suite`, which servers before v0.63 sent; a keyring `$nonce` not of the fresh form.
+- The client's reading of `/heads` as `{ items }` and of `/principal` roles as names; the dav
+  gateway's handling of cores before v0.56, whose `/principal` named no `key` or `operator`.
+- `grant show --json` gives `stored` as one string (Go `client.GrantDoc.Stored`).
+- Refusing a SQLite path whose database a release before v0.21, which didn't escape `#`, `?` or
+  `%` in paths, kept under another name.
+- Go: `core.Engine.ReadArchive`, `OpenArchive`, `ReadSealedBlob`, `IsPostgres`,
+  `Credentials.Viewed`, `client.Client.UnfilteredOnly`, `grant.ParseStored`, `seal.SealUncompressed`,
+  `seal.IsPadded`, `sqlitedsn.Legacy`, `CheckLegacy`.
+
 ### Fixes
 
+- The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant
+  listens there too; `PATCHLOG_BIND=0.0.0.0` shares it with other hosts on purpose.
 - `verify`, `index` and `janitor --origin URL` (`follow.WithOrigin`, `client.WithOrigin`) confirm a
   mirror's or CDN's `410 purged` at the origin before dropping anything (TOOLS §G.2).
+
+### Upgrading
+
+- **Grants minted before this version stop working (`401`):** mint them again with `aud`.
+  `serve --accept-grants-without-aud-until TIME` keeps those of namespace keys with a `maxTtl`
+  working for at most that `maxTtl` after the upgrade, for the switch; the upgrade time is recorded
+  by the first start of this version (a migration).
+- **TLS to the core:** outside `--dev`, `serve` ignores grants that reach it over plain http from
+  another host or container, and refuses a plain-http `--origin` that isn't loopback, unless the
+  network is declared (`--declared-network`).
+- **Branch builds with the opt-ins:** `--trust-plain-http-from` is now `--declared-network`;
+  `--allow-insecure-credential-transport` is replaced by `--plain-http-origin ORIGIN=CIDR` (Go
+  `client.WithPlainHTTPOrigin`, TypeScript `plainHttpOrigins`); index and dav no longer take
+  `--accept-grants-without-aud-until` (use `index --follow-aud-transition`).
+- **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for
+  readers; X25519 key files are refused.
+- **E2E namespaces:** a keyring written before this version is neither read nor replaced, and its
+  content is lost: export old epoch keys with the old binary first if you need it, then make an
+  admin signing key, give readers `--trusted-signer`, and keep new content in a new e2e namespace.
+- **Sealed bundles and encrypted archives written before this version can't be read.**
+- **Data from earlier drafts is refused, not read as it was:** a stored schema revision or rule
+  fragment only an earlier version accepted (a `semver` format, a pattern only raw RE2 took) makes
+  documents typed by it, and the namespace document holding it, invalid (`422`; a stored
+  namespace document that doesn't parse is a `500`); grants stored as whole chains (before v0.73)
+  or signed over Biscuit's version 0 payload (before v0.74) are not read; archives in the PLAR
+  format (before v0.73) don't open; a key's `sub` pattern only raw RE2 took no longer loads; JSON
+  holding a Unicode noncharacter is refused wherever it is read, stored rows and other
+  deployments' answers included. A namespace whose stored document holds such data answers
+  `500`, a forced purge included; a bundle export stops at a document typed by such a schema.
+- **Stop instances of the previous version before upgrading:** a migration drops
+  `revisions.rules`, which their writes still name; on SQLite it rewrites `revisions` at first
+  start.
 
 ## v0.39.0
 

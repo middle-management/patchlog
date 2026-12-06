@@ -1,7 +1,7 @@
 package seal
 
 // Sealed bundles (§G.5.1.1): a bundle encrypted line by line to one or more
-// X25519 recipients, so it can be written and read as a stream. Bundle
+// X-Wing recipients, so it can be written and read as a stream. Bundle
 // tools (internal/bundle) and pruning archives of encrypted namespaces
 // (§8.6, internal/core) both use it.
 //
@@ -12,9 +12,10 @@ package seal
 //
 //   - The envelope line is canonical JSON. The content key K_b (256 random
 //     bits) is wrapped for each recipient with HPKE base mode, suite Suite
-//     (DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM), info
+//     (X-Wing, HKDF-SHA256, AES-256-GCM, §12.10), info
 //     "patchlog-bundle-v1" ‖ 0x0A ‖ id; wrapped is base64url(enc ‖ ct). A
-//     recipient's kid is its RFC 7638 JWK thumbprint (Thumbprint).
+//     recipient's kid is its RFC 7638 JWK thumbprint (Thumbprint). A
+//     reader opens no recipient of another suite.
 //   - Each following line is a JWE compact under K_b with the protected
 //     header canonical({"alg":"dir","enc":"A256GCM","pl":{"bundle":id,
 //     "line":n}}), with "last":true in pl on the final line only; no kid
@@ -41,8 +42,6 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/cipher"
-	"crypto/ecdh"
-	"crypto/hpke"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -143,23 +142,32 @@ type BundleWriter struct {
 	closed  bool
 }
 
-// NewBundleWriter writes the envelope line for recipients to w.
-func NewBundleWriter(w io.Writer, recipients []*ecdh.PublicKey) (*BundleWriter, error) {
+// NewBundleWriter writes the envelope line for recipients to w. A
+// recipient whose ML-KEM-768 key fails FIPS 203's check gets nothing: the
+// writer refuses it (ErrBadEncapsulationKey) before writing.
+func NewBundleWriter(w io.Writer, recipients []*PublicKey) (*BundleWriter, error) {
+	idb := make([]byte, 16)
+	rand.Read(idb)
+	return NewBundleWriterWith(w, recipients, b64.EncodeToString(idb), NewKey(), hpkeWrap)
+}
+
+// NewBundleWriterWith is NewBundleWriter with the envelope's id, content
+// key K_b and HPKE wrap given, for test vectors (§I.17: xwingtest.Wrapper
+// fixes the encapsulation's randomness). Never reuse an id or K_b.
+func NewBundleWriterWith(w io.Writer, recipients []*PublicKey, id string, key []byte, wrap Wrapper) (*BundleWriter, error) {
 	if len(recipients) == 0 {
 		return nil, errors.New("seal: a sealed bundle needs at least one recipient")
 	}
-	idb := make([]byte, 16)
-	rand.Read(idb)
-	id := b64.EncodeToString(idb)
-	key := NewKey()
+	if b, err := b64.DecodeString(id); err != nil || len(b) != 16 {
+		return nil, errors.New("seal: a sealed bundle's id is 128 bits, base64url")
+	}
+	if len(key) != KeySize {
+		return nil, ErrKeySize
+	}
 	info := []byte(bundleWrapInfo + id)
 	var rs []any
 	for _, r := range recipients {
-		pk, err := hpke.NewDHKEMPublicKey(r)
-		if err != nil {
-			return nil, err
-		}
-		wrapped, err := hpke.Seal(pk, hpkeKDF, hpkeAEAD, info, key)
+		wrapped, err := wrap(r, info, key)
 		if err != nil {
 			return nil, err
 		}
@@ -344,10 +352,16 @@ func ParseBundleEnvelope(line []byte) (env *BundleEnvelope, ok bool, err error) 
 	for _, x := range arr {
 		r, _ := x.(map[string]any)
 		kid, _ := r["kid"].(string)
+		suite, _ := r["suite"].(string)
 		ws, _ := r["wrapped"].(string)
 		w, err := b64.DecodeString(ws)
-		if kid == "" || err != nil || len(w) == 0 || r["suite"] != Suite || len(r) != 3 {
+		if kid == "" || suite == "" || err != nil || len(w) == 0 || len(r) != 3 {
 			return fail("malformed recipient")
+		}
+		if suite != Suite {
+			// A reader opens no recipient with another suite (§G.5.1.1),
+			// such as one wrapped before v0.93 (DHKEM(X25519)).
+			continue
 		}
 		env.Recipients[kid] = w
 	}
@@ -358,25 +372,21 @@ func ParseBundleEnvelope(line []byte) (env *BundleEnvelope, ok bool, err error) 
 // whose sealed lines follow the envelope in br, decrypted and checked line
 // by line as they are read (§G.5.1.1). A line longer than MaxBundleLine is
 // refused.
-func (env *BundleEnvelope) Open(br *bufio.Reader, identity *ecdh.PrivateKey) (io.Reader, error) {
+func (env *BundleEnvelope) Open(br *bufio.Reader, identity *PrivateKey) (io.Reader, error) {
 	return env.OpenMax(br, identity, 0)
 }
 
 // OpenMax is Open reading lines of up to maxLine bytes: 0 is
 // MaxBundleLine, a negative value is no bound.
-func (env *BundleEnvelope) OpenMax(br *bufio.Reader, identity *ecdh.PrivateKey, maxLine int) (io.Reader, error) {
+func (env *BundleEnvelope) OpenMax(br *bufio.Reader, identity *PrivateKey, maxLine int) (io.Reader, error) {
 	if identity == nil {
 		return nil, fmt.Errorf("%w: it is sealed (§G.5.1.1); give the recipient's private key", ErrNotRecipient)
 	}
 	w, ok := env.Recipients[Thumbprint(identity.PublicKey())]
 	if !ok {
-		return nil, fmt.Errorf("%w (%s)", ErrNotRecipient, Thumbprint(identity.PublicKey()))
+		return nil, fmt.Errorf("%w (%s, of suite %s)", ErrNotRecipient, Thumbprint(identity.PublicKey()), Suite)
 	}
-	sk, err := hpke.NewDHKEMPrivateKey(identity)
-	if err != nil {
-		return nil, err
-	}
-	key, err := hpke.Open(sk, hpkeKDF, hpkeAEAD, []byte(bundleWrapInfo+env.ID), w)
+	key, err := hpkeUnwrap(identity, []byte(bundleWrapInfo+env.ID), w)
 	if err != nil || len(key) != KeySize {
 		return nil, &BundleError{Line: 1, Msg: "sealed bundle: the content key fails to unwrap"}
 	}
@@ -390,13 +400,13 @@ func (env *BundleEnvelope) OpenMax(br *bufio.Reader, identity *ecdh.PrivateKey, 
 // OpenBundle decrypts a sealed bundle with identity and returns the plain
 // bundle it holds, checked line by line as it is read (§G.5.1.1). A line
 // longer than MaxBundleLine is refused.
-func OpenBundle(r io.Reader, identity *ecdh.PrivateKey) (io.Reader, error) {
+func OpenBundle(r io.Reader, identity *PrivateKey) (io.Reader, error) {
 	return OpenBundleMax(r, identity, 0)
 }
 
 // OpenBundleMax is OpenBundle reading lines, the envelope included, of up
 // to maxLine bytes: 0 is MaxBundleLine, a negative value is no bound.
-func OpenBundleMax(r io.Reader, identity *ecdh.PrivateKey, maxLine int) (io.Reader, error) {
+func OpenBundleMax(r io.Reader, identity *PrivateKey, maxLine int) (io.Reader, error) {
 	br := bufio.NewReaderSize(r, 1<<16)
 	first, err := readBundleLine(br, lineBound(maxLine))
 	if err != nil {

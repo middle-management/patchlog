@@ -248,7 +248,7 @@ func TestV047SchemaReadsBehindEdge(t *testing.T) {
 	noStore := func(what string, r *resp) {
 		t.Helper()
 		expect(t, r, 200)
-		if r.H.Get("Cache-Control") != "private, max-age=300" || r.H.Get("CDN-Cache-Control") != "no-store" || r.H.Get("Surrogate-Control") != "no-store" {
+		if r.H.Get("Cache-Control") != "private, no-cache" || r.H.Get("CDN-Cache-Control") != "no-store" || r.H.Get("Surrogate-Control") != "no-store" {
 			t.Fatalf("%s: %v", what, r.H)
 		}
 	}

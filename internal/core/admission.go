@@ -39,18 +39,25 @@ func (t *tx) credUntil(cred Credentials, a *actor) time.Time {
 	case cred.Edge != nil:
 		return cred.Edge.Exp
 	case a != nil && a.grant != nil:
-		return grantExp(a.grant)
+		return t.grantExp(a.grant)
 	}
 	return time.Time{}
 }
 
 // grantExp is the earliest exp of g's blocks, zero if none has one: a
-// narrowed grant expires with its earliest block (§C.1).
-func grantExp(g *grant.Grant) time.Time {
+// narrowed grant expires with its earliest block (§C.1); a grant without
+// aud, accepted in the transition, by its end, so an edge grant exchanged
+// for one expires by then (§C.1 Grants from before aud).
+func (t *tx) grantExp(g *grant.Grant) time.Time {
 	var exp time.Time
 	for _, b := range g.Blocks {
 		if b.Exp != nil && (exp.IsZero() || b.Exp.Before(exp)) {
 			exp = *b.Exp
+		}
+	}
+	if len(g.Blocks) > 0 && !g.Blocks[0].HasAud {
+		if tr := t.e.audT.Load(); tr != nil && (exp.IsZero() || tr.end.Before(exp)) {
+			exp = tr.end
 		}
 	}
 	return exp

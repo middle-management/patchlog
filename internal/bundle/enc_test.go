@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdh"
 	"crypto/hpke"
 	"crypto/rand"
 	"encoding/base64"
@@ -23,6 +22,7 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/pgtest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/server"
 	"github.com/middle-management/patchlog/internal/testenv"
 )
@@ -41,7 +41,7 @@ func newEncDeployment(t *testing.T, origin string, opts ...func(*core.Options)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := core.Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), Origin: origin, AuthDisabled: true, Purger: nopPurger{}, KeyStore: ks}
+	o := core.Options{Path: pgtest.DB(t), BlobStore: testenv.FileBlobs(t), Origin: origin, AuthDisabled: true, Purger: nopPurger{}, KeyStore: ks}
 	for _, f := range opts {
 		f(&o)
 	}
@@ -63,7 +63,7 @@ func newEncDeployment(t *testing.T, origin string, opts ...func(*core.Options)) 
 	return &deployment{t: t, origin: origin, url: hs.URL, c: c}
 }
 
-func identity(t *testing.T) *ecdh.PrivateKey {
+func identity(t *testing.T) *seal.PrivateKey {
 	t.Helper()
 	_, priv, err := seal.GenerateRecipient()
 	if err != nil {
@@ -103,7 +103,7 @@ func TestSealedBundleRoundTrip(t *testing.T) {
 	plain, _, psum := f.export(t, bundle.ExportOptions{Select: []string{"matches/derby"}, Now: fixedNow})
 	alice, bob, eve := identity(t), identity(t), identity(t)
 	b, _, sum := f.export(t, bundle.ExportOptions{Select: []string{"matches/derby"}, Now: fixedNow,
-		Recipients: []*ecdh.PublicKey{alice.PublicKey(), bob.PublicKey()}})
+		Recipients: []*seal.PublicKey{alice.PublicKey(), bob.PublicKey()}})
 	if bytes.Contains(b, []byte("Derby")) {
 		t.Fatal("plaintext in the sealed bundle")
 	}
@@ -118,7 +118,7 @@ func TestSealedBundleRoundTrip(t *testing.T) {
 	if len(lines(b)) != len(lines(plain))+1 {
 		t.Fatalf("%d sealed lines for %d plain", len(lines(b)), len(lines(plain)))
 	}
-	for _, id := range []*ecdh.PrivateKey{alice, bob} {
+	for _, id := range []*seal.PrivateKey{alice, bob} {
 		r, sealed, err := bundle.Unseal(bytes.NewReader(b), id)
 		noErr(t, err)
 		got, err := io.ReadAll(r)
@@ -127,7 +127,7 @@ func TestSealedBundleRoundTrip(t *testing.T) {
 			t.Fatal("the unsealed bundle differs from the plain one")
 		}
 	}
-	for _, id := range []*ecdh.PrivateKey{eve, nil} {
+	for _, id := range []*seal.PrivateKey{eve, nil} {
 		if _, _, err := bundle.Unseal(bytes.NewReader(b), id); !errors.Is(err, bundle.ErrNotRecipient) {
 			t.Fatalf("unseal by a non-recipient: %v", err)
 		}
@@ -152,10 +152,10 @@ func TestSealedBundleRoundTrip(t *testing.T) {
 
 // sealedParts opens a sealed bundle's content key with id, for crafting
 // lines in the rejection tests.
-func sealedParts(t *testing.T, b []byte, id *ecdh.PrivateKey) (env map[string]any, key []byte) {
+func sealedParts(t *testing.T, b []byte, id *seal.PrivateKey) (env map[string]any, key []byte) {
 	t.Helper()
 	env = jsonv.MustParse(lines(b)[0]).(map[string]any)
-	sk, err := hpke.NewDHKEMPrivateKey(id)
+	sk, err := hpke.MLKEM768X25519().NewPrivateKey(id.Bytes())
 	noErr(t, err)
 	for _, x := range env["recipients"].([]any) {
 		r := x.(map[string]any)
@@ -192,8 +192,8 @@ func TestSealedBundleRejects(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	id := identity(t)
-	b, _, _ := f.export(t, bundle.ExportOptions{Select: []string{"media/photo"}, Recipients: []*ecdh.PublicKey{id.PublicKey()}})
-	other, _, _ := f.export(t, bundle.ExportOptions{Select: []string{"media/photo"}, Recipients: []*ecdh.PublicKey{id.PublicKey()}})
+	b, _, _ := f.export(t, bundle.ExportOptions{Select: []string{"media/photo"}, Recipients: []*seal.PublicKey{id.PublicKey()}})
+	other, _, _ := f.export(t, bundle.ExportOptions{Select: []string{"media/photo"}, Recipients: []*seal.PublicKey{id.PublicKey()}})
 	ls := lines(b)
 	if len(ls) < 4 {
 		t.Fatalf("want at least 3 bundle lines, got %d", len(ls)-1)
@@ -333,7 +333,7 @@ func TestBundleSealedNamespace(t *testing.T) {
 	exportErr(t, src.c, bundle.ExportOptions{Select: []string{"s"}}, "private or sealed content")
 	id := identity(t)
 	var buf bytes.Buffer
-	_, sum, err := bundle.Export(ctx, src.c, &buf, bundle.ExportOptions{Select: []string{"s"}, Recipients: []*ecdh.PublicKey{id.PublicKey()}})
+	_, sum, err := bundle.Export(ctx, src.c, &buf, bundle.ExportOptions{Select: []string{"s"}, Recipients: []*seal.PublicKey{id.PublicKey()}})
 	noErr(t, err)
 	if sum.Header.Access["s"] != bundle.AccessSealed || bytes.Contains(buf.Bytes(), []byte(marker)) {
 		t.Fatalf("access %v", sum.Header.Access)
@@ -400,11 +400,11 @@ func testBundleE2E(t *testing.T) {
 	src.ns("e", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 	reader := identity(t)
 	k1, k2 := seal.NewKey(), seal.NewKey()
-	kr, err := seal.BuildKeyringV2(reader, "e", 1, k1, []*ecdh.PublicKey{reader.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k1, []*seal.PublicKey{reader.PublicKey()})
 	noErr(t, err)
 	krHead := src.create("e", "keyring", kr.Value())
 	d0 := e2eWrite(t, src, k1, "e#1", "e", "d", "", client.GenesisPatches(map[string]any{"v": marker}))
-	err = kr.Add(reader, reader.PublicKey(), "e#2", k2)
+	err = kr.Add(xwingtest.Admin(reader), reader.PublicKey(), "e#2", k2)
 	noErr(t, err)
 	h := must(src.c.NSHead(ctx, "e"))
 	_, err = src.c.Batch(ctx, "e", client.BatchRequest{Config: &client.BatchConfig{IfMatch: h.Config, Patches: ops(op("add", "/encryption/epoch", 2.0))},
@@ -497,9 +497,9 @@ func TestIdentityFiles(t *testing.T) {
 		t.Fatal("inline recipient")
 	}
 	bad := bundle.IdentityJWK(id)
-	bad["x"] = seal.RecipientJWK(identity(t).PublicKey())["x"]
+	bad["pub"] = seal.RecipientJWK(identity(t).PublicKey())["pub"]
 	if _, err := bundle.ParseIdentity(jsonv.Canonical(bad)); err == nil {
-		t.Fatal("mismatched x accepted")
+		t.Fatal("mismatched pub accepted")
 	}
 }
 

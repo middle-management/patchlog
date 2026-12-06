@@ -28,7 +28,7 @@ func legacyZipJWE(key []byte, kid string, pl seal.PL, plaintext []byte) (string,
 	w, _ := flate.NewWriter(&z, flate.BestCompression)
 	w.Write(plaintext)
 	w.Close()
-	hdr := map[string]any{"alg": seal.AlgDir, "enc": seal.EncA256GCM, "kid": kid, "pl": map[string]any(pl), "zip": seal.ZipDeflate}
+	hdr := map[string]any{"alg": seal.AlgDir, "enc": seal.EncA256GCM, "kid": kid, "pl": map[string]any(pl), "zip": "DEF"}
 	protected := b64.EncodeToString(jsonv.Canonical(hdr))
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -103,10 +103,10 @@ func TestNSHeadDocPLWithNode(t *testing.T) {
 		return nsCase{ns, head, jwe}
 	}
 	cases := []nsCase{
-		sealed("cat", "1abc", seal.NamespaceDocPL("cat", "1abc")),                            // v0.63: kind "doc"
-		sealed("cat", "1abc", seal.PL{"ns": "cat", "id": "1abc", "kind": seal.KindConfig}),   // stored before v0.63: refused
-		sealed("cat", "1abc", seal.PL{"ns": "cat", "id": "1abc", "kind": seal.KindSnapshot}), // another payload's kind
-		sealed("cat", "1abc", seal.NamespaceDocPL("cat", "1abd")),                            // another revision
+		sealed("cat", "1abc", seal.NamespaceDocPL("cat", "1abc")),                     // v0.63: kind "doc"
+		sealed("cat", "1abc", seal.PL{"ns": "cat", "id": "1abc", "kind": "config"}),   // another kind: refused
+		sealed("cat", "1abc", seal.PL{"ns": "cat", "id": "1abc", "kind": "snapshot"}), // another payload's kind
+		sealed("cat", "1abc", seal.NamespaceDocPL("cat", "1abd")),                     // another revision
 	}
 	want := []bool{true, false, false, false}
 	dir := t.TempDir()

@@ -2,6 +2,8 @@ package client_test
 
 import (
 	"context"
+	"errors"
+	"net/netip"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/client"
@@ -106,5 +108,60 @@ func TestOriginConfirmsPurge(t *testing.T) {
 	}
 	if err := c.ConfirmPurge(ctx, "main", pid); err != nil {
 		t.Fatalf("ConfirmPurge: %v", err)
+	}
+}
+
+// TestOriginConfirmPlainHTTP: the confirmation carries the grant, so it
+// obeys the client's transport rules (§7 Transport, TOOLS §11): over
+// plain http only to loopback or to an origin of WithPlainHTTPOrigin at
+// an address in its ranges. An origin the grant may not go to can't
+// confirm anything: the purge is unconfirmed, never confirmed, and nothing
+// is sent there.
+func TestOriginConfirmPlainHTTP(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := clienttest.New(t, clienttest.Options{Auth: true})
+	key := clienttest.NewKey("admin")
+	op := s.Client(t, client.WithBearer(s.OperatorGrant(t, "main")))
+	must(op.CreateNamespace(ctx, "main", map[string]any{"read": "grant", "keys": []any{key.Entry("*")}}))
+	tok := key.Grant(t, s.Now(), "user:root", []string{"main"}, []string{"read", "create"})
+	admin := s.Client(t, client.WithBearer(tok))
+	must(admin.CreateDoc(ctx, "main", "a", map[string]any{"n": 1}))
+	live := must(admin.NSHead(ctx, "main")).ID
+
+	mirror := s.Mirror(t)
+	way := s.Mirror(t)
+	mirror.Purge("main", "")
+
+	// Plain http to a host that isn't loopback, not configured: refused
+	// before anything is sent, so unconfirmed.
+	c := must(client.New(mirror.URL, client.WithBearer(tok), client.WithOrigin("http://patchlog.invalid:8080")))
+	_, err := c.NSHead(ctx, "main")
+	if !client.IsPurgeUnconfirmed(err) || !errors.Is(err, client.ErrPlainHTTP) || client.IsPurged(err) || !client.Retryable(err) {
+		t.Fatalf("unconfigured plain-http origin: %v", err)
+	}
+
+	// A configured plain-http origin reached at an address outside its
+	// declared network's ranges: nothing sent, unconfirmed.
+	ten := netip.MustParsePrefix("10.0.0.0/8")
+	c = must(client.New(mirror.URL, client.WithBearer(tok), client.WithOrigin(way.URL), client.WithPlainHTTPOrigin(way.URL, ten)))
+	_, err = c.NSHead(ctx, "main")
+	if !client.IsPurgeUnconfirmed(err) || !errors.Is(err, client.ErrPlainHTTP) || client.IsPurged(err) {
+		t.Fatalf("plain-http origin outside its ranges: %v", err)
+	}
+	if n := way.Requests("/ns/main"); n != 0 {
+		t.Fatalf("%d requests to an origin outside its ranges", n)
+	}
+
+	// Inside them: asked, with the grant, and it serves the namespace.
+	loop := netip.MustParsePrefix("127.0.0.0/8")
+	c = must(client.New(mirror.URL, client.WithBearer(tok), client.WithOrigin(way.URL), client.WithPlainHTTPOrigin(way.URL, loop)))
+	_, err = c.NSHead(ctx, "main")
+	var pd *client.PurgeDisputedError
+	if !errors.As(err, &pd) || pd.OriginStatus != 302 || pd.OriginHead != live {
+		t.Fatalf("plain-http origin in its ranges: %v", err)
+	}
+	if n := way.Requests("/ns/main"); n != 1 {
+		t.Fatalf("%d requests to the origin, want 1", n)
 	}
 }

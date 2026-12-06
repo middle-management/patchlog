@@ -133,10 +133,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if msg := removedCommand(args); msg != "" {
-		fmt.Fprintln(stderr, msg)
-		return 1
-	}
 	args, err := applyProfile(args)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -237,10 +233,10 @@ func (keygenCmd) run(string) {
 
 // serveCmd is patchlog serve.
 type serveCmd struct {
-	Addr               string        `arg:"--addr" default:":8080" help:"listen address"`
-	DB                 string        `arg:"--db,env:PATCHLOG_DB" default:"patchlog.db" placeholder:"PATH|URL" help:"SQLite database path, or a Postgres URL (postgres://user:pass@host/db, Addendum D.8)"`
-	BlobDir            string        `arg:"--blob-dir,env:PATCHLOG_BLOB_DIR" placeholder:"DIR" help:"directory blob bytes are stored in; default <db>.blobs next to a SQLite file. On Postgres every instance must share it (a shared volume); without one, bytes are stored in the database"`
-	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1)"`
+	Addr string `arg:"--addr" default:":8080" help:"listen address"`
+	DB   string `arg:"--db,env:PATCHLOG_DB" default:"patchlog.db" placeholder:"PATH|URL" help:"SQLite database path, or a Postgres URL (postgres://user:pass@host/db, Addendum D.8)"`
+	blobArgs
+	Origin             string        `arg:"--origin" default:"http://localhost:8080" placeholder:"URL" help:"canonical origin (§G.1), which GET / publishes and every grant names in aud (§C.1): https, or http on loopback only, for development, or with --declared-network an http origin every client reaches from within that network, its host a name no other deployment uses (§7 Transport, §C.3)"`
 	Dev                bool          `arg:"--dev" help:"disable authentication (development only); X-Author names the author"`
 	Playground         bool          `arg:"--playground" default:"true" help:"serve the web playground at /playground/ (--playground=false to turn it off)"`
 	InlinePDF          bool          `arg:"--inline-pdf" help:"serve application/pdf blobs for inline display, without the sandbox that blanks Chromium's viewer, instead of with Content-Disposition: attachment (§7.8)"`
@@ -288,6 +284,9 @@ type serveCmd struct {
 	edgeArgs
 	corsArgs
 	shutdownArgs
+	tlsArgs
+	declaredArgs
+	audGraceArgs
 }
 
 // validationSteps checks --max-validation-steps, of serve and of the
@@ -302,6 +301,24 @@ func validationSteps(n int) (int, error) {
 }
 
 func (a *serveCmd) run(string) {
+	trusted, err := a.declaredArgs.prefixes()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := checkOrigin(a.Origin, len(trusted) > 0); err != nil {
+		log.Fatal(err)
+	}
+	if len(trusted) > 0 {
+		names := make([]string, len(trusted))
+		for i, p := range trusted {
+			names[i] = p.String()
+		}
+		log.Printf("declared network (--declared-network, §7 Transport): %s; credentials over plain http from a connection whose peer is in these ranges are kept", strings.Join(names, ", "))
+	}
+	noAudUntil, err := a.audGraceArgs.deadline(time.Now(), log.Printf)
+	if err != nil {
+		log.Fatal(err)
+	}
 	ev := edgeVerifier(a.EdgeSecret, a.EdgeHeader, a.EdgePrefixHeader)
 	cookies, warn, err := edgeGrantCookies(a.EdgeGrantKid, a.EdgeGrantKey, ev, &a.corsArgs)
 	if err != nil {
@@ -415,9 +432,12 @@ func (a *serveCmd) run(string) {
 			log.Fatal(err)
 		}
 	}
-	opt := core.Options{Path: a.DB, BlobDir: a.BlobDir, Origin: a.Origin, AuthDisabled: a.Dev, OperatorKeys: keys, OperatorKeyHistory: history, JWKSURI: a.JWKSURI,
+	opt := core.Options{Path: a.DB, Origin: a.Origin, AuthDisabled: a.Dev, AcceptGrantsWithoutAudUntil: noAudUntil, OperatorKeys: keys, OperatorKeyHistory: history, JWKSURI: a.JWKSURI,
 		Limits: limits, Maximums: max, GrantCacheEntries: a.GrantCache, DocCacheBytes: sizeOr(a.DocCacheSize, 0), ReadCacheBytes: sizeOr(a.ReadCacheSize, 0), Archiver: arch, RetentionInterval: retention, KeyStore: ks,
 		RotateEpochs: a.RotateEpochs, RotateOnRevoke: a.RotateOnRevoke, PurgeRaisedE2E: a.PurgeRaisedE2E, GroupCommit: a.GroupCommit, GroupCommitWait: a.GroupCommitWait, LocalRateBuckets: a.LocalRateBuckets, StoreCompression: a.StoreCompression}
+	if err := a.blobArgs.apply(&opt); err != nil {
+		log.Fatal(err)
+	}
 	if opt.GroupCommit < 1 {
 		opt.GroupCommit = 1 // off
 	}
@@ -443,14 +463,21 @@ func (a *serveCmd) run(string) {
 	if a.InlinePDF {
 		sopts = append(sopts, server.WithInlinePDF())
 	}
-	srv := &http.Server{Addr: a.Addr, Handler: a.corsArgs.wrap(handler(server.New(e, sopts...), a.Playground, indexProxy, playground.Options{SchemaFetch: a.SchemaFetch, SchemaFetchHosts: splitList(a.SchemaFetchHosts)})), ReadHeaderTimeout: 10 * time.Second}
+	h := a.corsArgs.wrap(handler(server.New(e, sopts...), a.Playground, indexProxy, playground.Options{SchemaFetch: a.SchemaFetch, SchemaFetchHosts: splitList(a.SchemaFetchHosts)}))
+	if !a.Dev {
+		h = plainCredentials(h, trusted, a.EdgeHeader, a.EdgePrefixHeader)
+	}
+	srv := &http.Server{Addr: a.Addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	ls := a.shutdownArgs.server("patchlog", srv, e.Ping)
 	sigCtx, sigs := shutdownSignals("patchlog")
 	ln, err := net.Listen("tcp", a.Addr)
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("patchlog %s listening on %s (origin %s, dev=%v)", version, a.Addr, a.Origin, a.Dev)
+	if ln, err = a.tlsArgs.listener(ln); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("patchlog %s listening on %s (origin %s, dev=%v, tls=%v)", version, a.Addr, a.Origin, a.Dev, a.TLSCert != "")
 	if a.Playground {
 		log.Printf("playground: %s%s", localURL(a.Addr), playground.Prefix)
 	}
@@ -787,8 +814,9 @@ type grantCmd struct {
 
 type grantMintCmd struct {
 	Key     string `arg:"--key" placeholder:"SEED" help:"signing key seed (base64url or hex); give it as --key=SEED when it starts with -"`
-	KeyFile string `arg:"--key-file" placeholder:"FILE" help:"file holding the signing key seed, in hex or base64url (exclusive with --key)"`
-	Block   string `arg:"--block,required" placeholder:"JSON" help:"block JSON, e.g. {\"kid\":…,\"sub\":…,\"ns\":[…],\"can\":[…],\"exp\":…}"`
+	KeyFile string `arg:"--key-file" placeholder:"FILE" help:"file holding the signing key: a private JWK (OKP Ed25519, d), or its 32-byte seed in hex or base64url (exclusive with --key)"`
+	Block   string `arg:"--block,required" placeholder:"JSON" help:"block JSON, e.g. {\"kid\":…,\"aud\":…,\"sub\":…,\"ns\":[…],\"can\":[…],\"exp\":…}"`
+	Aud     string `arg:"--aud" placeholder:"URL" help:"the canonical origin of the deployment the grant is for, exactly as its GET / gives it (§C.1); the block's aud otherwise, which one of them must give"`
 	Seal    bool   `arg:"--seal" help:"seal the result, so nobody can narrow it further (§C.8)"`
 }
 
@@ -817,11 +845,32 @@ func (a *grantMintCmd) run(string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	g, err := grant.Mint(blockArg(a.Block), priv)
+	root := blockArg(a.Block)
+	if err := mintAud(root, a.Aud); err != nil {
+		log.Fatal("grant mint: ", err)
+	}
+	g, err := grant.Mint(root, priv)
 	if err != nil {
 		log.Fatal(err)
 	}
 	printGrant(g, a.Seal)
+}
+
+// mintAud sets root's aud to --aud's origin (§C.1), which a grant minted
+// offline can't learn otherwise: one of the two must give it, and they
+// must agree.
+func mintAud(root map[string]any, aud string) error {
+	have, ok := root["aud"]
+	switch {
+	case aud == "" && !ok:
+		return errors.New("the block has no aud: give --aud with the canonical origin of the deployment the grant is for, exactly as its GET / gives it (§C.1), e.g. --aud https://cms.example")
+	case aud == "":
+		return nil
+	case ok && have != aud:
+		return fmt.Errorf("--aud %s and the block's aud %v differ", aud, have)
+	}
+	root["aud"] = aud
+	return nil
 }
 
 func (a *grantNarrowCmd) run(string) {

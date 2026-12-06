@@ -2,7 +2,6 @@ package bundle_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"errors"
 	"io"
 	"strings"
@@ -40,7 +39,7 @@ func TestV082XSealedBundleLineBound(t *testing.T) {
 	plain := func(n int) []byte { return []byte(strings.Join(lines[:n], "\n") + "\n") }
 	sealN := func(n int) ([]byte, error) {
 		var buf bytes.Buffer
-		w, err := bundle.NewSealedWriter(&buf, []*ecdh.PublicKey{priv.PublicKey()})
+		w, err := bundle.NewSealedWriter(&buf, []*seal.PublicKey{priv.PublicKey()})
 		if err != nil {
 			t.Fatal(err)
 		}

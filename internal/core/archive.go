@@ -66,8 +66,8 @@ type ArchiveBundle struct {
 	// archiver writes the encoded bundle through the writer it returns
 	// and closes it, so the archive is stored as a sealed bundle
 	// (§G.5.1.1) whose only recipient is the resource's archive key
-	// (archiveseal.go), which a purge destroys. Engine.ReadArchive reads
-	// it back.
+	// (archiveseal.go), which a purge destroys. Engine.ArchiveReader
+	// reads it back.
 	Seal func(w io.Writer) (io.WriteCloser, error)
 }
 
@@ -101,7 +101,7 @@ type ArchiveGrant struct {
 	NS     string
 	ID     string
 	Root   map[string]any
-	Stored []string // base64url blocks, authority first
+	Stored string // the authority SignedBlock, base64url
 	// Keys are the candidates in the order of §G.4.1: the keys of the
 	// namespace document in force at the first entry that recorded the
 	// grant, then the operator keys in force at the created time of the
@@ -295,10 +295,7 @@ func (t *tx) archiveGrant(n *nsRow, gid ids.ID, created time.Time) *ArchiveGrant
 	if !ok {
 		return nil
 	}
-	out := &ArchiveGrant{NS: n.name, ID: gid.String(), Root: g.Blocks[0].Raw}
-	for _, b := range g.SignedBlocks() {
-		out.Stored = append(out.Stored, base64.RawURLEncoding.EncodeToString(b))
-	}
+	out := &ArchiveGrant{NS: n.name, ID: gid.String(), Root: g.Blocks[0].Raw, Stored: base64.RawURLEncoding.EncodeToString(g.Stored())}
 	// The first entry that recorded the grant: in the namespace itself, or
 	// in the oldest of its local bases whose log records it, a base's only
 	// up to the at its derived namespace reads it at (§C.3.1).
@@ -445,21 +442,13 @@ func (t *tx) deleteArchives(where string, args ...any) {
 	}
 }
 
-// ReadArchive returns the bundle of an archive of ns/name read from r
-// (§8.6), as ArchiveReader's function does. It opens a read transaction,
-// so a caller inside one of its own, as a restore is, uses ArchiveReader.
-func (e *Engine) ReadArchive(ctx context.Context, ns, name string, r io.Reader) (io.Reader, error) {
-	return e.ArchiveReader(ctx, ns, name)(r)
-}
-
 // ArchiveReader returns a function that reads archives of ns/name (§8.6):
 // given an archive's bytes, it returns the bundle it holds, r's own bytes
 // for a plaintext archive and, for one written in an encrypted namespace,
 // the bundle decrypted as it is read: a sealed bundle (§G.5.1.1) opened
 // with the resource's archive key (ArchiveIdentity), its lines read
 // without seal's line bound as the archiver wrote them (archiveseal.go)
-// and as a plaintext archive's are, or an archive in the
-// format written before v0.73 ("PLAR", crypt.go). The resource's keys are
+// and as a plaintext archive's are. The resource's keys are
 // read now, in a read transaction of its own, so the function needs none
 // and may run inside a write transaction (RestoreResource). An encrypted
 // archive of a purged resource is ErrArchiveKeyDestroyed.
@@ -475,12 +464,6 @@ func (e *Engine) ArchiveReader(ctx context.Context, ns, name string) func(r io.R
 	}
 	return func(r io.Reader) (io.Reader, error) {
 		br := bufio.NewReaderSize(r, 1<<16)
-		if head, _ := br.Peek(len(archiveMagic)); string(head) == archiveMagic {
-			if kerr != nil {
-				return nil, encrypted()
-			}
-			return openArchive(br, dek)
-		}
 		// The first line decides: a sealed bundle's envelope, or a plain
 		// bundle's header, passed through as it is. The envelope is
 		// followed by exactly one 0x0A, nothing else (§G.5.1.1): only that

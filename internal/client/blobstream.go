@@ -38,7 +38,7 @@ func (c *Client) OpenBlob(ctx context.Context, ns, name, bid string, from int64)
 	if from > 0 {
 		hr.Header.Set("Range", "bytes="+strconv.FormatInt(from, 10)+"-")
 	}
-	res, err := c.hc.Do(hr)
+	res, err := c.sendChecked(hr)
 	if err != nil {
 		return nil, err
 	}

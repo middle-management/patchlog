@@ -76,11 +76,6 @@ type Options struct {
 	// NoDisk refuses local files that aren't in Files (a server must not
 	// read its own disk for a caller).
 	NoDisk bool
-	// DeclareSchema gives a schema that is closed at the instance root a
-	// "$schema" property, for servers before spec v0.36, which validated a
-	// document's $schema member. Since v0.36 validation leaves it out
-	// (§6.2 step 5), so closed schemas type documents as they are.
-	DeclareSchema bool
 }
 
 // Actions of a Resource.
@@ -744,29 +739,11 @@ func (p *planner) build(ctx context.Context, c *client.Client, bundles []*bundle
 			m.prefix = pointer.Pointer{"$defs", k}
 		}
 	}
-	var patch map[string][]pointer.Pointer
-	if p.opt.DeclareSchema {
-		// Dry run: convert with stub references (a dependency's revision id
-		// isn't known before its content is final) and find what to patch.
-		docs := map[string]any{}
-		for _, b := range bundles {
-			content, err := p.convertBundle(b, func(d *doc) refRewriter { return p.rewriterFor(d, res.NS, true) }, func(string, string) {})
-			if err != nil {
-				return err
-			}
-			docs[b.res.Name] = content
-		}
-		var refused map[string]string
-		var shared []nodeRef
-		patch, refused, shared = declareSchema(docs)
-		p.noteDeclaration(patch, refused, shared)
-	}
 	for _, b := range bundles {
-		content, err := p.convertBundle(b, func(d *doc) refRewriter { return p.rewriterFor(d, res.NS, false) }, p.warn)
+		content, err := p.convertBundle(b, func(d *doc) refRewriter { return p.rewriter(d, res.NS) }, p.warn)
 		if err != nil {
 			return err
 		}
-		applyDeclaration(content, patch[b.res.Name])
 		r := b.res
 		r.Content = content
 		if err := plan(ctx, c, res.NS, r, p.nonce); err != nil {
@@ -870,11 +847,7 @@ func sourceID(m *doc) string {
 
 // rewriter rewrites the $refs of document d: into its own bundle as a
 // same-document fragment, into another as that bundle's revision path.
-func (p *planner) rewriter(d *doc, ns string) refRewriter { return p.rewriterFor(d, ns, false) }
-
-// rewriterFor is rewriter, or with stub set, one that refers to other
-// bundles as "@name#fragment" so that no revision id is needed.
-func (p *planner) rewriterFor(d *doc, ns string, stub bool) refRewriter {
+func (p *planner) rewriter(d *doc, ns string) refRewriter {
 	return func(at pointer.Pointer) (string, string, error) {
 		t, ok := d.targets[at.String()]
 		if !ok {
@@ -890,9 +863,6 @@ func (p *planner) rewriterFor(d *doc, ns string, stub bool) refRewriter {
 		np := append(append(pointer.Pointer{}, t.d.prefix...), tp...)
 		if t.d.b == d.b {
 			return "#" + fragment(np), "", nil
-		}
-		if stub {
-			return stubPrefix + t.d.b.res.Name + "#" + fragment(np), "", nil
 		}
 		if t.d.b.res.ID == "" {
 			return "", "", fmt.Errorf("internal error: %s referenced before it is planned", t.d.key)

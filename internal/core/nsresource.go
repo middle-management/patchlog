@@ -84,7 +84,7 @@ func (e *Engine) ResourceAt(ctx context.Context, ns, nsID, name string, cred Cre
 // what an unusable grant gets (a public one ignores it, §7), and with
 // authentication disabled.
 func (e *Engine) PurgedGrantShape(ctx context.Context, ns, bearer string) error {
-	if e.opt.AuthDisabled || bearer == "" || e.bearers.get(bearer) != nil {
+	if e.opt.AuthDisabled || bearer == "" || e.cachedGrant(bearer) != nil {
 		return nil
 	}
 	_, err := grant.DecodeLimited(bearer, e.grantLimits())

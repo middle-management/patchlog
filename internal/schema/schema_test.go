@@ -343,7 +343,7 @@ func TestCheckSchemaDocumentSelfID(t *testing.T) {
 	doc := j(`{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"` + pathPerson + `"}`)
 	for _, self := range []string{pathPerson, pathAddress, ""} {
 		var se *SchemaError
-		if err := CheckSchemaDocument(doc, self); !errors.As(err, &se) {
+		if err := CheckSchemaDocument(doc); !errors.As(err, &se) {
 			t.Fatalf("%q: got %v", self, err)
 		}
 	}
@@ -352,7 +352,7 @@ func TestCheckSchemaDocumentSelfID(t *testing.T) {
 // A top-level $nonce of the fresh form is no keyword (§6.2, §C.7); any
 // other $nonce is.
 func TestCheckSchemaDocumentNonce(t *testing.T) {
-	if err := CheckSchemaDocument(j(`{"$schema":"https://json-schema.org/draft/2020-12/schema","$nonce":"abcdefghijklmnopqrstuvwxyz"}`), ""); err != nil {
+	if err := CheckSchemaDocument(j(`{"$schema":"https://json-schema.org/draft/2020-12/schema","$nonce":"abcdefghijklmnopqrstuvwxyz"}`)); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range []string{
@@ -360,7 +360,7 @@ func TestCheckSchemaDocumentNonce(t *testing.T) {
 		`{"properties":{"a":{"$nonce":"abcdefghijklmnopqrstuvwxyz"}}}`,
 	} {
 		var se *SchemaError
-		if err := CheckSchemaDocument(j(d), ""); !errors.As(err, &se) {
+		if err := CheckSchemaDocument(j(d)); !errors.As(err, &se) {
 			t.Errorf("%s: got %v, want SchemaError", d, err)
 		}
 	}
@@ -402,7 +402,7 @@ func TestCheckSchemaDocumentRegexp(t *testing.T) {
 		`{"patternProperties":{"(a)\\1":{}}}`,
 	} {
 		var se *SchemaError
-		if err := CheckSchemaDocument(j(d), ""); !errors.As(err, &se) {
+		if err := CheckSchemaDocument(j(d)); !errors.As(err, &se) {
 			t.Errorf("%s: got %v, want SchemaError", d, err)
 		}
 	}
@@ -484,7 +484,7 @@ func TestBadRefFragments(t *testing.T) {
 	} {
 		ref := pathAddress + frag
 		ref = strings.ReplaceAll(ref, `"`, `\"`)
-		err := CheckSchemaDocument(j(`{"$ref":"`+ref+`"}`), "")
+		err := CheckSchemaDocument(j(`{"$ref":"` + ref + `"}`))
 		var re *RefError
 		if !errors.As(err, &re) {
 			t.Errorf("check %q: got %v, want RefError", ref, err)

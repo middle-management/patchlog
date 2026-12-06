@@ -48,9 +48,6 @@ import (
 // are unaffected.
 func WithUnfilteredOnly() Option { return func(c *Client) { c.unfilteredOnly = true } }
 
-// UnfilteredOnly reports whether the client was made WithUnfilteredOnly.
-func (c *Client) UnfilteredOnly() bool { return c.unfilteredOnly }
-
 // viewTable remembers, per grant and namespace, the view a granted read
 // of a public namespace goes through ("" for the plain URLs), shared with
 // With copies. An entry being asked for holds done open; a failed ask

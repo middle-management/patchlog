@@ -252,7 +252,7 @@ func (s *Server) setLive(w http.ResponseWriter, r *http.Request, public bool, cc
 	if public {
 		w.Header().Set("Cache-Control", cc)
 	} else {
-		w.Header().Set("Cache-Control", "private, max-age=0")
+		w.Header().Set("Cache-Control", ccPrivate)
 		s.edge.Private(w.Header(), r, strings.TrimPrefix(cc, "public, "))
 	}
 	w.Header().Set("Cache-Tag", strings.Join(tags, ","))

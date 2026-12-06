@@ -61,3 +61,10 @@ with an RDS `db.m7g.2xlarge` (8 vCPU, 32 GiB), consumers reading 8 at a time onl
 the revision its namespace entry names. It holds `summary.md` (the tables of the run and host CPU
 lines; the fan-out settings in `settings.txt` were not run in this mode), `settings.txt` and RDS CPU
 (`rds-cpu.json`).
+
+## Encryption levels
+
+[`encryption-levels/`](encryption-levels/) is a run of `BenchmarkLevels`
+(`internal/client/levels_bench_test.go`) on 2026-12-05: plaintext, at-rest, sealed and e2e
+namespaces compared end to end through the Go client, with the raw output, the `benchstat`
+comparison and what they show.

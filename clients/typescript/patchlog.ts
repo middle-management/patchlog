@@ -65,7 +65,7 @@
 export const VERSION: string = "dev";
 
 /** The version of docs/SPEC.md this client implements: what `GET /` gives as `spec`. */
-export const SPEC = "0.92";
+export const SPEC = "0.94";
 
 /**
  * Compares two dotted versions component by component, as the spec compares them ("0.9" <
@@ -222,6 +222,89 @@ export class InputError extends Error {
     super(`patchlog: ${message}`);
     this.name = "InputError";
   }
+}
+
+/**
+ * Whether a URL may carry a credential whatever the client is configured for (§7 Transport, TOOLS
+ * §11): over https, or over plain http to loopback only (127.0.0.0/8, ::1, localhost). An origin
+ * in `plainHttpOrigins` may too, at an address in its declared network.
+ */
+export function secureURL(url: string | URL): boolean {
+  const u = typeof url === "string" ? new URL(url) : url;
+  if (u.protocol === "https:") return true;
+  if (u.protocol !== "http:") return false;
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (host === "localhost" || host === "::1") return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
+/** An origin credentials may go to over plain http, with its declared network's ranges (§7 Transport). */
+export interface PlainHttpOrigin {
+  /** An http origin in canonical form, e.g. "http://patchlog:8080". */
+  origin: string;
+  /** Its declared network's ranges, CIDR (e.g. "10.244.0.0/16", "fd00::/8") or bare addresses. */
+  ranges: string[];
+}
+
+/** An IP address as bytes (4 or 16), or undefined if `s` isn't one. */
+function parseIP(s: string): Uint8Array | undefined {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (v4) {
+    const b = v4.slice(1).map(Number);
+    if (b.some((x, i) => x > 255 || String(x) !== v4[i + 1])) return undefined;
+    return new Uint8Array(b);
+  }
+  if (!s.includes(":") || s.includes("%")) return undefined;
+  let str = s;
+  const dot = /:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (dot) {
+    const b = parseIP(dot[1]!);
+    if (!b || b.length !== 4) return undefined;
+    str = s.slice(0, -dot[1]!.length) + ((b[0]! << 8) | b[1]!).toString(16) + ":" + ((b[2]! << 8) | b[3]!).toString(16);
+  }
+  const halves = str.split("::");
+  if (halves.length > 2) return undefined;
+  const words = (h: string) => (h === "" ? [] : h.split(":").map((w) => (/^[0-9a-fA-F]{1,4}$/.test(w) ? parseInt(w, 16) : NaN)));
+  const head = words(halves[0]!);
+  const rest = halves.length === 2 ? words(halves[1]!) : [];
+  if (halves.length === 2 && head.length + rest.length > 7) return undefined;
+  const all = halves.length === 2 ? [...head, ...new Array(8 - head.length - rest.length).fill(0), ...rest] : head;
+  if (all.length !== 8 || all.some((w) => Number.isNaN(w))) return undefined;
+  const out = new Uint8Array(16);
+  all.forEach((w, i) => { out[2 * i] = w >> 8; out[2 * i + 1] = w & 0xff; });
+  return out;
+}
+
+/** A parsed range: its address bytes and prefix length. */
+interface Range { ip: Uint8Array; bits: number }
+
+function parseRange(s: string): Range {
+  const [a, b, extra] = s.split("/");
+  const ip = parseIP(a ?? "");
+  if (!ip || extra !== undefined) throw new InputError(`plainHttpOrigins: ${JSON.stringify(s)} is not a CIDR range or an IP address`);
+  const bits = b === undefined ? ip.length * 8 : /^\d{1,3}$/.test(b) ? Number(b) : NaN;
+  if (!(bits >= 0 && bits <= ip.length * 8)) throw new InputError(`plainHttpOrigins: ${JSON.stringify(s)} has a bad prefix length`);
+  for (let i = 0; i < ip.length * 8; i++) {
+    if (i >= bits && (ip[i >> 3]! >> (7 - (i & 7))) & 1) throw new InputError(`plainHttpOrigins: ${JSON.stringify(s)} has host bits set`);
+  }
+  return { ip, bits };
+}
+
+function inRange(ip: Uint8Array, r: Range): boolean {
+  if (ip.length === 16 && r.ip.length === 4 && ip.slice(0, 12).every((x, i) => x === (i < 10 ? 0 : 0xff))) ip = ip.slice(12); // IPv4-mapped
+  if (ip.length !== r.ip.length) return false;
+  for (let i = 0; i < r.bits; i++) {
+    if (((ip[i >> 3]! >> (7 - (i & 7))) & 1) !== ((r.ip[i >> 3]! >> (7 - (i & 7))) & 1)) return false;
+  }
+  return true;
+}
+
+/** Resolves a host name to its addresses, where the runtime can (Node, Bun); undefined elsewhere. */
+async function defaultLookup(host: string): Promise<string[] | undefined> {
+  const p = (globalThis as { process?: { getBuiltinModule?: (m: string) => unknown } }).process;
+  const dns = p?.getBuiltinModule?.("node:dns") as { promises?: { lookup(h: string, o: { all: true }): Promise<{ address: string }[]> } } | undefined;
+  if (!dns?.promises) return undefined;
+  return (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
 }
 
 /**
@@ -1355,6 +1438,17 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Called for each retried request, for logging. */
   onRetry?: (info: { method: string; path: string; attempt: number; delayMs: number; error: unknown }) => void;
+  /**
+   * Origins credentials (`Authorization`, `Source-Authorization`, cookies) may go to over plain
+   * http, each with its declared network's ranges (§7 Transport, TOOLS §11), for a network the
+   * operator protects by other means, such as a cluster network between pods. A request to one goes
+   * only when every address its host resolves to (or the host itself, an IP address) is in its
+   * ranges; where the runtime can't resolve names (a browser), only to an IP address. Never a
+   * default for every host: without it, such a request is refused (`InputError`).
+   */
+  plainHttpOrigins?: PlainHttpOrigin[];
+  /** Resolves a host name for `plainHttpOrigins`. Default: Node's or Bun's `dns.lookup`. */
+  lookup?: (host: string) => Promise<string[]>;
 }
 
 interface RequestSpec {
@@ -1375,6 +1469,12 @@ interface RequestSpec {
   stream?: boolean;
   /** Override the retry policy's attempts. */
   attempts?: number;
+  /** A query string appended as is, after `query` (repeated parameters). */
+  rawQuery?: string;
+  /** Send no grant (requests that ignore it). */
+  noAuth?: boolean;
+  /** fetch's `credentials`, for a request whose cookies matter (`DELETE /edge-grants`). */
+  credentials?: RequestCredentials;
 }
 
 interface Answer {
@@ -1430,7 +1530,11 @@ export class PatchlogClient {
   readonly #verify: boolean;
   readonly #headers: Record<string, string>;
   readonly #onRetry: ClientOptions["onRetry"];
+  readonly #plainOrigins = new Map<string, Range[]>();
+  readonly #lookup: (host: string) => Promise<string[] | undefined>;
   #root: Promise<Root> | undefined;
+  /** The token last sent: when it changes, what was cached under the old one is forgotten. */
+  #lastToken: string | undefined;
   readonly #nonceRequired = new Map<string, { at: number; p: Promise<boolean> }>();
   /** Set once the runtime hides 302s (browsers): head pointers are then read by following them. */
   #hiddenRedirects = false;
@@ -1457,6 +1561,63 @@ export class PatchlogClient {
     this.#verify = opts.verify ?? true;
     this.#headers = opts.headers ?? {};
     this.#onRetry = opts.onRetry;
+    for (const p of opts.plainHttpOrigins ?? []) {
+      let o: URL | undefined;
+      try {
+        o = new URL(p.origin);
+      } catch { /* refused below */ }
+      if (!o || o.protocol !== "http:" || o.origin !== p.origin || p.origin.toLowerCase() !== p.origin) {
+        throw new InputError(`plainHttpOrigins: ${JSON.stringify(p.origin)} is not an http origin in canonical form (§C.3)`);
+      }
+      if (!p.ranges?.length) throw new InputError(`plainHttpOrigins: ${p.origin} needs its declared network's ranges (§7 Transport)`);
+      this.#plainOrigins.set(p.origin, [...(this.#plainOrigins.get(p.origin) ?? []), ...p.ranges.map(parseRange)]);
+    }
+    this.#lookup = opts.lookup ?? defaultLookup;
+  }
+
+  /**
+   * Whether a credential may go to `url` (§7 Transport, TOOLS §11): `secureURL`, or plain http to an
+   * origin of `plainHttpOrigins` at an address in its ranges.
+   */
+  async #credentialsAllowed(url: string): Promise<boolean> {
+    if (secureURL(url)) return true;
+    const u = new URL(url);
+    const ranges = u.protocol === "http:" ? this.#plainOrigins.get(u.origin) : undefined;
+    if (!ranges) return false;
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    let addrs: string[] | undefined = parseIP(host) ? [host] : undefined;
+    if (!addrs) {
+      try {
+        addrs = await this.#lookup(host);
+      } catch {
+        return false;
+      }
+    }
+    if (!addrs?.length) return false;
+    return addrs.every((a) => {
+      const ip = parseIP(a);
+      return ip !== undefined && ranges.some((r) => inRange(ip, r));
+    });
+  }
+
+  /**
+   * Sign-out or account switch (TOOLS §11): withdraws the edge grants of `edgeGrantPrefixes` at this
+   * origin (`DELETE /edge-grants`, best effort: its `Clear-Site-Data` may not apply when called
+   * from another origin), and clears this client's own caches anyway. Give the client no token
+   * afterwards, or the next user's. A token source that returns another token also clears them.
+   */
+  async signOut(opts: { edgeGrantPrefixes?: string[]; signal?: AbortSignal } = {}): Promise<void> {
+    if (opts.edgeGrantPrefixes?.length) {
+      const prefix = opts.edgeGrantPrefixes;
+      await this.#request({ method: "DELETE", path: "/edge-grants", query: {}, rawQuery: prefix.map((p) => "prefix=" + encodeURIComponent(p)).join("&"), ok: [204], attempts: 1, signal: opts.signal, noAuth: true, credentials: "include" }).catch(() => undefined);
+    }
+    this.clearCaches();
+  }
+
+  /** Forgets what this client cached under its grant: which namespaces need a `$nonce`, and `GET /`. */
+  clearCaches(): void {
+    this.#nonceRequired.clear();
+    this.#root = undefined;
   }
 
   // ── transport ──────────────────────────────────────────────────────────────
@@ -1484,8 +1645,14 @@ export class PatchlogClient {
     let url = this.baseUrl + spec.path;
     const q = Object.entries(spec.query ?? {}).filter((e): e is [string, string] => e[1] !== undefined && e[1] !== "");
     if (q.length) url += "?" + new URLSearchParams(q).toString();
+    if (spec.rawQuery) url += (q.length ? "&" : "?") + spec.rawQuery;
     const headers = new Headers(this.#headers);
-    const token = typeof this.#token === "function" ? await this.#token() : this.#token;
+    const token = spec.noAuth ? undefined : typeof this.#token === "function" ? await this.#token() : this.#token;
+    if (!spec.noAuth && token !== this.#lastToken) {
+      // Another user's, or none: nothing cached under the old grant carries over (TOOLS §11).
+      if (this.#lastToken !== undefined) this.clearCaches();
+      this.#lastToken = token;
+    }
     if (token) headers.set("Authorization", `Bearer ${token}`);
     if (this.#author) headers.set("X-Author", this.#author);
     if (spec.contentType) headers.set("Content-Type", spec.contentType);
@@ -1494,6 +1661,11 @@ export class PatchlogClient {
       for (const g of [...this.#sourceAuth, ...(spec.sourceAuthorization ?? [])]) {
         if (g) headers.append("Source-Authorization", `Bearer ${g}`);
       }
+    }
+    if ((headers.has("Authorization") || headers.has("Source-Authorization") || headers.has("Cookie")) && !(await this.#credentialsAllowed(url))) {
+      // A grant goes only over https, to loopback, or to an origin of plainHttpOrigins at an
+      // address in its declared network (§7 Transport, TOOLS §11).
+      throw new InputError(`refusing to send a credential over plain http to ${new URL(url).host}: credentials go only over https, to loopback, or to an origin of plainHttpOrigins at an address in its ranges (§7 Transport)`);
     }
     const timeout = spec.timeoutMs ?? this.#timeoutMs;
     const ctl = new AbortController();
@@ -1512,6 +1684,7 @@ export class PatchlogClient {
           redirect: spec.follow ? "follow" : "manual",
           signal: ctl.signal,
           cache: "no-store",
+          ...(spec.credentials ? { credentials: spec.credentials } : {}),
         });
       } catch (e) {
         if (spec.signal?.aborted) throw spec.signal.reason ?? e;
@@ -1975,16 +2148,20 @@ export class PatchlogClient {
   }
 
   /**
-   * Whether `e` was written by this client's principal: the root sub and kid of the grant it
-   * records (as `GET /ns/{ns}/principal` names them for the client's grant), or, with
-   * authentication disabled, its author. An entry that names neither, as one served sealed,
-   * counts as the client's.
+   * Whether `e` was written by this client's principal, as §7.2's retry lookup judges it
+   * (TOOLS §11, v0.93): the root sub and kid of the grant it records (as
+   * `GET /ns/{ns}/principal` names them for the client's grant), or, while authentication is
+   * disabled, its author. Under grants an entry without a grant is no one's. An entry that
+   * names neither, as one served sealed, counts as the client's.
    */
   async #wroteEntry(ns: string, e: LogEntry, signal?: AbortSignal): Promise<boolean> {
     if (!e.grant && !e.author) return true;
     let sub = "", kid = "";
     if ((await this.root({ signal })).auth === "disabled") {
       sub = this.#author || "anonymous";
+      if (!e.grant) return e.author === sub;
+    } else if (!e.grant) {
+      return false;
     } else if (typeof this.#token === "function" ? await this.#token() : this.#token) {
       const p = await this.principal(ns, { signal });
       sub = p.principal?.id ?? "";

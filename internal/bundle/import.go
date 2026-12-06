@@ -581,6 +581,11 @@ func Import(ctx context.Context, c *client.Client, open Opener, opt ImportOption
 	}
 	im.rep.TargetOrigin = to
 	im.origin = to
+	if to != im.h.Origin && !sig.RecordedOrigin(im.h.Origin) {
+		// Its batches would record it as source.origin, which a
+		// deployment records only https or on loopback (§3.5, v0.94).
+		return nil, fmt.Errorf("import: the bundle's origin %s is plain http on a host that isn't loopback: a deployment records origins https or on loopback only (§3.5)", im.h.Origin)
+	}
 	if to == im.h.Origin {
 		im.local = true
 		im.rep.Notes = append(im.rep.Notes, "the bundle comes from this deployment: batch sources carry no origin, so the server checks source.at against source.ns (§7.5)")

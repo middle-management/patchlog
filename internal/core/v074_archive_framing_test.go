@@ -24,7 +24,7 @@ func TestV074ArchiveEnvelopeFraming(t *testing.T) {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	e, err := Open(Options{Path: pgtest.DB(t), BlobDir: t.TempDir(), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}, KeyStore: ks})
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}, KeyStore: ks})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestV074ArchiveEnvelopeFraming(t *testing.T) {
 	nl := bytes.IndexByte(good, '\n')
 	env, rest := good[:nl], good[nl+1:]
 	read := func(b []byte) ([]byte, error) {
-		r, err := e.ReadArchive(ctx, "enc", "a", bytes.NewReader(b))
+		r, err := e.ArchiveReader(ctx, "enc", "a")(bytes.NewReader(b))
 		if err != nil {
 			return nil, err
 		}

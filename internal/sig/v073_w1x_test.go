@@ -26,3 +26,24 @@ func TestW1XCanonicalOrigin(t *testing.T) {
 		}
 	}
 }
+
+// RecordedOrigin (§3.5, v0.94): origins a deployment records are https or
+// on loopback, in canonical form.
+func TestRecordedOrigin(t *testing.T) {
+	for s, want := range map[string]bool{
+		"https://cms.example":      true,
+		"https://cms.example:8443": true,
+		"http://localhost:8080":    true,
+		"http://127.0.0.1":         true,
+		"http://[::1]:9":           true,
+		"http://cms.example":       false,
+		"http://10.0.0.5:8080":     false,
+		"http://patchlog:8080":     false,
+		"https://CMS.example":      false,
+		"http://localhost:80":      false,
+	} {
+		if RecordedOrigin(s) != want {
+			t.Errorf("RecordedOrigin(%q) = %v", s, !want)
+		}
+	}
+}

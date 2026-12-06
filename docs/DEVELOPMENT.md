@@ -19,7 +19,8 @@ internal/streams     stream proxy: an upstream's streamed response kept as a res
 internal/bundle      bundle format, export and import (§G.4)
 internal/archive     file:// archives for pruning and offline restore (§8.6)
 internal/pgtest      a fresh Postgres database per test (PATCHLOG_TEST_PG)
-internal/testenv     test-suite knobs: the log page size of test servers (PATCHLOG_TEST_LOG_PAGE_SIZE)
+internal/testenv     test-suite knobs: the log page size of test servers (PATCHLOG_TEST_LOG_PAGE_SIZE), their blob store (PATCHLOG_TEST_BLOBS)
+internal/blobstores  opens a blob store from --blob-store/--blob-dir: fsblobs (a directory) or s3blobs (an S3 bucket)
 internal/keystore    master key file and key wrapping for encryption at rest (Addendum E.1)
 internal/seal        JWE sealing, key derivation, HPKE wrapping, $nonce (Addendum E)
 internal/jsonv      I-JSON parsing, JCS canonicalisation, equality
@@ -33,7 +34,7 @@ internal/schemaimport external JSON Schemas into a namespace, refs pinned (schem
 internal/grant      grants, keys, roles and verification (Addendum C)
 internal/core       storage and semantics (gate, batches, branches, purge, prune); schema migrations in migrations/
 internal/dbmigrate  applies a package's schema migrations (mmmigrate), and checks them all
-internal/sqlitedsn  SQLite DSNs: a database path escaped, so the driver opens that file; the file earlier releases opened instead
+internal/sqlitedsn  SQLite DSNs: a database path escaped, so the driver opens that file
 internal/server     HTTP API
 internal/lifecycle  /_health and /_ready, phased graceful shutdown (serve, index, dav)
 internal/cdnpurge   HTTP cache-tag purges to a CDN (--purge-url)
@@ -48,7 +49,9 @@ deploy/varnish      the compose stack's local CDN (Varnish VCL)
 two entries, so every multi-page path runs; each consumer package also has a `TestPagedFlows`
 that runs some of its flows that way (`clienttest.Paged`), and the server package tests paging,
 sealed page bounds and `/heads` byte order directly (with `PATCHLOG_TEST_PG`, also on a database
-whose default collation isn't byte order).
+whose default collation isn't byte order). `PATCHLOG_TEST_BLOBS=s3://bucket?region=…&endpoint=…
+go test ./...` keeps the test servers' blob bytes in S3, a prefix per test; `make test-s3` runs
+that against SeaweedFS in Docker.
 
 ## Schema migrations
 

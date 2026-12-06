@@ -108,8 +108,6 @@ func exporterFor(getenv func(string) string, signal string) (string, error) {
 				return "", fmt.Errorf("OTEL_%s_EXPORTER: only one of otlp and console is supported", signal)
 			}
 			out = e
-		case "logging": // the deprecated name of console
-			out = "console"
 		default:
 			return "", fmt.Errorf("OTEL_%s_EXPORTER: unsupported exporter %q (want otlp, console or none)", signal, e)
 		}

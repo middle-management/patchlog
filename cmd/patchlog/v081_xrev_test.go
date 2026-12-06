@@ -7,8 +7,7 @@ import (
 )
 
 // The e2e help lists the subcommand v0.81 has, seal-status, and not
-// migrate-keyring, which v0.81 removed (run answers it with
-// migrateKeyringRemoved).
+// migrate-keyring, which v0.81 removed.
 func TestV081XrevUsageE2E(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer

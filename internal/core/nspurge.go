@@ -1268,11 +1268,7 @@ func (t *tx) purgeNSNow(n *nsRow, forced bool, author int64) string {
 	// The entry is chained and hashed as any (§3.5): its id is what the
 	// namespace keeps, and what every later request's 410 names.
 	_, nsID := t.appendNS(n, entry, nil, nil, n.configSeq, author)
-	if testLegacyNSPurge {
-		t.legacyPurgedNS(n)
-	} else {
-		t.trimPurgedNS(n, nsID)
-	}
+	t.trimPurgedNS(n, nsID)
 	t.tags = append(t.tags, "ns:"+n.name)
 	t.flushDocs = true
 	return nsID.String()
@@ -1315,29 +1311,6 @@ var purgedNSTrim = []string{
 	`DELETE FROM filtered_served WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
 	`DELETE FROM filtered_views WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
 	`DELETE FROM filtered_view_exps WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
-}
-
-// testLegacyNSPurge, set by the upgrade test of the migration that trims
-// purged namespaces, purges a namespace as the reference did before v0.91
-// (legacyPurgedNS): its rows stay, its content gone.
-var testLegacyNSPurge bool
-
-// legacyPurgedNS is what a namespace purge kept before v0.91: the
-// namespace document chain, its log, and every resource's ids and parent
-// links, without content.
-func (t *tx) legacyPurgedNS(n *nsRow) {
-	for _, q := range []string{
-		`UPDATE revisions SET patches = NULL, size = NULL, digest = NULL WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`DELETE FROM heads WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`DELETE FROM snapshots WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`DELETE FROM e2e_snapshots WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-		`UPDATE resources SET state = 2, keep = NULL WHERE ns = ?`,
-	} {
-		_, err := t.Exec(q, n.id)
-		t.must(err)
-	}
-	_, err := t.Exec(`UPDATE namespaces SET purged = 1 WHERE ns = ?`, n.id)
-	t.must(err)
 }
 
 // trimPurgedNS deletes everything of namespace n but its name and the id

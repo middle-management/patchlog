@@ -36,25 +36,13 @@ func (e *SyntaxError) Error() string {
 	return fmt.Sprintf("invalid JSON at byte %d: %s", e.Offset, e.Msg)
 }
 
-// Parse parses exactly one I-JSON value. It rejects duplicate object keys,
-// lone surrogates, invalid UTF-8, non-finite numbers and integer literals
-// outside ±(2^53−1). It accepts Unicode noncharacters, so stored rows
-// and bundles written before §3.1 refused them still parse;
-// request bodies use ParseInput.
+// Parse parses exactly one I-JSON value (§3.1). It rejects duplicate
+// object keys, lone surrogates, invalid UTF-8, non-finite numbers, integer
+// literals outside ±(2^53−1) and Unicode noncharacters, U+FDD0–U+FDEF and
+// every code point ending in FFFE or FFFF (66 in all), whether written raw
+// in UTF-8 or as a \u escape, a surrogate pair included.
 func Parse(data []byte) (any, error) {
-	return parse(data, false)
-}
-
-// ParseInput parses a request body (§3.1): Parse, also refusing Unicode
-// noncharacters, U+FDD0–U+FDEF and every code point ending in FFFE or FFFF
-// (66 in all), whether written raw in UTF-8 or as a \u escape, a
-// surrogate pair included.
-func ParseInput(data []byte) (any, error) {
-	return parse(data, true)
-}
-
-func parse(data []byte, input bool) (any, error) {
-	p := &parser{b: data, input: input}
+	p := &parser{b: data}
 	p.ws()
 	v, err := p.value(0)
 	if err != nil {
@@ -70,8 +58,6 @@ func parse(data []byte, input bool) (any, error) {
 type parser struct {
 	b []byte
 	i int
-	// input refuses noncharacters (ParseInput).
-	input bool
 }
 
 // Noncharacter reports whether r is a Unicode noncharacter: U+FDD0–U+FDEF,
@@ -300,7 +286,7 @@ func (p *parser) str() (string, error) {
 					}
 					r = utf16.DecodeRune(r, r2)
 				}
-				if p.input && Noncharacter(r) {
+				if Noncharacter(r) {
 					return "", p.err(fmt.Sprintf("noncharacter U+%04X (§3.1)", r))
 				}
 				sb = utf8.AppendRune(sb, r)
@@ -317,7 +303,7 @@ func (p *parser) str() (string, error) {
 			if r == utf8.RuneError && size <= 1 {
 				return "", p.err("invalid UTF-8")
 			}
-			if p.input && Noncharacter(r) {
+			if Noncharacter(r) {
 				return "", p.err(fmt.Sprintf("noncharacter U+%04X (§3.1)", r))
 			}
 			sb = append(sb, p.b[p.i:p.i+size]...)

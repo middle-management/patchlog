@@ -20,7 +20,7 @@ func openPadded(t *testing.T, jwe string, key []byte, kid string, pl seal.PL) (b
 	if err := h.Expect(kid, pl); err != nil {
 		t.Fatalf("header %s: %v", h.Raw, err)
 	}
-	return seal.IsPadded(h, pt), bytes.TrimRight(pt, " ")
+	return seal.Padded(pt), bytes.TrimRight(pt, " ")
 }
 
 // With "encryption": { "pad": true } every JWE of a sealed namespace is

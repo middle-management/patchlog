@@ -1,7 +1,6 @@
 package merge_test
 
 import (
-	"crypto/ecdh"
 	"errors"
 	"testing"
 
@@ -59,7 +58,7 @@ func TestV073P29RebaseReleaseSuccessorReaders(t *testing.T) {
 	if _, err := merge.RebaseRelease(ctx, e.c, opt); !errors.Is(err, merge.ErrReadersDropped) {
 		t.Fatalf("without the reader: %v, want ErrReadersDropped", err)
 	}
-	opt.SuccessorReaders = []*ecdh.PublicKey{reader.PublicKey()}
+	opt.SuccessorReaders = []*seal.PublicKey{reader.PublicKey()}
 	res := must(merge.RebaseRelease(ctx, e.c, opt))
 	if res.Revision == "" || res.Rebases["m"] == nil || !res.Rebases["m"].Switched {
 		t.Fatalf("release rebase %+v", res)

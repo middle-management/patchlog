@@ -16,6 +16,7 @@ import (
 	"github.com/middle-management/patchlog/internal/edge"
 	"github.com/middle-management/patchlog/internal/index"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // V77-02 (v0.77): the index's markers, scope cookies, coverage, exchange
@@ -361,7 +362,7 @@ func TestV077EpochJudgedOnce(t *testing.T) {
 	idxJWK, idxPriv, _ := seal.GenerateRecipient()
 	nss := []string{"e", "e-b", "schemas"}
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", nss, []string{"read", "create", "append", "config", "branch"}, map[string]any{"enc": adminJWK})))
-	ad := ac.E2E(adminPriv)
+	ad := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	sch := must(ac.CreateDoc(ctx, "schemas", "item", pageSchemaWith(map[string]any{"title": map[string]any{"type": "string", "x-index": "text"}})))
 	ref := "/r/schemas/item/rev/" + sch.ID
 	must(ad.InitKeyring(ctx, "e", idxPriv.PublicKey()))
@@ -369,7 +370,7 @@ func TestV077EpochJudgedOnce(t *testing.T) {
 	must(ac.CreateBranch(ctx, "e", client.BranchRequest{Name: "e-b"}))
 	must(ad.InitKeyring(ctx, "e-b", idxPriv.PublicKey()))
 	ic := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "svc:indexer", nss, []string{"read"}, map[string]any{"enc": idxJWK})),
-		client.WithKeyringSenders(adminPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(adminPriv)))
 	x := startSvcWith(t, ic, svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: []string{"e"}, branches: true, untyped: true, now: s.Now},
 		func(o *indexOpts) { o.Recipient = idxPriv })
 	x.caughtUp("e")

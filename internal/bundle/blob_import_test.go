@@ -2,7 +2,6 @@ package bundle_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // upload uploads data as a blob of ns/name and returns its reference.
@@ -285,7 +285,7 @@ func TestSealedBundleBlobs(t *testing.T) {
 	src.create("p", "a", map[string]any{"f": ref})
 	alice := identity(t)
 	var buf bytes.Buffer
-	_, _, err := bundle.Export(ctx, src.c, &buf, bundle.ExportOptions{Select: []string{"p/a"}, Recipients: []*ecdh.PublicKey{alice.PublicKey()}})
+	_, _, err := bundle.Export(ctx, src.c, &buf, bundle.ExportOptions{Select: []string{"p/a"}, Recipients: []*seal.PublicKey{alice.PublicKey()}})
 	noErr(t, err)
 	if bytes.Contains(buf.Bytes(), []byte(base64.RawURLEncoding.EncodeToString(secret)[:24])) {
 		t.Fatal("blob bytes in the sealed bundle")
@@ -323,7 +323,7 @@ func TestBundleSealedNamespaceBlobs(t *testing.T) {
 	}
 	id := identity(t)
 	var buf bytes.Buffer
-	_, _, err = bundle.Export(ctx, src.c, &buf, bundle.ExportOptions{Select: []string{"s"}, Recipients: []*ecdh.PublicKey{id.PublicKey()}})
+	_, _, err = bundle.Export(ctx, src.c, &buf, bundle.ExportOptions{Select: []string{"s"}, Recipients: []*seal.PublicKey{id.PublicKey()}})
 	noErr(t, err)
 	if bytes.Contains(buf.Bytes(), []byte(base64.RawURLEncoding.EncodeToString(secret)[:24])) {
 		t.Fatal("blob bytes in the sealed bundle")
@@ -351,7 +351,7 @@ func TestBundleE2EBlobs(t *testing.T) {
 	src.ns("e", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e"}})
 	reader := identity(t)
 	k := seal.NewKey()
-	kr, err := seal.BuildKeyringV2(reader, "e", 1, k, []*ecdh.PublicKey{reader.PublicKey()})
+	kr, err := seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k, []*seal.PublicKey{reader.PublicKey()})
 	noErr(t, err)
 	krHead := src.create("e", "keyring", kr.Value())
 	upload := func(data string) ([]byte, map[string]any) {

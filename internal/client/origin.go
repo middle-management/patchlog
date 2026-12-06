@@ -134,8 +134,13 @@ func (c *Client) confirmPurge(ctx context.Context, ns, head, method, path string
 		return nil, unconfirmed(err)
 	}
 	// The origin's own client: the same grant and author, and no origin
-	// of its own, so it never confirms again.
-	oc := &Client{base: c.origin, hc: c.hc, bearer: c.bearer, author: c.author}
+	// of its own, so it never confirms again. It sends the grant under
+	// the client's transport rules (§7 Transport, sendChecked): over
+	// https, plain http to loopback, or plain http to an origin of
+	// WithPlainHTTPOrigin at an address in its ranges. An origin it won't
+	// send the grant to can't confirm anything (ErrPlainHTTP): the purge
+	// stays unconfirmed.
+	oc := &Client{base: c.origin, hc: c.hc, bearer: c.bearer, author: c.author, plain: c.plain, ownTransport: c.ownTransport}
 	r, err := oc.do(ctx, "GET", "/ns/"+ns, nil, nil)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

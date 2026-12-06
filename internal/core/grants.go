@@ -18,8 +18,8 @@ import (
 // or, in a local branch, of its bases up to their at, recursively. stored
 // is the non-bearer form (§C.8) of the first token recorded with that id:
 // its authority block, one protobuf SignedBlock in base64url without
-// padding, never a narrowing block. Rows stored before v0.73 hold the
-// whole chain, of which storedGrant keeps the authority block.
+// padding, never a narrowing block. A row stored before v0.73, the whole
+// chain, doesn't parse as one, and reads as no grant (storedGrant).
 //
 // "Recorded by an entry" is read from the namespace log: every entry
 // written on a request stores its grant's id (ns_log.grant_id, grantref.go),
@@ -35,10 +35,8 @@ import (
 // under the epoch key, with pl { ns, grant: gid } (§E.2.2): sealed once,
 // stored in the sealed table and served identically forever. The epoch is
 // the one sealing the namespace's first entry recording it, or the current
-// one for a grant only its bases record. Answers sealed before v0.73 held
-// stored as an array of every SignedBlock: the answer in today's shape is
-// sealed and stored under a key of its own (grantSealKey), in the same
-// epoch, the first time it is read, and served from then on. End-to-end
+// one for a grant only its bases record, stored under grantSealKey.
+// End-to-end
 // namespaces serve it in the clear, as their logs are, but marked Private:
 // Cache-Control private instead of the immutable class (§9), since a grant
 // shows more than a log entry does.
@@ -106,10 +104,10 @@ func (e *Engine) Grant(ctx context.Context, ns, gid string, cred Credentials) (*
 	return out, err
 }
 
-// grantSealKey is the sealed table's key of grant id's sealed answer in
-// the shape of v0.73, stored as one string (§C.3.1). The key the id alone
-// names holds an answer sealed before, with stored an array, which is no
-// longer served.
+// grantSealKey is the sealed table's key of grant id's sealed answer
+// (§C.3.1). The key the id alone names held an answer sealed before v0.73,
+// with stored an array, which is never served: a key of its own keeps
+// such a row from being taken for one.
 func grantSealKey(id ids.ID) string { return id.String() + "/v0.73" }
 
 // grantJob prepares the sealing of grant id as n serves it, under K_n of
@@ -171,7 +169,7 @@ func (t *tx) storedGrant(id ids.ID) (*grant.Grant, bool) {
 		}
 		blocks = plain
 	}
-	g, err := grant.ParseStored(blocks)
+	g, err := grant.ParseStoredBlock(blocks)
 	if err != nil || len(g.Blocks) == 0 || g.ID() != id {
 		return nil, false
 	}

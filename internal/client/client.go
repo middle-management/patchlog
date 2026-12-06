@@ -31,7 +31,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,10 +55,9 @@ type Client struct {
 	bearer string
 	author string
 	keys   *Keys // sealed namespaces (sealed.go)
-	// senders are the keyring senders E2E views open entries from
-	// (WithKeyringSenders, e2e.go), and trusted those among them it
-	// trusts to distribute keys it seals under (WithTrustedKeyringSenders).
-	senders, trusted []*ecdh.PublicKey
+	// keyringSigners are the signing keys E2E views trust to distribute
+	// keys, per namespace (WithTrustedKeyringSigners, e2e.go).
+	keyringSigners trustTable
 	// sourceAuth are grants sent as Source-Authorization on every write
 	// (WithSourceAuthorization).
 	sourceAuth []string
@@ -76,6 +74,15 @@ type Client struct {
 	// origin is where a 410 purged from base is confirmed (WithOrigin,
 	// origin.go), "" where base is taken to be the origin.
 	origin string
+	// plain are the origins credentials may go to over plain http, each
+	// with its declared network's ranges (WithPlainHTTPOrigin, §7
+	// Transport), shared with With copies; ownTransport, that requests go
+	// through the client's own transport, which routes them (not one of
+	// WithHTTPClient's), so that it may send to them.
+	plain        *PlainHTTPOrigins
+	ownTransport bool
+	// optErr is an option's error, which New returns.
+	optErr error
 
 	rootMu sync.Mutex
 	root   *Root // GET /, once fetched
@@ -85,11 +92,14 @@ type Client struct {
 type Option func(*Client)
 
 // WithHTTPClient uses hc for requests. The client is copied and its
-// CheckRedirect replaced, so redirects are never followed.
+// CheckRedirect replaced, so redirects are never followed. Its requests
+// don't go through the client's routing of WithPlainHTTPOrigin's
+// origins, so credentials then go over plain http to loopback only.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(c *Client) {
 		cp := *hc
 		c.hc = &cp
+		c.ownTransport = false
 	}
 }
 
@@ -108,8 +118,9 @@ func WithIdleConns(n int) Option {
 		t.MaxIdleConnsPerHost = n
 		t.MaxIdleConns = max(t.MaxIdleConns, n)
 		cp := *c.hc
-		cp.Transport = telemetry.Transport(t)
+		cp.Transport = c.plain.RoundTripper(telemetry.Transport(t))
 		c.hc = &cp
+		c.ownTransport = true
 	}
 }
 
@@ -159,11 +170,15 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("client: invalid base URL %q", baseURL)
 	}
-	c := &Client{base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Transport: telemetry.Transport(nil)}}
+	c := &Client{base: strings.TrimRight(baseURL, "/"), plain: &PlainHTTPOrigins{}, ownTransport: true}
+	c.hc = &http.Client{Transport: c.plain.RoundTripper(telemetry.Transport(nil))}
 	for _, o := range opts {
 		o(c)
 	}
 	c.normOrigin()
+	if c.optErr != nil {
+		return nil, c.optErr
+	}
 	if c.levels == nil {
 		c.levels = &levelTable{}
 	}
@@ -175,12 +190,13 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 }
 
 // With returns a copy of the client with further options applied, e.g. a
-// different bearer grant. The copy shares the HTTP client.
+// different bearer grant. The copy shares the HTTP client, and the
+// origins of WithPlainHTTPOrigin (which belongs to New).
 func (c *Client) With(opts ...Option) *Client {
 	n := &Client{base: c.base, hc: c.hc, bearer: c.bearer, author: c.author, keys: c.keys, sourceAuth: c.sourceAuth, signer: c.signer, levels: c.levels,
-		unfilteredOnly: c.unfilteredOnly, views: c.views, origin: c.origin,
+		unfilteredOnly: c.unfilteredOnly, views: c.views, origin: c.origin, plain: c.plain, ownTransport: c.ownTransport,
 		// Copied, so options appending to them don't write into c's.
-		senders: append([]*ecdh.PublicKey(nil), c.senders...), trusted: append([]*ecdh.PublicKey(nil), c.trusted...)}
+		keyringSigners: c.keyringSigners.with("", nil)}
 	c.rootMu.Lock()
 	n.root = c.root
 	c.rootMu.Unlock()
@@ -203,17 +219,16 @@ func (c *Client) BaseURL() string { return c.base }
 // Root is the answer of GET /.
 type Root struct {
 	// Spec is the version of the spec the deployment implements (§7),
-	// dotted decimal, e.g. "0.38"; "" for deployments from before v0.37,
-	// which didn't publish it.
+	// dotted decimal, e.g. "0.94".
 	Spec string
 	// Auth is "grants" when the deployment authenticates requests with
 	// grants and "disabled" when it runs with authentication disabled
-	// (§1); "" for deployments from before v0.38, which didn't publish it.
+	// (§1).
 	Auth string
 	// Origin is the deployment's canonical origin (§G.1).
 	Origin string
 	// JWKSURI is where the deployment publishes its operator key history
-	// (§C.4); "" for deployments from before v0.41.
+	// (§C.4).
 	JWKSURI string
 }
 
@@ -251,8 +266,7 @@ func (c *Client) fetchRoot(ctx context.Context) (Root, error) {
 // AuthDisabled reports whether the deployment says, at GET /, that it runs
 // with authentication disabled (§1, §7). Only then do checks that match
 // merge.authors (§F.3, §F.6) match an entry with "grant": null on its
-// author alone; under "grants", and for a deployment that doesn't say
-// (before v0.38), such entries count for no one. Unlike Root, it asks
+// author alone; otherwise such entries count for no one. Unlike Root, it asks
 // every time, so a long-running tool such as the janitor notices when a
 // deployment is restarted with authentication on.
 func (c *Client) AuthDisabled(ctx context.Context) (bool, error) {
@@ -282,7 +296,10 @@ func (c *Client) Principal(ctx context.Context) (sub, kid string, err error) {
 	case c.bearer == "":
 		return "", "", nil
 	}
-	g, err := grant.Decode(c.bearer, 0)
+	// The client's own grant, read for its sub and kid only: one without
+	// aud, as minted before v0.93, is the deployment's to refuse (or to
+	// accept under serve --accept-grants-without-aud-until).
+	g, err := grant.DecodeLimited(c.bearer, grant.Limits{AcceptMissingAud: true})
 	if err != nil {
 		return "", "", fmt.Errorf("client: the bearer grant: %w", err)
 	}
@@ -428,7 +445,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, rq *
 			}
 		}
 	}
-	res, err := c.hc.Do(hr)
+	res, err := c.sendChecked(hr)
 	if err != nil {
 		return nil, err
 	}

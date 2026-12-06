@@ -17,6 +17,7 @@ import (
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v85BaseSealed serves branch z of base s (z's namespace document as
@@ -212,7 +213,7 @@ func TestV085RemoteChainOnlyUpToFork(t *testing.T) {
 			b["origin"], b["chain"] = "https://a.example", []any{"e"}
 		}
 	})
-	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv)
+	x := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv))
 	// Read through: the base's entries fold in the branch.
 	if d := must(x.DocE2E(ctx, "eb", "d", fork)); len(d.Flagged) != 0 || d.Value.(map[string]any)["n"] != 2.0 {
 		t.Fatalf("read-through fold %+v", d)
@@ -246,7 +247,7 @@ func TestV085ReadThroughBaseLevelLowered(t *testing.T) {
 			}
 		})
 		c := v.s.Client(t, client.WithBearer(v.grant), client.WithHTTPClient(&http.Client{Transport: rt}), client.WithExpectedLevel("e", "e2e"))
-		if d, err := c.E2E(v.priv).DocE2E(ctx, "eb", "d", fork); !errors.Is(err, client.ErrLevelLowered) {
+		if d, err := c.E2E(v.priv).WithAdmin(xwingtest.Admin(v.priv)).DocE2E(ctx, "eb", "d", fork); !errors.Is(err, client.ErrLevelLowered) {
 			t.Errorf("the base naming %s where e2e is held: %+v %v", what, d, err)
 		}
 		if c.HeldLevel("e") != "e2e" {

@@ -39,8 +39,7 @@
 //     one line { "ns", "grant", "root", "stored", "key"?: { "kid", "alg",
 //     "pub" } } per grant its history lines reference, before the first
 //     that does. stored is the authority SignedBlock in base64url, one
-//     string, as /grants/{gid} serves it; bundles written before v0.73
-//     carry an array of the token's SignedBlocks, read as its first. Its ns is the namespace whose entry first recorded the
+//     string, as /grants/{gid} serves it. Its ns is the namespace whose entry first recorded the
 //     grant, a name or { origin, ns } like "written", and a grant is one
 //     line per bundle whatever its ns; key is left out when the exporter
 //     could find none. A history line for a revision written in another
@@ -859,41 +858,24 @@ func parseGrantLine(m map[string]any, l *Line, authors bool) (*Line, error) {
 
 // StoredAuthority reads the stored form of a grant (§C.3.1) as a grant
 // line or GET /ns/{ns}/grants/{gid} gives it: the authority SignedBlock,
-// one base64url string without padding. The form before v0.73, an array of
-// the token's SignedBlocks authority first, is read as its first.
+// one base64url string without padding.
 func StoredAuthority(v any) (string, error) {
-	block := func(x any) (string, error) {
-		s, ok := x.(string)
-		if !ok || s == "" {
-			return "", fmt.Errorf("stored must be the authority block, a base64url string")
-		}
-		if _, err := base64.RawURLEncoding.Strict().DecodeString(s); err != nil {
-			return "", fmt.Errorf("stored must be base64url without padding")
-		}
-		return s, nil
-	}
-	arr, legacy := v.([]any)
-	if !legacy {
-		return block(v)
-	}
-	if len(arr) == 0 {
+	s, ok := v.(string)
+	if !ok || s == "" {
 		return "", fmt.Errorf("stored must be the authority block, a base64url string")
 	}
-	for _, x := range arr {
-		if _, err := block(x); err != nil {
-			return "", err
-		}
+	if _, err := base64.RawURLEncoding.Strict().DecodeString(s); err != nil {
+		return "", fmt.Errorf("stored must be base64url without padding")
 	}
-	return arr[0].(string), nil
+	return s, nil
 }
 
 // grantLineAgrees checks a grant line against its root, as §G.4.1 has
 // every reader do: grant is the id of root, text(trunc160(sha256(
 // canonical(root)))), and the stored authority block's grant_block is
 // canonical(root), byte for byte (§C.3.1 Reading grants). A stored block
-// that doesn't decode carries no such string, so it is rejected too; the
-// array form from before v0.73 was read as its first element
-// (StoredAuthority). Neither rule needs the line's key or a signature.
+// that doesn't decode carries no such string, so it is rejected too.
+// Neither rule needs the line's key or a signature.
 //
 // A line that carries a key is also rejected where the key's kid isn't
 // the root block's, or the key doesn't verify the stored block (§G.4.1,
@@ -909,7 +891,7 @@ func grantLineAgrees(g *GrantLine) error {
 	if err != nil {
 		return fmt.Errorf("its stored block has no grant_block to compare with canonical(root) (§G.4.1): %v", err)
 	}
-	// ParseStored read the grant_block string and checked it is canonical,
+	// ParseStoredBlock read the grant_block string and checked it is canonical,
 	// so canonical(Raw) is that string byte for byte.
 	if !bytes.Equal(jsonv.Canonical(gr.Blocks[0].Raw), canon) {
 		return fmt.Errorf("its stored block's grant_block is not canonical(root) (§G.4.1)")

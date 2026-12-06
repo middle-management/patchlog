@@ -12,7 +12,6 @@ package vectors_test
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -59,11 +58,11 @@ type addendumI struct {
 		LastRendering string // the last rendering's bytes, printed since v0.85
 	} `json:"I.16"`
 	I17 struct {
-		Envelope, SHA256, SealedDigest string // the envelope is I.12's
-		KB, PlainDigest                string // K_b in hex; I.20's accepted bundle's digest
-		Headers, Lines                 []string
-		Bytes                          int
-		Padded                         struct {
+		EnvelopeSHA256, SHA256, SealedDigest string // the envelope is I.12's, whose wrapped the spec elides
+		KB, PlainDigest                      string // K_b in hex; I.20's accepted bundle's digest
+		Headers, Lines                       []string
+		Bytes                                int
+		Padded                               struct {
 			Buckets []int
 			Tags    []string
 			Bytes   int
@@ -207,7 +206,7 @@ func TestI15PlanDigests(t *testing.T) {
 	}
 }
 
-// I.16 (TOOLS §H.1): file renderings, through jsonv.ParseInput (a write's
+// I.16 (TOOLS §H.1): file renderings, through jsonv.Parse (a write's
 // parser) and files.Rendering, each by its length and sha-256, as the spec
 // gives them; the exponents through jsonv.FormatNumber, and in the last
 // rendering's own bytes.
@@ -219,7 +218,7 @@ func TestI16Renderings(t *testing.T) {
 	}
 	var last []byte
 	for _, r := range p.Renderings {
-		doc, err := jsonv.ParseInput([]byte(r.Doc))
+		doc, err := jsonv.Parse([]byte(r.Doc))
 		if err != nil {
 			t.Errorf("%s: %v", r.Doc, err)
 			continue
@@ -257,7 +256,7 @@ func TestI18Hostnames(t *testing.T) {
 		t.Fatalf("%d rows in addendum_i.json, want 4", len(rows))
 	}
 	compile := func(format string) *jsv.Schema {
-		s, err := jsv.Compile(map[string]any{"format": format}, "", schema.V073.Options())
+		s, err := jsv.Compile(map[string]any{"format": format}, "", schema.Options())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,7 +273,7 @@ func TestI18Hostnames(t *testing.T) {
 	for _, r := range rows {
 		for _, inst := range r.Instances {
 			n++
-			v, err := jsonv.ParseInput([]byte(inst))
+			v, err := jsonv.Parse([]byte(inst))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -309,10 +308,20 @@ func TestI17SealedBundle(t *testing.T) {
 	if len(p.Lines) != n || len(p.Headers) != n || len(p.Padded.Tags) != n || len(p.Padded.Buckets) != n {
 		t.Fatalf("%d lines, %d headers, %d padded tags and %d buckets in addendum_i.json, want %d of each", len(p.Lines), len(p.Headers), len(p.Padded.Tags), len(p.Padded.Buckets), n)
 	}
-	// The envelope line and the three lines, each followed by 0a.
-	sealed := []byte(p.Envelope + "\n" + strings.Join(p.Lines, "\n") + "\n")
+	// The envelope line, I.12's (v0.93: X-Wing, under I.12's eseed, which
+	// the writer takes through NewBundleWriterWith), and the three lines,
+	// each followed by 0a.
+	kbFixed, err := hex.DecodeString(p.KB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope := i12Envelope(t, kbFixed)
+	if got := sha256Hex([]byte(envelope)); got != p.EnvelopeSHA256 {
+		t.Errorf("the envelope line's sha-256 %s, want %s", got, p.EnvelopeSHA256)
+	}
+	sealed := []byte(envelope + "\n" + strings.Join(p.Lines, "\n") + "\n")
 	if len(sealed) != p.Bytes || sha256Hex(sealed) != p.SHA256 {
-		t.Fatalf("the sealed bundle of addendum_i.json: %d bytes, sha-256 %s; want %d, %s", len(sealed), sha256Hex(sealed), p.Bytes, p.SHA256)
+		t.Errorf("the sealed bundle: %d bytes, sha-256 %s; want %d, %s", len(sealed), sha256Hex(sealed), p.Bytes, p.SHA256)
 	}
 	recipient := x25519(t, seq(0x20))
 	open := func(b []byte) (string, error) {
@@ -354,7 +363,7 @@ func TestI17SealedBundle(t *testing.T) {
 	if hex.EncodeToString(kb) != p.KB {
 		t.Errorf("the envelope wraps K_b %x, want %s", kb, p.KB)
 	}
-	if kid := seal.Thumbprint(recipient.PublicKey()); !strings.Contains(p.Envelope, `"kid":"`+kid+`"`) {
+	if kid := seal.Thumbprint(recipient.PublicKey()); !strings.Contains(envelope, `"kid":"`+kid+`"`) {
 		t.Errorf("the envelope names no recipient %s", kid)
 	}
 	pts := strings.SplitAfter(strings.TrimSuffix(plain, "\n"), "\n")
@@ -365,7 +374,7 @@ func TestI17SealedBundle(t *testing.T) {
 		t.Fatalf("the bundle has %d lines, want %d", len(pts), n)
 	}
 	tag := func(jwe string) string { return jwe[strings.LastIndexByte(jwe, '.')+1:] }
-	padded := p.Envelope + "\n"
+	padded := envelope + "\n"
 	for i, h := range p.Headers {
 		if got := sealLineRaw(t, kb, h, []byte(pts[i])) + "\n"; got != lines[i+1] {
 			t.Errorf("line %d under %s is\n%s\nwant\n%s", i, h, got, lines[i+1])
@@ -390,7 +399,7 @@ func TestI17SealedBundle(t *testing.T) {
 	// The reference's writer pads each line to the same bucket and marks
 	// the same lines (its envelope, K_b and IVs are its own).
 	var own bytes.Buffer
-	w, err := seal.NewBundleWriter(&own, []*ecdh.PublicKey{recipient.PublicKey()})
+	w, err := seal.NewBundleWriter(&own, []*seal.PublicKey{recipient.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -604,17 +613,19 @@ func i14Authority(t *testing.T) string {
 
 // i14Token is I.14's token (SPEC §I.14), as printed.
 const i14Token = `
-EpcCCqoBCgtncmFudF9ibG9jawqMAXsiY2FuIjpbInJlYWQiLCJhcHBlbmQiXSwiZXhwIjoiMjAyNi0xMC0wNVQwMDowMDowMFoiLCJncm91
-cHMiOlsibWF0Y2gtZGVzayJdLCJraWQiOiJvcHMtMjAyNiIsIm5zIjpbIm1hdGNoZXMiXSwicnVsZXMiOltdLCJzdWIiOiJ1c2VyOmJvYiJ9
-GAMiCgoICIAIEgMYgQgSJAgAEiAlQ7kv8QlVEUdq3INp223ckzZloRl43aFATuEGbKlVnRpAWgaUHLoFLrXYHs2MaIetUEXWGK0SK3h0v5xB
-RUsBNE2qQ14tB8LGmoIYtimpZPta1sYSQLSXob_gozBFMAKwBCgBGp8BCjMKI3siY2FuIjpbInJlYWQiXSwidmlhIjoic3ZjOnJlYWRlciJ9
-GAMiCgoICIAIEgMYgggSJAgAEiAXRVO0Vt3fxpCOyrHBAf5qsh4rqgYXeVt9Q6Y0gpk_1RpA8F--Z-0pJdeRlyhAqVvLMmB_GniPzob9JmjQ
-7YO0D3Q2C3CKHXITLKHBjp3DfkQNccX2F8XKmGJl-6o7fmuICSgBIiIKIGBhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5_
+ErMCCsYBCgtncmFudF9ibG9jawqoAXsiYXVkIjoiaHR0cHM6Ly9jbXMuZXhhbXBsZSIsImNhbiI6WyJyZWFkIiwiYXBwZW5kIl0sImV4cCI6
+IjIwMjYtMTAtMDVUMDA6MDA6MDBaIiwiZ3JvdXBzIjpbIm1hdGNoLWRlc2siXSwia2lkIjoib3BzLTIwMjYiLCJucyI6WyJtYXRjaGVzIl0s
+InJ1bGVzIjpbXSwic3ViIjoidXNlcjpib2IifRgDIgoKCAiACBIDGIEIEiQIABIgJUO5L_EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0a
+QHpVvjzO3Pv6Z-W7zULml44xKj_OGUBbiYtnOtL5idGfDm0ijnTumb2KD1exhdEnOUcOQ9e5O0Yxl_l30cGHKQIoARqfAQozCiN7ImNhbiI6
+WyJyZWFkIl0sInZpYSI6InN2YzpyZWFkZXIifRgDIgoKCAiACBIDGIIIEiQIABIgF0VTtFbd38aQjsqxwQH-arIeK6oGF3lbfUOmNIKZP9Ua
+QAD8n9XnadRAQgqFfnd9EBtXkK9TK3aSlADOFexo4qFDIv63pM2GAB1tweZmY5GQN7KB4UQgU3ZnvG1JarhXbQsoASIiCiBgYWJjZGVmZ2hp
+amtsbW5vcHFyc3R1dnd4eXp7fH1-fw
 `
 
 // I.21 (§C.8): Biscuit tokens each breaking one acceptance rule, refused
 // 401 by the reference's decoder (grant.DecodeLimited under a
-// deployment's default bounds) or, where they decode, by grant.Verify in a
+// deployment's default bounds, at the canonical origin
+// https://cms.example) or, where they decode, by grant.Verify in a
 // namespace whose keys are ops-2026 (I.14's root key) and ops-2027 (seed
 // 20 21 … 3f), at a time within I.4's window. I.14's token is the control,
 // accepted there, so a token that fails for an unrelated reason (a line
@@ -641,6 +652,10 @@ func TestI21BiscuitRefusals(t *testing.T) {
 		"The narrowing block is signed with P-256":            "decode",
 		"The authority signature has `S + L` in place of `S`": "verify",
 		"The root block names `kid` `ops-2027`":               "verify",
+		// v0.93: at a deployment whose canonical origin is
+		// https://cms.example (§C.1, §C.2 item 1).
+		"The root block has no `aud`":           "decode",
+		"Its `aud` is `https://other.example`.": "decode",
 	}
 	keys, err := grant.ParseKeys(jsonv.MustParse([]byte(`[{"kid":"ops-2026","alg":"Ed25519","pub":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg","can":["*"]},` +
 		`{"kid":"ops-2027","alg":"Ed25519","pub":"Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc","can":["*"]}]`)))
@@ -648,7 +663,7 @@ func TestI21BiscuitRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := grant.Env{Now: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC), NS: "matches", Keys: keys}
-	lim := grant.Limits{Size: 8192, Rules: 256}
+	lim := grant.Limits{Size: 8192, Rules: 256, Aud: "https://cms.example"}
 	judge := func(tok string) (string, error) {
 		g, err := grant.DecodeLimited(tok, lim)
 		if err != nil {
@@ -664,6 +679,46 @@ func TestI21BiscuitRefusals(t *testing.T) {
 	}
 	if len(toks) != len(stage) {
 		t.Fatalf("%d tokens in addendum_i.json, %d pinned", len(toks), len(stage))
+	}
+	// I.14's token and v0.93's two aud tokens are the reference's own, as
+	// internal/grant mints them with I.14's fixed keys (biscuit.json),
+	// byte for byte.
+	var bf struct {
+		Vectors []struct{ Name, Token string } `json:"vectors"`
+	}
+	if !golden.Load(t, "biscuit", &bf) {
+		t.Fatal("testdata/biscuit.json is missing")
+	}
+	ref := map[string]string{}
+	for _, v := range bf.Vectors {
+		ref[v.Name] = strings.TrimRight(v.Token, "=")
+	}
+	if ref["valid: root block and one narrowing block"] != strings.Join(strings.Fields(i14Token), "") {
+		t.Error("I.14's token isn't the one the reference mints")
+	}
+	// Its revocation ids (§C.4, §I.14): the grant id, and the narrowing
+	// block's.
+	if g14, err := grant.Decode(strings.Join(strings.Fields(i14Token), ""), 0); err != nil {
+		t.Error(err)
+	} else if r := g14.RevocationIDs(); len(r) != 2 || r[0] != i4GrantID || r[1] != "1zzz5eznxbb3ubat2ikg2cjowml37lpzw" {
+		t.Errorf("I.14's revocation ids %v", r)
+	}
+	for prefix, name := range map[string]string{
+		"The root block has no `aud`":           "a root block without aud (v0.92's token)",
+		"Its `aud` is `https://other.example`.": "aud https://other.example",
+	} {
+		found := false
+		for _, tk := range toks {
+			if strings.HasPrefix(tk.Change, prefix) {
+				found = true
+				if tk.Token != ref[name] {
+					t.Errorf("%s: §I.21's token isn't the reference's", prefix)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no token of §I.21 starts %q", prefix)
+		}
 	}
 	for _, tk := range toks {
 		want := ""

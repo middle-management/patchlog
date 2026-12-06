@@ -38,7 +38,7 @@ func TestV049SchemaReadsPublicReferrer(t *testing.T) {
 	for name, bearer := range map[string]string{"none": "", "not naming schemas": og, "malformed": "not-a-grant", "badly signed": stranger} {
 		r := e.get(sRef, bearer)
 		expect(t, r, 200)
-		if cc := r.H.Get("Cache-Control"); cc != "private, max-age=300" {
+		if cc := r.H.Get("Cache-Control"); cc != "private, no-cache" {
 			t.Fatalf("%s: Cache-Control %q", name, cc)
 		}
 	}

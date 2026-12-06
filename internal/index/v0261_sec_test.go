@@ -20,6 +20,7 @@ import (
 	"github.com/middle-management/patchlog/internal/grant"
 	"github.com/middle-management/patchlog/internal/index"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v0261NarrowPR is pr, public, with one document, and an index of it;
@@ -375,7 +376,7 @@ func TestV0261RotationBeforeJudge(t *testing.T) {
 	idxJWK, idxPriv, _ := seal.GenerateRecipient()
 	nss := []string{"e", "e-b", "schemas"}
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", nss, []string{"read", "create", "append", "config", "branch"}, map[string]any{"enc": adminJWK})))
-	ad := ac.E2E(adminPriv)
+	ad := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	sch := must(ac.CreateDoc(ctx, "schemas", "item", pageSchemaWith(map[string]any{"title": map[string]any{"type": "string", "x-index": "text"}})))
 	ref := "/r/schemas/item/rev/" + sch.ID
 	must(ad.InitKeyring(ctx, "e", idxPriv.PublicKey()))
@@ -383,7 +384,7 @@ func TestV0261RotationBeforeJudge(t *testing.T) {
 	must(ac.CreateBranch(ctx, "e", client.BranchRequest{Name: "e-b"}))
 	must(ad.InitKeyring(ctx, "e-b", idxPriv.PublicKey()))
 	ic := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "svc:indexer", nss, []string{"read"}, map[string]any{"enc": idxJWK})),
-		client.WithKeyringSenders(adminPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(adminPriv)))
 	x := startSvcWith(t, ic, svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: []string{"e"}, branches: true, untyped: true, now: s.Now},
 		func(o *indexOpts) { o.Recipient = idxPriv })
 	x.caughtUp("e")
@@ -421,7 +422,7 @@ func TestV0261RotationWhileJudging(t *testing.T) {
 	idxJWK, idxPriv, _ := seal.GenerateRecipient()
 	nss := []string{"e", "e-b", "schemas"}
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", nss, []string{"read", "create", "append", "config", "branch"}, map[string]any{"enc": adminJWK})))
-	ad := ac.E2E(adminPriv)
+	ad := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	sch := must(ac.CreateDoc(ctx, "schemas", "item", pageSchemaWith(map[string]any{"title": map[string]any{"type": "string", "x-index": "text"}})))
 	ref := "/r/schemas/item/rev/" + sch.ID
 	must(ad.InitKeyring(ctx, "e", idxPriv.PublicKey()))
@@ -429,7 +430,7 @@ func TestV0261RotationWhileJudging(t *testing.T) {
 	must(ac.CreateBranch(ctx, "e", client.BranchRequest{Name: "e-b"}))
 	must(ad.InitKeyring(ctx, "e-b", idxPriv.PublicKey()))
 	ic := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "svc:indexer", nss, []string{"read"}, map[string]any{"enc": idxJWK})),
-		client.WithKeyringSenders(adminPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(adminPriv)))
 	x := startSvcWith(t, ic, svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: []string{"e"}, branches: true, untyped: true, now: s.Now},
 		func(o *indexOpts) { o.Recipient = idxPriv })
 	x.caughtUp("e")

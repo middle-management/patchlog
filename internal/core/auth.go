@@ -41,10 +41,6 @@ type viewedBy struct {
 	reader   *actor
 }
 
-// Viewed reports whether cred stands for a request at a view's content
-// URL (ViewCredentials).
-func (c Credentials) Viewed() bool { return c.viewed != nil }
-
 // actor is the authenticated principal of a request in one namespace.
 type actor struct {
 	principal grant.Principal
@@ -113,7 +109,7 @@ func (t *tx) authenticate(nsName string, n *nsRow, cfg *Config, cred Credentials
 	if err != nil {
 		return nil, err
 	}
-	t.e.bearers.put(cred.Bearer, g)
+	t.e.keepGrant(cred.Bearer, g)
 	return a, nil
 }
 
@@ -127,9 +123,11 @@ func (t *tx) decodeGrant(nsName string, cred Credentials) (*grant.Grant, *Error)
 	if cred.Bearer == "" {
 		return nil, apiErr(401, "unauthenticated", "message", "missing grant")
 	}
-	g := t.e.bearers.get(cred.Bearer)
+	g := t.e.cachedGrant(cred.Bearer)
 	if g == nil {
-		g = t.decoded[cred.Bearer]
+		if d := t.decoded[cred.Bearer]; d != nil && t.e.audAccepted(d) {
+			g = d
+		}
 	}
 	if g == nil {
 		var err error
@@ -183,10 +181,11 @@ func (c *grantCache) get(token string) *grant.Grant {
 	return g
 }
 
-// put keeps g, decoded from token, if its signature chain has verified.
-func (c *grantCache) put(token string, g *grant.Grant) {
+// put keeps g, decoded from token, if its signature chain has verified,
+// and reports whether it was newly kept.
+func (c *grantCache) put(token string, g *grant.Grant) bool {
 	if !g.ChainVerified() {
-		return
+		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -194,17 +193,40 @@ func (c *grantCache) put(token string, g *grant.Grant) {
 		c.lru.MaxEntries, c.lru.MaxBytes = defaultGrantCacheEntries, maxGrantCacheBytes
 	}
 	if _, ok := c.lru.Get(token); ok {
-		return
+		return false
 	}
 	c.lru.Put(token, g, len(token))
+	return true
 }
 
 // grantLimits are the deployment's bounds on a bearer, grantSize and
 // rulesPerGrant, both deployment only (§12.2), which every decode of a
-// bearer checks before anything else (§C.8).
+// bearer checks before anything else (§C.8), and its canonical origin,
+// which the root block's aud must be (§C.1, §C.2 item 1).
 func (e *Engine) grantLimits() grant.Limits {
-	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant}
+	return grant.Limits{Size: e.opt.Maximums.GrantSize, Rules: e.opt.Maximums.RulesPerGrant, Aud: e.opt.Origin, AcceptMissingAud: e.audTransitionOn()}
 }
+
+// audAccepted reports whether g, decoded earlier, may still be used for
+// its aud: it carries one, or the transition for grants without one is on
+// (audtransition.go).
+func (e *Engine) audAccepted(g *grant.Grant) bool {
+	return len(g.Blocks) == 0 || g.Blocks[0].HasAud || e.audTransitionOn()
+}
+
+// cachedGrant is the verified grant kept for token, nil for none, or for
+// one without aud once the transition for such grants is over: it is
+// decoded again, and refused (§C.1).
+func (e *Engine) cachedGrant(token string) *grant.Grant {
+	g := e.bearers.get(token)
+	if g == nil || !e.audAccepted(g) {
+		return nil
+	}
+	return g
+}
+
+// keepGrant keeps g, verified, for token (grantCache.put).
+func (e *Engine) keepGrant(token string, g *grant.Grant) { e.bearers.put(token, g) }
 
 // grantLimit is the 413 of a bearer over grantSize or rulesPerGrant (§C.8),
 // nil for any other error. Both are checked as it is decoded, before any
@@ -268,6 +290,13 @@ func (t *tx) verifyGrant(g *grant.Grant, nsName string, n *nsRow, cfg *Config, k
 	if err != nil {
 		return nil, authErr(err)
 	}
+	if !g.Blocks[0].HasAud {
+		// Accepted at decoding only during the transition, whose other
+		// conditions need the verifying key (§C.1, audtransition.go).
+		if err := t.audTransitionAccepts(g, v, nsName, n, keysOverride != nil); err != nil {
+			return nil, err
+		}
+	}
 	a := &actor{principal: v.Principal, verified: v, star: v.StarKey, grant: g, keyRate: v.Key.Rate, attrsSteps: attrsSteps, attrsOver: attrsOver}
 	a.bucketKey = v.Principal.ID + "\x00" + v.Key.Kid
 	a.exchangeKey = v.Principal.ID + "\x00" + keyThumbprint(v.Key.Pub)
@@ -302,7 +331,7 @@ func (t *tx) absentNSOp(nsName string, cred Credentials, operator bool) *Error {
 	if _, err := t.verifyGrant(g, nsName, nil, nil, t.operatorKeys()); err != nil {
 		return err
 	}
-	t.e.bearers.put(cred.Bearer, g)
+	t.e.keepGrant(cred.Bearer, g)
 	return notFound()
 }
 
@@ -751,7 +780,7 @@ func (t *tx) readerCheckURL(n *nsRow, cred Credentials, may func(*actor) bool, k
 		}
 		switch {
 		case err == nil:
-			t.e.bearers.put(cred.Bearer, g)
+			t.e.keepGrant(cred.Bearer, g)
 		case !takesGrant(cfg, kind):
 			// Public content doesn't need the grant: one that is unusable,
 			// or doesn't name the namespace, is ignored (§7).

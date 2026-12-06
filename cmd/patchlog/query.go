@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/telemetry"
 )
 
@@ -31,6 +32,7 @@ type serviceArgs struct {
 	BearerFile string   `arg:"--bearer-file,env:PATCHLOG_BEARER_FILE" placeholder:"FILE" help:"file holding --bearer, so the grant is not in the process arguments or the shell history (exclusive with --bearer)"`
 	Min        []string `arg:"--min,separate" placeholder:"NS:NS_ID" help:"wait until the service has reached this namespace entry (the id a write printed), for reading your own writes; repeatable"`
 	JSON       bool     `arg:"--json" help:"print the answer as served"`
+	credTransportArgs
 }
 
 // serviceClient is the HTTP client of the derived services: redirects are
@@ -40,7 +42,9 @@ var serviceClient = &http.Client{Transport: telemetry.Transport(nil)}
 
 // serviceGet reads path?query at the service at base, following redirects,
 // and returns the answer's body. what names the service in errors.
-func serviceGet(ctx context.Context, what, base, path string, q url.Values, bearer string) ([]byte, error) {
+// plain are the origins the grant may go to over plain http
+// (--plain-http-origin), nil for none.
+func serviceGet(ctx context.Context, what, base, path string, q url.Values, bearer string, plain *client.PlainHTTPOrigins) ([]byte, error) {
 	u := strings.TrimRight(base, "/") + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
@@ -53,7 +57,19 @@ func serviceGet(ctx context.Context, what, base, path string, q url.Values, bear
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	r, err := serviceClient.Do(req)
+	if err := plain.Check(req); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	// Each redirect hop is checked as the first request was: one that
+	// keeps Authorization (same host, another port or scheme) goes only
+	// where a credential may (§7 Transport).
+	hc := &http.Client{Transport: plain.RoundTripper(serviceClient.Transport), CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return plain.Check(next)
+	}}
+	r, err := hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -172,13 +188,17 @@ func (a *searchCmd) exec(ctx context.Context, out, errw io.Writer) error {
 	if err != nil {
 		return err
 	}
+	plain, err := client.ParsePlainHTTPOrigins(a.PlainHTTPOrigin...)
+	if err != nil {
+		return err
+	}
 	at := a.At
 	for first := true; ; first = false {
 		path := "/" + a.NS
 		if at != "" {
 			path += "/at/" + at
 		}
-		b, err := serviceGet(ctx, "index", serviceURL(a.Index), path, q, a.Bearer)
+		b, err := serviceGet(ctx, "index", serviceURL(a.Index), path, q, a.Bearer, plain)
 		if err != nil {
 			return err
 		}

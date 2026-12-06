@@ -17,6 +17,7 @@ import (
 	"github.com/middle-management/patchlog/internal/derived"
 	"github.com/middle-management/patchlog/internal/edge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // refsAllHits lists the hits of a /_refs answer as ns/resource.
@@ -126,7 +127,7 @@ func TestRefsAcrossNamespaces(t *testing.T) {
 	if a2 := h[1].(map[string]any); fmt.Sprint(a2["refs"]) != "[map[path:/trigger ref:"+x+"#t-1]]" {
 		t.Errorf("a2 %v", a2)
 	}
-	if r.header.Get("Cache-Control") != "private, max-age=300" || r.header.Get("CDN-Cache-Control") != "no-store" ||
+	if r.header.Get("Cache-Control") != "private, no-cache" || r.header.Get("CDN-Cache-Control") != "no-store" ||
 		r.header.Get("Cache-Tag") != "idx:pa,idx:pub,r:pa/a1,r:pa/a2,r:pub/p1" || r.header.Get("X-Namespace-Revision") != amyAt {
 		t.Errorf("headers %v", r.header)
 	}
@@ -519,14 +520,14 @@ func TestRefsAcrossSealed(t *testing.T) {
 	doc := map[string]any{"$schema": "/r/schemas/page/rev/" + sch.ID, "related": []any{x}}
 	must(w.CreateDoc(ctx, "plain", "p", doc))
 	must(createNonced(w, "sec", "s", doc))
-	ad := w.E2E(wPriv)
+	ad := w.E2E(wPriv).WithAdmin(xwingtest.Admin(wPriv))
 	must(ad.InitKeyring(ctx, "e", iPriv.PublicKey()))
 	must(ad.InitKeyring(ctx, "e2"))
 	must(ad.CreateDocSealed(ctx, "e", "d", doc))
 	must(ad.CreateDocSealed(ctx, "e2", "d", doc))
 
 	ic := s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "svc:indexer", all[1:], []string{"read"}, map[string]any{"enc": iJWK})), client.WithKeys(client.NewKeys(iPriv)),
-		client.WithKeyringSenders(wPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(wPriv)))
 	opts := svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: all[1:], now: s.Now}
 	withKey := func(o *indexOpts) { o.Recipient = iPriv }
 	idx := startSvcWith(t, ic, opts, withKey)

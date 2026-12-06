@@ -20,7 +20,7 @@ func checkBenchEngine(b *testing.B) (*Engine, string, string) {
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
 	// No read cache: every revision read reads the database.
-	e, err := Open(Options{Path: pgtest.DB(b), BlobDir: b.TempDir(), AuthDisabled: true, RetentionInterval: -1, Limits: lim,
+	e, err := Open(Options{Path: pgtest.DB(b), BlobStore: fileBlobs(b), AuthDisabled: true, RetentionInterval: -1, Limits: lim,
 		LocalRateBuckets: true, ReadCacheBytes: 1})
 	if err != nil {
 		b.Fatal(err)

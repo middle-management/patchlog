@@ -14,8 +14,10 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/pgtest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/server"
 	"github.com/middle-management/patchlog/internal/sqlitedsn"
+	"github.com/middle-management/patchlog/internal/testenv"
 )
 
 // Store compression (core.Options.StoreCompression) applies only to
@@ -32,7 +34,7 @@ func TestStoreCompressionLevels(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "levels.db")
 	ks, err := keystore.New(keystore.Generate())
 	noErr(t, err)
-	e, err := core.Open(core.Options{Path: path, BlobDir: t.TempDir(), Origin: cmsOrigin, AuthDisabled: true, Purger: nopPurger{}, KeyStore: ks,
+	e, err := core.Open(core.Options{Path: path, BlobStore: testenv.FileBlobs(t), Origin: cmsOrigin, AuthDisabled: true, Purger: nopPurger{}, KeyStore: ks,
 		RetentionInterval: -1, StoreCompression: "zstd", StoreCompressMin: 64})
 	noErr(t, err)
 	hs := httptest.NewServer(clienttest.CountPages(server.New(e)))
@@ -49,7 +51,7 @@ func TestStoreCompressionLevels(t *testing.T) {
 	d.ns("e", map[string]any{"read": "grant", "encryption": map[string]any{"level": "e2e", "pad": true}})
 	_, priv, err := seal.GenerateRecipient()
 	noErr(t, err)
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(x.InitKeyring(ctx, "e"))
 
 	body := func(i int) string { return strings.Repeat(fmt.Sprintf("lorem ipsum %d dolor sit amet ", i), 80) }

@@ -7,6 +7,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §7.2, §7.4, §7.5 (v0.39): the client sends gestures on writes and batch
@@ -148,7 +149,7 @@ func TestGesturesE2E(t *testing.T) {
 	jwk, priv, _ := seal.GenerateRecipient()
 	all := []string{"read", "create", "append", "restore", "delete", "config", "branch", "purge", "prune"}
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", []string{"e"}, all, map[string]any{"enc": jwk})))
-	x := ac.E2E(priv)
+	x := ac.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must(x.InitKeyring(ctx, "e"))
 	g := client.NewGesture()
 	w0 := must(x.CreateDocSealed(ctx, "e", "d", map[string]any{"n": 0}, client.WithGesture(g)))

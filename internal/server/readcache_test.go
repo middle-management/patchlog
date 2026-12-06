@@ -217,7 +217,7 @@ func TestReviewLogCacheClasses(t *testing.T) {
 	for _, ns := range []string{"pub", "priv"} {
 		want := "public, max-age=5"
 		if ns == "priv" {
-			want = "private, max-age=5"
+			want = "private, no-cache"
 		}
 		unknown := hashID(t, "", []byte("not in the chain")) // well-formed: a malformed id is 400 (§7)
 		for _, path := range []string{"/ns/" + ns + "/rev/" + unknown, "/ns/" + ns + "/rev/" + unknown + "/heads"} {

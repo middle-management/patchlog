@@ -1,0 +1,606 @@
+goos: linux
+goarch: amd64
+pkg: github.com/middle-management/patchlog/internal/client
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=none-4         	    7245	     83258 ns/op	         1.000 req/op	         9.650 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=none-4         	    8053	     66665 ns/op	         1.000 req/op	         8.397 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=none-4         	    9494	     63491 ns/op	         1.000 req/op	         7.765 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=none-4         	   10000	     64911 ns/op	         1.000 req/op	         7.905 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=none-4         	    8877	     67456 ns/op	         1.000 req/op	         8.364 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=at-rest-4      	    7023	     75401 ns/op	         1.000 req/op	         9.191 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=at-rest-4      	    8976	     67146 ns/op	         1.000 req/op	         8.566 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=at-rest-4      	    8738	     64701 ns/op	         1.000 req/op	         8.032 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=at-rest-4      	    8503	     73771 ns/op	         1.000 req/op	         8.912 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=at-rest-4      	    6320	     80970 ns/op	         1.000 req/op	         9.899 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=sealed-4       	    1234	    585968 ns/op	         1.000 req/op	       434.1 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=sealed-4       	    1056	    582803 ns/op	         1.000 req/op	       433.9 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=sealed-4       	    1005	    643693 ns/op	         1.000 req/op	       476.2 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=sealed-4       	     997	    567358 ns/op	         1.000 req/op	       421.3 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=sealed-4       	     939	    549421 ns/op	         1.000 req/op	       407.0 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=e2e-4          	     414	   1610745 ns/op	         2.000 req/op	      1320 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=e2e-4          	     333	   1543268 ns/op	         2.000 req/op	      1263 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=e2e-4          	     390	   1448276 ns/op	         2.000 req/op	      1181 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=e2e-4          	     445	   1501002 ns/op	         2.000 req/op	      1229 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1/level=e2e-4          	     424	   1389059 ns/op	         2.000 req/op	      1140 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=none-4         	    9668	     82552 ns/op	         1.000 req/op	         9.523 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=none-4         	    6733	     81471 ns/op	         1.000 req/op	         9.270 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=none-4         	    7616	     75326 ns/op	         1.000 req/op	         8.667 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=none-4         	    8972	     62380 ns/op	         1.000 req/op	         7.499 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=none-4         	    8978	     64393 ns/op	         1.000 req/op	         7.790 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=at-rest-4      	    8527	     80028 ns/op	         1.000 req/op	         9.652 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=at-rest-4      	    9492	     67489 ns/op	         1.000 req/op	         8.032 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=at-rest-4      	    7549	     67807 ns/op	         1.000 req/op	         8.204 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=at-rest-4      	    9409	     62282 ns/op	         1.000 req/op	         7.458 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=at-rest-4      	    9332	     60689 ns/op	         1.000 req/op	         7.372 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=sealed-4       	    1255	    497324 ns/op	         1.000 req/op	       367.3 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=sealed-4       	    1173	    543411 ns/op	         1.000 req/op	       404.9 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=sealed-4       	    1304	    518504 ns/op	         1.000 req/op	       385.8 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=sealed-4       	     958	    561129 ns/op	         1.000 req/op	       417.7 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=sealed-4       	     988	    584246 ns/op	         1.000 req/op	       434.8 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=e2e-4          	     361	   1673003 ns/op	         2.000 req/op	      1303 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=e2e-4          	     327	   1567970 ns/op	         2.000 req/op	      1229 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=e2e-4          	     436	   1667325 ns/op	         2.000 req/op	      1308 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=e2e-4          	     384	   1676691 ns/op	         2.000 req/op	      1312 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=8/level=e2e-4          	     352	   1634165 ns/op	         2.000 req/op	      1282 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=none-4        	    6744	    106893 ns/op	         1.000 req/op	        13.98 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=none-4        	    4813	    108229 ns/op	         1.000 req/op	        14.03 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=none-4        	    4562	    117031 ns/op	         1.000 req/op	        15.76 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=none-4        	    5325	     99279 ns/op	         1.000 req/op	        12.71 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=none-4        	    6302	     82828 ns/op	         1.000 req/op	        10.51 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=at-rest-4     	    6508	     83534 ns/op	         1.000 req/op	        10.72 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=at-rest-4     	    7491	     82965 ns/op	         1.000 req/op	        10.66 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=at-rest-4     	    5943	     92073 ns/op	         1.000 req/op	        11.96 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=at-rest-4     	    7258	     81948 ns/op	         1.000 req/op	        10.66 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=at-rest-4     	    7182	    104019 ns/op	         1.000 req/op	        13.21 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=sealed-4      	     768	    654291 ns/op	         1.000 req/op	       468.1 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=sealed-4      	     994	    786138 ns/op	         1.000 req/op	       565.4 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=sealed-4      	     838	    765020 ns/op	         1.000 req/op	       553.4 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=sealed-4      	     700	    728807 ns/op	         1.000 req/op	       524.3 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=sealed-4      	    1150	    531041 ns/op	         1.000 req/op	       385.1 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=e2e-4         	     206	   2637475 ns/op	         2.000 req/op	      1601 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=e2e-4         	     198	   2898945 ns/op	         2.000 req/op	      1791 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=e2e-4         	     210	   3098639 ns/op	         2.000 req/op	      1926 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=e2e-4         	     224	   2905690 ns/op	         2.000 req/op	      1801 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=64/level=e2e-4         	     199	   2703300 ns/op	         2.000 req/op	      1633 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=none-4       	    4806	    119772 ns/op	         1.000 req/op	        18.07 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=none-4       	    4891	    130107 ns/op	         1.000 req/op	        20.83 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=none-4       	    4352	    128739 ns/op	         1.000 req/op	        20.65 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=none-4       	    4676	    129273 ns/op	         1.000 req/op	        20.64 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=none-4       	    4995	    118556 ns/op	         1.000 req/op	        17.92 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=at-rest-4    	    4824	    113103 ns/op	         1.000 req/op	        16.78 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=at-rest-4    	    5005	    118100 ns/op	         1.000 req/op	        17.56 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=at-rest-4    	    5001	    116462 ns/op	         1.000 req/op	        17.51 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=at-rest-4    	    4849	    123088 ns/op	         1.000 req/op	        19.25 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=at-rest-4    	    4153	    128517 ns/op	         1.000 req/op	        20.77 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=sealed-4     	    1093	    614496 ns/op	         1.000 req/op	       421.8 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=sealed-4     	     870	    786035 ns/op	         1.000 req/op	       540.1 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=sealed-4     	     808	    790907 ns/op	         1.000 req/op	       551.8 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=sealed-4     	     690	    931948 ns/op	         1.000 req/op	       646.3 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=sealed-4     	     674	    939822 ns/op	         1.000 req/op	       652.0 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=e2e-4        	      66	  10805555 ns/op	         2.000 req/op	      4814 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=e2e-4        	      67	   9737273 ns/op	         2.000 req/op	      4099 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=e2e-4        	      69	   8205688 ns/op	         2.000 req/op	      3481 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=e2e-4        	      90	   7491779 ns/op	         2.000 req/op	      3079 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=256/level=e2e-4        	      86	   7361085 ns/op	         2.000 req/op	      2951 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=none-4      	    1966	    358990 ns/op	         1.000 req/op	        37.52 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=none-4      	    2017	    302438 ns/op	         1.000 req/op	        28.91 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=none-4      	    1711	    341798 ns/op	         1.000 req/op	        33.70 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=none-4      	    2119	    351466 ns/op	         1.000 req/op	        36.33 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=none-4      	    1576	    363916 ns/op	         1.000 req/op	        39.30 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=at-rest-4   	    1861	    297900 ns/op	         1.000 req/op	        27.77 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=at-rest-4   	    2229	    305513 ns/op	         1.000 req/op	        30.36 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=at-rest-4   	    2415	    295087 ns/op	         1.000 req/op	        30.30 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=at-rest-4   	    1684	    315685 ns/op	         1.000 req/op	        31.83 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=at-rest-4   	    2053	    337353 ns/op	         1.000 req/op	        36.30 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=sealed-4    	     727	    959452 ns/op	         1.000 req/op	       558.2 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=sealed-4    	     658	   1044368 ns/op	         1.000 req/op	       608.4 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=sealed-4    	     537	   1109098 ns/op	         1.000 req/op	       661.3 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=sealed-4    	     561	   1198088 ns/op	         1.000 req/op	       714.5 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=sealed-4    	     688	    913737 ns/op	         1.000 req/op	       528.2 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=e2e-4       	      12	  47042565 ns/op	         3.000 req/op	     10085 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=e2e-4       	      12	  45598597 ns/op	         3.000 req/op	      9043 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=e2e-4       	      12	  46590468 ns/op	         3.000 req/op	      9529 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=e2e-4       	      14	  42832076 ns/op	         3.000 req/op	      8828 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-warm/depth=1024/level=e2e-4       	      13	  45923017 ns/op	         3.000 req/op	      9583 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=none-4         	    4566	    127135 ns/op	         1.000 req/op	        14.11 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=none-4         	    6194	    128596 ns/op	         1.000 req/op	        14.11 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=none-4         	    3382	    151952 ns/op	         1.000 req/op	        16.60 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=none-4         	    4749	    135863 ns/op	         1.000 req/op	        14.38 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=none-4         	    5136	    149169 ns/op	         1.000 req/op	        16.33 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=at-rest-4      	    4928	    124819 ns/op	         1.000 req/op	        13.20 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=at-rest-4      	    5526	    125832 ns/op	         1.000 req/op	        13.28 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=at-rest-4      	    4608	    126926 ns/op	         1.000 req/op	        13.26 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=at-rest-4      	    4951	    132189 ns/op	         1.000 req/op	        13.94 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=at-rest-4      	    4719	    134246 ns/op	         1.000 req/op	        13.87 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=sealed-4       	     762	    868278 ns/op	         1.000 req/op	       641.7 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=sealed-4       	     687	    941044 ns/op	         1.000 req/op	       695.8 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=sealed-4       	     656	    853648 ns/op	         1.000 req/op	       632.0 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=sealed-4       	     685	    814965 ns/op	         1.000 req/op	       606.1 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=sealed-4       	     757	    886013 ns/op	         1.000 req/op	       657.8 server-µs/op	      1926 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=e2e-4          	     273	   2309952 ns/op	         2.000 req/op	      1864 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=e2e-4          	     337	   1876659 ns/op	         2.000 req/op	      1500 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=e2e-4          	     252	   2302964 ns/op	         2.000 req/op	      1860 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=e2e-4          	     262	   2160039 ns/op	         2.000 req/op	      1736 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1/level=e2e-4          	     283	   1973609 ns/op	         2.000 req/op	      1592 server-µs/op	      2166 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=none-4         	    5098	    129702 ns/op	         1.000 req/op	        13.58 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=none-4         	    3794	    140106 ns/op	         1.000 req/op	        15.53 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=none-4         	    4641	    146447 ns/op	         1.000 req/op	        15.41 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=none-4         	    4377	    150186 ns/op	         1.000 req/op	        16.52 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=none-4         	    4214	    131140 ns/op	         1.000 req/op	        14.23 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=at-rest-4      	    4912	    131448 ns/op	         1.000 req/op	        14.37 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=at-rest-4      	    5362	    135323 ns/op	         1.000 req/op	        14.95 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=at-rest-4      	    4717	    138802 ns/op	         1.000 req/op	        15.50 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=at-rest-4      	    5383	    127096 ns/op	         1.000 req/op	        13.99 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=at-rest-4      	    5323	    135472 ns/op	         1.000 req/op	        15.21 server-µs/op	      1388 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=sealed-4       	     723	    833209 ns/op	         1.000 req/op	       622.9 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=sealed-4       	     688	    765861 ns/op	         1.000 req/op	       573.1 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=sealed-4       	     844	    739739 ns/op	         1.000 req/op	       552.2 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=sealed-4       	     744	    849510 ns/op	         1.000 req/op	       625.3 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=sealed-4       	     675	    821729 ns/op	         1.000 req/op	       613.7 server-µs/op	      2057 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=e2e-4          	     318	   2167466 ns/op	         2.000 req/op	      1675 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=e2e-4          	     262	   2013488 ns/op	         2.000 req/op	      1556 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=e2e-4          	     312	   2076142 ns/op	         2.000 req/op	      1603 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=e2e-4          	     260	   2123723 ns/op	         2.000 req/op	      1639 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=8/level=e2e-4          	     291	   1976420 ns/op	         2.000 req/op	      1519 server-µs/op	      5295 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=none-4        	    4052	    159436 ns/op	         1.000 req/op	        19.83 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=none-4        	    3840	    139336 ns/op	         1.000 req/op	        17.60 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=none-4        	    4236	    141598 ns/op	         1.000 req/op	        17.98 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=none-4        	    4101	    151377 ns/op	         1.000 req/op	        19.33 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=none-4        	    3930	    152310 ns/op	         1.000 req/op	        19.25 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=at-rest-4     	    3885	    129218 ns/op	         1.000 req/op	        16.02 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=at-rest-4     	    5163	    129688 ns/op	         1.000 req/op	        15.78 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=at-rest-4     	    4381	    139758 ns/op	         1.000 req/op	        17.51 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=at-rest-4     	    4209	    147382 ns/op	         1.000 req/op	        18.29 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=at-rest-4     	    4389	    141522 ns/op	         1.000 req/op	        17.71 server-µs/op	      2280 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=sealed-4      	     826	    886994 ns/op	         1.000 req/op	       648.8 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=sealed-4      	     550	    914591 ns/op	         1.000 req/op	       661.2 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=sealed-4      	     642	    835233 ns/op	         1.000 req/op	       609.2 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=sealed-4      	     711	    864834 ns/op	         1.000 req/op	       629.2 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=sealed-4      	     685	    843662 ns/op	         1.000 req/op	       615.7 server-µs/op	      3248 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=e2e-4         	     145	   4419918 ns/op	         2.000 req/op	      2680 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=e2e-4         	     133	   4567718 ns/op	         2.000 req/op	      2803 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=e2e-4         	     132	   4147816 ns/op	         2.000 req/op	      2492 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=e2e-4         	     134	   4472355 ns/op	         2.000 req/op	      2730 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=64/level=e2e-4         	     138	   3733858 ns/op	         2.000 req/op	      2208 server-µs/op	     30617 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=none-4       	    2553	    205014 ns/op	         1.000 req/op	        35.35 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=none-4       	    2943	    222283 ns/op	         1.000 req/op	        39.49 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=none-4       	    2792	    215045 ns/op	         1.000 req/op	        37.80 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=none-4       	    2916	    199975 ns/op	         1.000 req/op	        34.44 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=none-4       	    2929	    261600 ns/op	         1.000 req/op	        46.37 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=at-rest-4    	    2337	    342451 ns/op	         1.000 req/op	        59.88 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=at-rest-4    	    2548	    267603 ns/op	         1.000 req/op	        47.00 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=at-rest-4    	    2484	    257993 ns/op	         1.000 req/op	        44.76 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=at-rest-4    	    2755	    225229 ns/op	         1.000 req/op	        39.36 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=at-rest-4    	    2835	    183752 ns/op	         1.000 req/op	        31.97 server-µs/op	      5664 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=sealed-4     	     691	    952816 ns/op	         1.000 req/op	       662.2 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=sealed-4     	     657	    803061 ns/op	         1.000 req/op	       564.1 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=sealed-4     	     691	    818481 ns/op	         1.000 req/op	       576.9 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=sealed-4     	     752	   1056657 ns/op	         1.000 req/op	       741.2 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=sealed-4     	     589	    944628 ns/op	         1.000 req/op	       658.5 server-µs/op	      7761 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=e2e-4        	      55	  10043799 ns/op	         2.000 req/op	      3885 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=e2e-4        	      62	  10261781 ns/op	         2.000 req/op	      4103 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=e2e-4        	      56	   9667355 ns/op	         2.000 req/op	      3693 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=e2e-4        	      64	   9478567 ns/op	         2.000 req/op	      3681 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=256/level=e2e-4        	      54	  10998353 ns/op	         2.000 req/op	      4496 server-µs/op	    117969 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=none-4      	    1398	    414447 ns/op	         1.000 req/op	        45.47 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=none-4      	    1388	    402708 ns/op	         1.000 req/op	        44.73 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=none-4      	    1464	    408268 ns/op	         1.000 req/op	        44.35 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=none-4      	    1170	    452090 ns/op	         1.000 req/op	        49.50 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=none-4      	    1351	    407253 ns/op	         1.000 req/op	        44.21 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=at-rest-4   	    1318	    394566 ns/op	         1.000 req/op	        43.59 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=at-rest-4   	    1642	    364318 ns/op	         1.000 req/op	        39.92 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=at-rest-4   	    1431	    437282 ns/op	         1.000 req/op	        50.52 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=at-rest-4   	    1399	    446114 ns/op	         1.000 req/op	        50.58 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=at-rest-4   	    1358	    406585 ns/op	         1.000 req/op	        45.69 server-µs/op	     19536 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=sealed-4    	      79	   6688861 ns/op	         1.000 req/op	      6045 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=sealed-4    	      90	   6658093 ns/op	         1.000 req/op	      6128 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=sealed-4    	      82	   6485599 ns/op	         1.000 req/op	      5930 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=sealed-4    	      93	   6753357 ns/op	         1.000 req/op	      6157 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=sealed-4    	      92	   6795555 ns/op	         1.000 req/op	      6165 server-µs/op	     26258 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=e2e-4       	      12	  54156955 ns/op	         3.000 req/op	     11451 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=e2e-4       	      10	  52535358 ns/op	         3.000 req/op	     10951 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=e2e-4       	      10	  51482388 ns/op	         3.000 req/op	     10816 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=e2e-4       	      10	  57661007 ns/op	         3.000 req/op	     11842 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=depth/op=read-cold/depth=1024/level=e2e-4       	      10	  53428568 ns/op	         3.000 req/op	     10667 server-µs/op	    468506 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=none-4             	     283	   2418549 ns/op	         1.000 req/op	      2268 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=none-4             	     244	   2274646 ns/op	         1.000 req/op	      2134 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=none-4             	     255	   2587784 ns/op	         1.000 req/op	      2427 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=none-4             	     235	   2603096 ns/op	         1.000 req/op	      2426 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=none-4             	     272	   2413896 ns/op	         1.000 req/op	      2263 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=at-rest-4          	     240	   2705894 ns/op	         1.000 req/op	      2547 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=at-rest-4          	     152	   3814863 ns/op	         1.000 req/op	      3585 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=at-rest-4          	     158	   3207007 ns/op	         1.000 req/op	      3012 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=at-rest-4          	     169	   3587550 ns/op	         1.000 req/op	      3362 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=at-rest-4          	     135	   4587858 ns/op	         1.000 req/op	      4331 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=sealed-4           	     127	   4484592 ns/op	         1.000 req/op	      4268 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=sealed-4           	     116	   4742652 ns/op	         1.000 req/op	      4516 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=sealed-4           	     126	   4774507 ns/op	         1.000 req/op	      4551 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=sealed-4           	     138	   4351078 ns/op	         1.000 req/op	      4135 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=sealed-4           	     112	   4472884 ns/op	         1.000 req/op	      4271 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=e2e-4              	     115	   4451749 ns/op	         4.000 req/op	      3879 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=e2e-4              	     105	   5141168 ns/op	         4.000 req/op	      4473 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=e2e-4              	     102	   5764582 ns/op	         4.000 req/op	      5059 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=e2e-4              	      92	   5688005 ns/op	         4.000 req/op	      4953 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=1K/level=e2e-4              	     115	   4658770 ns/op	         4.000 req/op	      4095 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=none-4          	    6363	     86766 ns/op	         1.000 req/op	        17.51 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=none-4          	    6624	     91413 ns/op	         1.000 req/op	        17.78 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=none-4          	    6741	     95170 ns/op	         1.000 req/op	        18.24 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=none-4          	    5654	    115970 ns/op	         1.000 req/op	        21.78 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=none-4          	    4478	    127892 ns/op	         1.000 req/op	        24.12 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=at-rest-4       	    2998	    169003 ns/op	         1.000 req/op	        32.03 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=at-rest-4       	    4510	    119637 ns/op	         1.000 req/op	        23.11 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=at-rest-4       	    5404	    111139 ns/op	         1.000 req/op	        21.19 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=at-rest-4       	    4626	    125664 ns/op	         1.000 req/op	        24.50 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=at-rest-4       	    4848	    126255 ns/op	         1.000 req/op	        24.60 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=sealed-4        	     619	    929711 ns/op	         1.000 req/op	       710.3 server-µs/op	      1930 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=sealed-4        	     614	    818794 ns/op	         1.000 req/op	       626.6 server-µs/op	      1930 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=sealed-4        	     802	    727030 ns/op	         1.000 req/op	       551.8 server-µs/op	      1930 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=sealed-4        	     889	    755888 ns/op	         1.000 req/op	       583.3 server-µs/op	      1930 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=sealed-4        	     859	    695138 ns/op	         1.000 req/op	       536.3 server-µs/op	      1930 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=e2e-4           	     363	   1624041 ns/op	         2.000 req/op	      1340 server-µs/op	      2170 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=e2e-4           	     314	   1903023 ns/op	         2.000 req/op	      1562 server-µs/op	      2170 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=e2e-4           	     384	   1658449 ns/op	         2.000 req/op	      1366 server-µs/op	      2170 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=e2e-4           	     300	   2052930 ns/op	         2.000 req/op	      1681 server-µs/op	      2170 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=1K/level=e2e-4           	     222	   2257497 ns/op	         2.000 req/op	      1851 server-µs/op	      2170 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=none-4         	     560	    998523 ns/op	         1.000 req/op	       751.8 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=none-4         	     600	    982332 ns/op	         1.000 req/op	       734.7 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=none-4         	     794	    680784 ns/op	         1.000 req/op	       505.8 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=none-4         	     789	    672259 ns/op	         1.000 req/op	       499.7 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=none-4         	     786	    825134 ns/op	         1.000 req/op	       618.2 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=at-rest-4      	     519	   1041011 ns/op	         1.000 req/op	       787.2 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=at-rest-4      	     722	    752593 ns/op	         1.000 req/op	       562.9 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=at-rest-4      	     795	    939871 ns/op	         1.000 req/op	       704.3 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=at-rest-4      	     698	    868184 ns/op	         1.000 req/op	       647.9 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=at-rest-4      	     672	    972141 ns/op	         1.000 req/op	       730.3 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=sealed-4       	     218	   2365702 ns/op	         1.005 req/op	      2139 server-µs/op	      1933 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=sealed-4       	     282	   2112109 ns/op	         1.004 req/op	      1914 server-µs/op	      1932 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=sealed-4       	     255	   2160075 ns/op	         1.004 req/op	      1960 server-µs/op	      1932 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=sealed-4       	     264	   2812299 ns/op	         1.004 req/op	      2548 server-µs/op	      1932 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=sealed-4       	     150	   3638728 ns/op	         1.007 req/op	      3332 server-µs/op	      1933 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=e2e-4          	      98	   6502874 ns/op	         5.010 req/op	      5308 server-µs/op	      2453 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=e2e-4          	     110	   4837686 ns/op	         5.009 req/op	      3947 server-µs/op	      2453 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=e2e-4          	     142	   3847940 ns/op	         5.007 req/op	      3127 server-µs/op	      2453 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=e2e-4          	     140	   4341599 ns/op	         5.007 req/op	      3480 server-µs/op	      2453 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=1K/level=e2e-4          	     123	   4495467 ns/op	         5.008 req/op	      3632 server-µs/op	      2453 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=none-4            	     141	   4425040 ns/op	         1.000 req/op	      4100 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=none-4            	     180	   3529165 ns/op	         1.000 req/op	      3271 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=none-4            	     146	   4815284 ns/op	         1.000 req/op	      4487 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=none-4            	     165	   3739678 ns/op	         1.000 req/op	      3475 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=none-4            	     162	   3088613 ns/op	         1.000 req/op	      2868 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=at-rest-4         	     177	   3410554 ns/op	         1.000 req/op	      3168 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=at-rest-4         	     181	   3012053 ns/op	         1.000 req/op	      2803 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=at-rest-4         	     184	   2977624 ns/op	         1.000 req/op	      2767 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=at-rest-4         	     158	   3242685 ns/op	         1.000 req/op	      3018 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=at-rest-4         	     178	   3252776 ns/op	         1.000 req/op	      3024 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=sealed-4          	     151	   3643069 ns/op	         1.000 req/op	      3419 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=sealed-4          	     138	   3806154 ns/op	         1.000 req/op	      3588 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=sealed-4          	     152	   4336944 ns/op	         1.000 req/op	      4079 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=sealed-4          	     130	   4082995 ns/op	         1.000 req/op	      3854 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=sealed-4          	     154	   4085644 ns/op	         1.000 req/op	      3853 server-µs/op	     16731 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=e2e-4             	     117	   5482575 ns/op	         4.000 req/op	      4699 server-µs/op	     22425 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=e2e-4             	      94	   6037692 ns/op	         4.000 req/op	      5210 server-µs/op	     22425 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=e2e-4             	      96	   5612214 ns/op	         4.000 req/op	      4794 server-µs/op	     22425 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=e2e-4             	     112	   5271432 ns/op	         4.000 req/op	      4524 server-µs/op	     22425 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=16K/level=e2e-4             	     117	   4939616 ns/op	         4.000 req/op	      4238 server-µs/op	     22425 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=none-4         	    2876	    195435 ns/op	         1.000 req/op	        54.47 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=none-4         	    3153	    177857 ns/op	         1.000 req/op	        46.30 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=none-4         	    3052	    171850 ns/op	         1.000 req/op	        47.94 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=none-4         	    2966	    172064 ns/op	         1.000 req/op	        47.48 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=none-4         	    2876	    181759 ns/op	         1.000 req/op	        50.27 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=at-rest-4      	    2974	    171227 ns/op	         1.000 req/op	        44.72 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=at-rest-4      	    2760	    217223 ns/op	         1.000 req/op	        58.37 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=at-rest-4      	    2324	    235652 ns/op	         1.000 req/op	        62.10 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=at-rest-4      	    2002	    271867 ns/op	         1.000 req/op	        73.94 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=at-rest-4      	    1930	    288879 ns/op	         1.000 req/op	        76.36 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=sealed-4       	     423	   1498532 ns/op	         1.000 req/op	      1081 server-µs/op	     22262 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=sealed-4       	     400	   1309163 ns/op	         1.000 req/op	       913.6 server-µs/op	     22262 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=sealed-4       	     452	   1190607 ns/op	         1.000 req/op	       848.4 server-µs/op	     22262 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=sealed-4       	     406	   1319152 ns/op	         1.000 req/op	       926.0 server-µs/op	     22262 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=sealed-4       	     361	   1519355 ns/op	         1.000 req/op	      1076 server-µs/op	     22262 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=e2e-4          	     180	   3238156 ns/op	         2.000 req/op	      2562 server-µs/op	     22501 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=e2e-4          	     208	   2915181 ns/op	         2.000 req/op	      2298 server-µs/op	     22501 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=e2e-4          	     219	   2784895 ns/op	         2.000 req/op	      2182 server-µs/op	     22501 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=e2e-4          	     176	   3454290 ns/op	         2.000 req/op	      2730 server-µs/op	     22501 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=16K/level=e2e-4          	     200	   2645885 ns/op	         2.000 req/op	      2084 server-µs/op	     22501 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=none-4        	     631	   1044098 ns/op	         1.000 req/op	       820.1 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=none-4        	     645	    989036 ns/op	         1.000 req/op	       779.6 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=none-4        	     556	    931288 ns/op	         1.000 req/op	       730.3 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=none-4        	     499	   1468570 ns/op	         1.000 req/op	      1198 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=none-4        	     564	   1093438 ns/op	         1.000 req/op	       865.0 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=at-rest-4     	     567	    986629 ns/op	         1.000 req/op	       775.6 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=at-rest-4     	     567	    979466 ns/op	         1.000 req/op	       779.7 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=at-rest-4     	     554	   1043209 ns/op	         1.000 req/op	       825.2 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=at-rest-4     	     475	   1194839 ns/op	         1.000 req/op	       946.1 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=at-rest-4     	     474	   1250915 ns/op	         1.000 req/op	       998.7 server-µs/op	     16537 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=sealed-4      	     165	   3651639 ns/op	         1.006 req/op	      3315 server-µs/op	     22263 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=sealed-4      	     133	   4174222 ns/op	         1.008 req/op	      3776 server-µs/op	     22263 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=sealed-4      	     132	   4023399 ns/op	         1.008 req/op	      3677 server-µs/op	     22263 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=sealed-4      	     208	   2870533 ns/op	         1.005 req/op	      2607 server-µs/op	     22263 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=sealed-4      	     189	   3019232 ns/op	         1.005 req/op	      2767 server-µs/op	     22263 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=e2e-4         	     132	   5280201 ns/op	         5.008 req/op	      3991 server-µs/op	     22782 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=e2e-4         	     117	   4411244 ns/op	         5.009 req/op	      3496 server-µs/op	     22782 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=e2e-4         	     126	   4797787 ns/op	         5.008 req/op	      3820 server-µs/op	     22782 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=e2e-4         	     124	   4313689 ns/op	         5.008 req/op	      3410 server-µs/op	     22782 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=16K/level=e2e-4         	     111	   6842171 ns/op	         5.009 req/op	      5436 server-µs/op	     22782 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=none-4           	      63	   8816371 ns/op	         1.000 req/op	      7915 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=none-4           	      61	   9031212 ns/op	         1.000 req/op	      8190 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=none-4           	      62	   8347823 ns/op	         1.000 req/op	      7578 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=none-4           	      72	   8163839 ns/op	         1.000 req/op	      7319 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=none-4           	      61	   8735200 ns/op	         1.000 req/op	      7947 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=at-rest-4        	      60	  10774287 ns/op	         1.000 req/op	      9872 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=at-rest-4        	      66	  10009198 ns/op	         1.000 req/op	      9127 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=at-rest-4        	      68	   8369554 ns/op	         1.000 req/op	      7629 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=at-rest-4        	      67	   7830107 ns/op	         1.000 req/op	      7117 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=at-rest-4        	      82	   6763331 ns/op	         1.000 req/op	      6167 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=sealed-4         	      62	   8883406 ns/op	         1.000 req/op	      8030 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=sealed-4         	      68	  10996939 ns/op	         1.000 req/op	     10219 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=sealed-4         	      60	   9670772 ns/op	         1.000 req/op	      8927 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=sealed-4         	      68	   9116634 ns/op	         1.000 req/op	      8408 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=sealed-4         	      82	   7048374 ns/op	         1.000 req/op	      6445 server-µs/op	    131479 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=e2e-4            	      50	  11134837 ns/op	         4.000 req/op	      8581 server-µs/op	    175422 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=e2e-4            	      49	  12006929 ns/op	         4.000 req/op	      9272 server-µs/op	    175422 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=e2e-4            	      51	  10474119 ns/op	         4.000 req/op	      8043 server-µs/op	    175422 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=e2e-4            	      44	  11930006 ns/op	         4.000 req/op	      9262 server-µs/op	    175422 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=128K/level=e2e-4            	      51	  10809417 ns/op	         4.000 req/op	      8391 server-µs/op	    175422 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=none-4        	     554	    930046 ns/op	         1.000 req/op	       196.3 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=none-4        	     687	    760687 ns/op	         1.000 req/op	       148.4 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=none-4        	     784	    643412 ns/op	         1.000 req/op	       129.1 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=none-4        	     763	    676611 ns/op	         1.000 req/op	       132.4 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=none-4        	     736	    763148 ns/op	         1.000 req/op	       149.0 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=at-rest-4     	     811	    694660 ns/op	         1.000 req/op	       122.0 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=at-rest-4     	     867	    703003 ns/op	         1.000 req/op	       131.8 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=at-rest-4     	     794	    664060 ns/op	         1.000 req/op	       133.7 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=at-rest-4     	     979	    593821 ns/op	         1.000 req/op	       101.4 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=at-rest-4     	     739	    873361 ns/op	         1.000 req/op	       162.7 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=sealed-4      	     169	   3369614 ns/op	         1.000 req/op	      2081 server-µs/op	    175259 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=sealed-4      	     169	   3493832 ns/op	         1.000 req/op	      2293 server-µs/op	    175259 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=sealed-4      	     170	   3573720 ns/op	         1.000 req/op	      2325 server-µs/op	    175259 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=sealed-4      	     188	   3205293 ns/op	         1.000 req/op	      2232 server-µs/op	    175259 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=sealed-4      	     172	   3330477 ns/op	         1.000 req/op	      2071 server-µs/op	    175259 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=e2e-4         	     100	   5140796 ns/op	         2.000 req/op	      3574 server-µs/op	    175498 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=e2e-4         	     112	   4827449 ns/op	         2.000 req/op	      3313 server-µs/op	    175498 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=e2e-4         	     100	   5030948 ns/op	         2.000 req/op	      3483 server-µs/op	    175498 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=e2e-4         	     100	   5425853 ns/op	         2.000 req/op	      3795 server-µs/op	    175498 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=128K/level=e2e-4         	     100	   6082346 ns/op	         2.000 req/op	      4329 server-µs/op	    175498 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=none-4       	     222	   2708845 ns/op	         1.000 req/op	      2139 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=none-4       	     277	   2149894 ns/op	         1.000 req/op	      1694 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=none-4       	     289	   2328820 ns/op	         1.000 req/op	      1836 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=none-4       	     283	   2065008 ns/op	         1.000 req/op	      1614 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=none-4       	     316	   2461101 ns/op	         1.000 req/op	      1930 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=at-rest-4    	     240	   2698525 ns/op	         1.000 req/op	      2144 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=at-rest-4    	     247	   2494211 ns/op	         1.000 req/op	      1951 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=at-rest-4    	     252	   1997015 ns/op	         1.000 req/op	      1579 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=at-rest-4    	     294	   2356109 ns/op	         1.000 req/op	      1871 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=at-rest-4    	     201	   2879423 ns/op	         1.000 req/op	      2327 server-µs/op	    131285 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=sealed-4     	      49	  20160295 ns/op	         1.020 req/op	     19053 server-µs/op	    175261 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=sealed-4     	      58	   9453428 ns/op	         1.017 req/op	      8479 server-µs/op	    175261 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=sealed-4     	      66	   8558064 ns/op	         1.015 req/op	      7788 server-µs/op	    175261 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=sealed-4     	      67	   8185354 ns/op	         1.015 req/op	      7412 server-µs/op	    175261 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=sealed-4     	      69	  10366420 ns/op	         1.014 req/op	      9297 server-µs/op	    175261 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=e2e-4        	      60	  10184205 ns/op	         5.017 req/op	      7788 server-µs/op	    175781 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=e2e-4        	      49	  10259580 ns/op	         5.020 req/op	      7765 server-µs/op	    175782 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=e2e-4        	      52	  11033576 ns/op	         5.019 req/op	      8389 server-µs/op	    175781 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=e2e-4        	      50	  10768009 ns/op	         5.020 req/op	      8129 server-µs/op	    175782 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=128K/level=e2e-4        	      52	  11399620 ns/op	         5.019 req/op	      8637 server-µs/op	    175781 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=none-4           	      25	  23946324 ns/op	         1.000 req/op	     21339 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=none-4           	      26	  21066765 ns/op	         1.000 req/op	     18855 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=none-4           	      25	  22372314 ns/op	         1.000 req/op	     20114 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=none-4           	      28	  23451890 ns/op	         1.000 req/op	     21132 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=none-4           	      28	  18889478 ns/op	         1.000 req/op	     16865 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=at-rest-4        	      22	  29943581 ns/op	         1.000 req/op	     26990 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=at-rest-4        	      21	  25282661 ns/op	         1.000 req/op	     22813 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=at-rest-4        	      24	  40351073 ns/op	         1.000 req/op	     38222 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=at-rest-4        	      28	  19576430 ns/op	         1.000 req/op	     17479 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=at-rest-4        	      26	  20156779 ns/op	         1.000 req/op	     18049 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=sealed-4         	      24	  24205678 ns/op	         1.000 req/op	     21941 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=sealed-4         	      24	  21370480 ns/op	         1.000 req/op	     19278 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=sealed-4         	      28	  21083474 ns/op	         1.000 req/op	     19194 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=sealed-4         	      30	  21706006 ns/op	         1.000 req/op	     19656 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=sealed-4         	      31	  19897444 ns/op	         1.000 req/op	     17877 server-µs/op	    524677 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=e2e-4            	      21	  28594708 ns/op	         4.000 req/op	     20609 server-µs/op	    699686 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=e2e-4            	      19	  27400176 ns/op	         4.000 req/op	     19431 server-µs/op	    699686 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=e2e-4            	      21	  51087812 ns/op	         4.000 req/op	     43015 server-µs/op	    699686 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=e2e-4            	      19	  27816539 ns/op	         4.000 req/op	     19839 server-µs/op	    699686 wire-B/op
+BenchmarkLevelsScale/axis=size/op=create/size=512K/level=e2e-4            	      21	  28995027 ns/op	         4.000 req/op	     20274 server-µs/op	    699686 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=none-4        	     428	   1298224 ns/op	         1.000 req/op	       204.2 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=none-4        	     374	   1423499 ns/op	         1.000 req/op	       224.3 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=none-4        	     339	   1620602 ns/op	         1.000 req/op	       312.5 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=none-4        	     426	   1600748 ns/op	         1.000 req/op	       274.9 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=none-4        	     320	   1635112 ns/op	         1.000 req/op	       304.8 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=at-rest-4     	     338	   1643540 ns/op	         1.000 req/op	       324.6 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=at-rest-4     	     409	   1422234 ns/op	         1.000 req/op	       199.8 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=at-rest-4     	     414	   1547377 ns/op	         1.000 req/op	       293.5 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=at-rest-4     	     306	   1869761 ns/op	         1.000 req/op	       324.7 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=at-rest-4     	     343	   1985309 ns/op	         1.000 req/op	       333.0 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=sealed-4      	      39	  14102014 ns/op	         1.000 req/op	      9966 server-µs/op	    699523 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=sealed-4      	      43	  13722254 ns/op	         1.000 req/op	      9890 server-µs/op	    699523 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=sealed-4      	      45	  13440249 ns/op	         1.000 req/op	      9706 server-µs/op	    699523 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=sealed-4      	      57	  13429496 ns/op	         1.000 req/op	      9590 server-µs/op	    699523 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=sealed-4      	      46	  13155641 ns/op	         1.000 req/op	      9399 server-µs/op	    699523 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=e2e-4         	      30	  17941632 ns/op	         2.000 req/op	     13026 server-µs/op	    699762 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=e2e-4         	      30	  17399402 ns/op	         2.000 req/op	     12758 server-µs/op	    699762 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=e2e-4         	      31	  16889463 ns/op	         2.000 req/op	     12117 server-µs/op	    699762 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=e2e-4         	      27	  18825329 ns/op	         2.000 req/op	     13196 server-µs/op	    699762 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-warm/size=512K/level=e2e-4         	      32	  17835192 ns/op	         2.000 req/op	     12806 server-µs/op	    699762 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=none-4       	      79	   6735475 ns/op	         1.000 req/op	      5490 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=none-4       	     109	   5896225 ns/op	         1.000 req/op	      4679 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=none-4       	     114	   5694440 ns/op	         1.000 req/op	      4538 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=none-4       	     115	   6183764 ns/op	         1.000 req/op	      4997 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=none-4       	      88	   6392677 ns/op	         1.000 req/op	      5122 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=at-rest-4    	      82	   7302555 ns/op	         1.000 req/op	      5994 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=at-rest-4    	      80	   6565876 ns/op	         1.000 req/op	      5441 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=at-rest-4    	      97	   6950284 ns/op	         1.000 req/op	      5712 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=at-rest-4    	      88	   6089871 ns/op	         1.000 req/op	      4980 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=at-rest-4    	     105	   5501386 ns/op	         1.000 req/op	      4437 server-µs/op	    524483 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=sealed-4     	      18	  32170528 ns/op	         1.056 req/op	     27543 server-µs/op	    699529 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=sealed-4     	      18	  34232599 ns/op	         1.056 req/op	     29448 server-µs/op	    699529 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=sealed-4     	      18	  30650300 ns/op	         1.056 req/op	     26337 server-µs/op	    699529 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=sealed-4     	      18	  31246061 ns/op	         1.056 req/op	     26694 server-µs/op	    699529 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=sealed-4     	      18	  30651292 ns/op	         1.056 req/op	     26211 server-µs/op	    699529 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=e2e-4        	      30	  18790299 ns/op	         5.033 req/op	     13076 server-µs/op	    700049 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=e2e-4        	      28	  22456109 ns/op	         5.036 req/op	     16318 server-µs/op	    700049 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=e2e-4        	      24	  22921361 ns/op	         5.042 req/op	     15959 server-µs/op	    700050 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=e2e-4        	      22	  25277682 ns/op	         5.045 req/op	     18240 server-µs/op	    700051 wire-B/op
+BenchmarkLevelsScale/axis=size/op=read-first/size=512K/level=e2e-4        	      22	  26069499 ns/op	         5.045 req/op	     18819 server-µs/op	    700051 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=none-4          	    6769	     78050 ns/op	     12812 ops/s	         1.000 req/op	         9.295 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=none-4          	    7179	     74970 ns/op	     13339 ops/s	         1.000 req/op	         9.068 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=none-4          	    7486	     69548 ns/op	     14379 ops/s	         1.000 req/op	         8.526 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=none-4          	    7392	     72846 ns/op	     13728 ops/s	         1.000 req/op	         8.857 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=none-4          	    9357	     70092 ns/op	     14267 ops/s	         1.000 req/op	         8.566 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=at-rest-4       	    8118	     73655 ns/op	     13577 ops/s	         1.000 req/op	         9.076 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=at-rest-4       	    9576	     81468 ns/op	     12275 ops/s	         1.000 req/op	        10.07 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=at-rest-4       	    8433	     76845 ns/op	     13013 ops/s	         1.000 req/op	         9.415 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=at-rest-4       	    7404	    108901 ns/op	      9183 ops/s	         1.000 req/op	        12.72 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=at-rest-4       	    4420	    114081 ns/op	      8766 ops/s	         1.000 req/op	        13.58 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=sealed-4        	     871	    722114 ns/op	      1385 ops/s	         1.000 req/op	       534.9 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=sealed-4        	     832	    721549 ns/op	      1386 ops/s	         1.000 req/op	       529.7 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=sealed-4        	     927	    746008 ns/op	      1340 ops/s	         1.000 req/op	       552.9 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=sealed-4        	     943	    719359 ns/op	      1390 ops/s	         1.000 req/op	       524.7 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=sealed-4        	     867	    725407 ns/op	      1379 ops/s	         1.000 req/op	       533.3 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=e2e-4           	     308	   1876432 ns/op	       532.9 ops/s	         2.000 req/op	      1530 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=e2e-4           	     326	   1726371 ns/op	       579.2 ops/s	         2.000 req/op	      1413 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=e2e-4           	     296	   2380911 ns/op	       420.0 ops/s	         2.000 req/op	      1954 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=e2e-4           	     248	   2329295 ns/op	       429.3 ops/s	         2.000 req/op	      1889 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=1/level=e2e-4           	     266	   2455876 ns/op	       407.2 ops/s	         2.000 req/op	      2002 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=none-4          	   16434	     32485 ns/op	     30783 ops/s	         1.000 req/op	        12.19 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=none-4          	   15126	     35187 ns/op	     28419 ops/s	         1.000 req/op	        12.89 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=none-4          	   17324	     34503 ns/op	     28983 ops/s	         1.000 req/op	        13.92 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=none-4          	   18013	     34770 ns/op	     28760 ops/s	         1.000 req/op	        12.91 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=none-4          	   17514	     35348 ns/op	     28290 ops/s	         1.000 req/op	        13.02 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=at-rest-4       	   17361	     30790 ns/op	     32478 ops/s	         1.000 req/op	        10.79 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=at-rest-4       	   20782	     26903 ns/op	     37171 ops/s	         1.000 req/op	         9.854 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=at-rest-4       	   21936	     26822 ns/op	     37283 ops/s	         1.000 req/op	        10.54 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=at-rest-4       	   20860	     28244 ns/op	     35405 ops/s	         1.000 req/op	        10.19 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=at-rest-4       	   21615	     24067 ns/op	     41550 ops/s	         1.000 req/op	         9.597 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=sealed-4        	    3433	    176837 ns/op	      5655 ops/s	         1.000 req/op	       535.6 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=sealed-4        	    3507	    180825 ns/op	      5530 ops/s	         1.000 req/op	       548.7 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=sealed-4        	    3162	    172385 ns/op	      5801 ops/s	         1.000 req/op	       529.2 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=sealed-4        	    3632	    167380 ns/op	      5974 ops/s	         1.000 req/op	       519.1 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=sealed-4        	    3344	    167269 ns/op	      5978 ops/s	         1.000 req/op	       509.1 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=e2e-4           	    1226	    426542 ns/op	      2344 ops/s	         2.000 req/op	      1416 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=e2e-4           	    1290	    458046 ns/op	      2183 ops/s	         2.000 req/op	      1532 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=e2e-4           	    1530	    421625 ns/op	      2372 ops/s	         2.000 req/op	      1414 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=e2e-4           	    1448	    419632 ns/op	      2383 ops/s	         2.000 req/op	      1380 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=4/level=e2e-4           	    1334	    491136 ns/op	      2036 ops/s	         2.000 req/op	      1646 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=none-4         	   24295	     21977 ns/op	     45501 ops/s	         1.000 req/op	        11.69 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=none-4         	   28249	     21316 ns/op	     46913 ops/s	         1.000 req/op	        10.83 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=none-4         	   27663	     23831 ns/op	     41963 ops/s	         1.000 req/op	        11.59 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=none-4         	   22200	     24889 ns/op	     40179 ops/s	         1.000 req/op	        12.79 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=none-4         	   25044	     26008 ns/op	     38450 ops/s	         1.000 req/op	        13.60 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=at-rest-4      	   24633	     24041 ns/op	     41596 ops/s	         1.000 req/op	        12.57 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=at-rest-4      	   24434	     24745 ns/op	     40412 ops/s	         1.000 req/op	        12.11 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=at-rest-4      	   23923	     25218 ns/op	     39654 ops/s	         1.000 req/op	        12.94 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=at-rest-4      	   23946	     24509 ns/op	     40801 ops/s	         1.000 req/op	        12.67 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=at-rest-4      	   26918	     23724 ns/op	     42151 ops/s	         1.000 req/op	        12.52 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=sealed-4       	    4160	    158222 ns/op	      6320 ops/s	         1.000 req/op	      1704 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=sealed-4       	    4336	    162425 ns/op	      6157 ops/s	         1.000 req/op	      1761 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=sealed-4       	    4029	    154701 ns/op	      6464 ops/s	         1.000 req/op	      1666 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=sealed-4       	    3703	    144734 ns/op	      6909 ops/s	         1.000 req/op	      1546 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=sealed-4       	    4611	    130996 ns/op	      7634 ops/s	         1.000 req/op	      1442 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=e2e-4          	    1748	    353785 ns/op	      2827 ops/s	         2.000 req/op	      4430 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=e2e-4          	    1917	    321401 ns/op	      3111 ops/s	         2.000 req/op	      3946 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=e2e-4          	    1892	    339372 ns/op	      2947 ops/s	         2.000 req/op	      4109 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=e2e-4          	    1611	    337601 ns/op	      2962 ops/s	         2.000 req/op	      4189 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=16/level=e2e-4          	    1851	    391422 ns/op	      2555 ops/s	         2.000 req/op	      4833 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=none-4         	   25327	     23021 ns/op	     43439 ops/s	         1.000 req/op	        18.76 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=none-4         	   24225	     24872 ns/op	     40206 ops/s	         1.000 req/op	        20.45 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=none-4         	   23714	     23177 ns/op	     43146 ops/s	         1.000 req/op	        19.05 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=none-4         	   24279	     24270 ns/op	     41204 ops/s	         1.000 req/op	        20.61 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=none-4         	   24877	     22769 ns/op	     43919 ops/s	         1.000 req/op	        17.68 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=at-rest-4      	   25767	     24152 ns/op	     41404 ops/s	         1.000 req/op	        15.31 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=at-rest-4      	   23925	     24009 ns/op	     41651 ops/s	         1.000 req/op	        15.56 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=at-rest-4      	   26182	     23007 ns/op	     43466 ops/s	         1.000 req/op	        16.55 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=at-rest-4      	   28525	     18699 ns/op	     53478 ops/s	         1.000 req/op	        13.34 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=at-rest-4      	   33446	     20861 ns/op	     47937 ops/s	         1.000 req/op	        19.99 server-µs/op	      1290 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=sealed-4       	    3885	    137639 ns/op	      7265 ops/s	         1.000 req/op	      5627 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=sealed-4       	    3829	    144369 ns/op	      6927 ops/s	         1.000 req/op	      5551 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=sealed-4       	    4676	    120262 ns/op	      8315 ops/s	         1.000 req/op	      4912 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=sealed-4       	    5356	    133659 ns/op	      7482 ops/s	         1.000 req/op	      5777 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=sealed-4       	    4572	    142690 ns/op	      7008 ops/s	         1.000 req/op	      5844 server-µs/op	      1928 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=e2e-4          	    1652	    333205 ns/op	      3001 ops/s	         2.000 req/op	     18334 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=e2e-4          	    1707	    297062 ns/op	      3366 ops/s	         2.000 req/op	     10731 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=e2e-4          	    1950	    343018 ns/op	      2915 ops/s	         2.000 req/op	     18189 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=e2e-4          	    1801	    318236 ns/op	      3142 ops/s	         2.000 req/op	     15271 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=read/clients=64/level=e2e-4          	    2030	    292195 ns/op	      3422 ops/s	         2.000 req/op	     13722 server-µs/op	      2168 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=none-4        	     238	   2436383 ns/op	       410.4 ops/s	         1.000 req/op	      2283 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=none-4        	     235	   5675608 ns/op	       176.2 ops/s	         1.000 req/op	      5519 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=none-4        	     208	   2742005 ns/op	       364.7 ops/s	         1.000 req/op	      2581 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=none-4        	     207	   2822687 ns/op	       354.3 ops/s	         1.000 req/op	      2667 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=none-4        	     205	   2819835 ns/op	       354.6 ops/s	         1.000 req/op	      2653 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=at-rest-4     	     189	   3159050 ns/op	       316.6 ops/s	         1.000 req/op	      2995 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=at-rest-4     	     165	   5160725 ns/op	       193.8 ops/s	         1.000 req/op	      4982 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=at-rest-4     	     243	   2573791 ns/op	       388.5 ops/s	         1.000 req/op	      2418 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=at-rest-4     	     195	   3229422 ns/op	       309.7 ops/s	         1.000 req/op	      3056 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=at-rest-4     	     210	   3525951 ns/op	       283.6 ops/s	         1.000 req/op	      3364 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=sealed-4      	     157	   3381535 ns/op	       295.7 ops/s	         1.000 req/op	      3208 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=sealed-4      	     189	   3188106 ns/op	       313.7 ops/s	         1.000 req/op	      3021 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=sealed-4      	     170	   3181821 ns/op	       314.3 ops/s	         1.000 req/op	      3028 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=sealed-4      	     142	   4482138 ns/op	       223.1 ops/s	         1.000 req/op	      4294 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=sealed-4      	     160	   4845722 ns/op	       206.4 ops/s	         1.000 req/op	      4668 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=e2e-4         	     117	   4387509 ns/op	       227.9 ops/s	         4.000 req/op	      3828 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=e2e-4         	     156	   5119543 ns/op	       195.3 ops/s	         4.000 req/op	      4455 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=e2e-4         	     128	   5136465 ns/op	       194.7 ops/s	         4.000 req/op	      4614 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=e2e-4         	     127	   4728089 ns/op	       211.5 ops/s	         4.000 req/op	      4167 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=1/level=e2e-4         	     142	   4750819 ns/op	       210.5 ops/s	         4.000 req/op	      4211 server-µs/op	      2094 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=none-4        	     477	   1229024 ns/op	       813.7 ops/s	         1.000 req/op	      4688 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=none-4        	     496	   1495528 ns/op	       668.7 ops/s	         1.000 req/op	      5731 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=none-4        	     375	   1617190 ns/op	       618.4 ops/s	         1.000 req/op	      6196 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=none-4        	     394	   1568516 ns/op	       637.5 ops/s	         1.000 req/op	      5977 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=none-4        	     330	   1632665 ns/op	       612.5 ops/s	         1.000 req/op	      6259 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=at-rest-4     	     463	   1523365 ns/op	       656.4 ops/s	         1.000 req/op	      5852 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=at-rest-4     	     367	   1616442 ns/op	       618.6 ops/s	         1.000 req/op	      6187 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=at-rest-4     	     403	   1405497 ns/op	       711.5 ops/s	         1.000 req/op	      5405 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=at-rest-4     	     404	   1381519 ns/op	       723.8 ops/s	         1.000 req/op	      5314 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=at-rest-4     	     408	   1513002 ns/op	       660.9 ops/s	         1.000 req/op	      5828 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=sealed-4      	     478	   1196881 ns/op	       835.5 ops/s	         1.000 req/op	      4594 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=sealed-4      	     559	   1202799 ns/op	       831.4 ops/s	         1.000 req/op	      4630 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=sealed-4      	     423	   1344525 ns/op	       743.8 ops/s	         1.000 req/op	      5155 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=sealed-4      	     346	   1595997 ns/op	       626.6 ops/s	         1.000 req/op	      6100 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=sealed-4      	     511	   1303546 ns/op	       767.1 ops/s	         1.000 req/op	      5011 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=e2e-4         	     351	   1461525 ns/op	       684.2 ops/s	         4.000 req/op	      5208 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=e2e-4         	     404	   1483138 ns/op	       674.2 ops/s	         4.000 req/op	      5294 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=e2e-4         	     403	   1471136 ns/op	       679.7 ops/s	         4.000 req/op	      5247 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=e2e-4         	     416	   3278172 ns/op	       305.0 ops/s	         4.000 req/op	     12435 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=4/level=e2e-4         	     406	   1524729 ns/op	       655.9 ops/s	         4.000 req/op	      5426 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=none-4       	    1047	    551074 ns/op	      1815 ops/s	         1.000 req/op	      8407 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=none-4       	    1080	    531741 ns/op	      1881 ops/s	         1.000 req/op	      8118 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=none-4       	    1000	    582019 ns/op	      1718 ops/s	         1.000 req/op	      8747 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=none-4       	     976	    839737 ns/op	      1191 ops/s	         1.000 req/op	     12977 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=none-4       	    1108	    536115 ns/op	      1865 ops/s	         1.000 req/op	      8117 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=at-rest-4    	     894	    653434 ns/op	      1530 ops/s	         1.000 req/op	     10127 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=at-rest-4    	     879	    721471 ns/op	      1386 ops/s	         1.000 req/op	     11153 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=at-rest-4    	     678	    762332 ns/op	      1312 ops/s	         1.000 req/op	     11696 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=at-rest-4    	     742	    713898 ns/op	      1401 ops/s	         1.000 req/op	     10811 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=at-rest-4    	     831	    653951 ns/op	      1529 ops/s	         1.000 req/op	     10089 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=sealed-4     	     627	    896285 ns/op	      1116 ops/s	         1.000 req/op	     13876 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=sealed-4     	     588	    962211 ns/op	      1039 ops/s	         1.000 req/op	     14965 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=sealed-4     	     678	    969984 ns/op	      1031 ops/s	         1.000 req/op	     15014 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=sealed-4     	     602	    971583 ns/op	      1029 ops/s	         1.000 req/op	     15041 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=sealed-4     	     693	    925572 ns/op	      1080 ops/s	         1.000 req/op	     14378 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=e2e-4        	     672	    744983 ns/op	      1342 ops/s	         4.000 req/op	     10919 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=e2e-4        	     693	    779124 ns/op	      1283 ops/s	         4.000 req/op	     11473 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=e2e-4        	     741	    795423 ns/op	      1257 ops/s	         4.000 req/op	     11489 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=e2e-4        	     660	    897622 ns/op	      1114 ops/s	         4.000 req/op	     13071 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=16/level=e2e-4        	     747	    771598 ns/op	      1296 ops/s	         4.000 req/op	     11325 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=none-4       	    2301	    280995 ns/op	      3559 ops/s	         1.000 req/op	     16614 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=none-4       	    2280	    270443 ns/op	      3698 ops/s	         1.000 req/op	     15965 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=none-4       	    2358	    249308 ns/op	      4011 ops/s	         1.000 req/op	     14677 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=none-4       	    1933	    325139 ns/op	      3076 ops/s	         1.000 req/op	     19022 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=none-4       	    2019	    272510 ns/op	      3670 ops/s	         1.000 req/op	     16107 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=at-rest-4    	    1353	    381776 ns/op	      2619 ops/s	         1.000 req/op	     22947 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=at-rest-4    	    1512	    395515 ns/op	      2528 ops/s	         1.000 req/op	     23852 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=at-rest-4    	    1538	    395222 ns/op	      2530 ops/s	         1.000 req/op	     23966 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=at-rest-4    	    1500	    382941 ns/op	      2611 ops/s	         1.000 req/op	     23130 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=at-rest-4    	    1540	    406542 ns/op	      2460 ops/s	         1.000 req/op	     24601 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=sealed-4     	     927	    774162 ns/op	      1292 ops/s	         1.000 req/op	     47497 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=sealed-4     	     970	    681958 ns/op	      1466 ops/s	         1.000 req/op	     41333 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=sealed-4     	     952	    632683 ns/op	      1581 ops/s	         1.000 req/op	     38556 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=sealed-4     	     852	    618096 ns/op	      1618 ops/s	         1.000 req/op	     37396 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=sealed-4     	    1065	    629393 ns/op	      1589 ops/s	         1.000 req/op	     38316 server-µs/op	      1484 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=e2e-4        	    1123	    601084 ns/op	      1664 ops/s	         4.000 req/op	     34007 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=e2e-4        	    1082	    486917 ns/op	      2054 ops/s	         4.000 req/op	     27670 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=e2e-4        	    1255	    441511 ns/op	      2265 ops/s	         4.000 req/op	     24384 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=e2e-4        	    1122	    533153 ns/op	      1876 ops/s	         4.000 req/op	     30107 server-µs/op	      2096 wire-B/op
+BenchmarkLevelsScale/axis=clients/op=create/clients=64/level=e2e-4        	    1288	    641608 ns/op	      1559 ops/s	         4.000 req/op	     35950 server-µs/op	      2096 wire-B/op
+PASS
+ok  	github.com/middle-management/patchlog/internal/client	782.931s

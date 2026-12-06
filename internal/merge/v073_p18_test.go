@@ -2,19 +2,15 @@ package merge_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/client"
-	"github.com/middle-management/patchlog/internal/client/clienttest"
-	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 // P18 review: a reader of the old e2e branch's newest epoch whose public
@@ -52,13 +48,13 @@ func TestV073RebaseKeepsOldBranchReaders(t *testing.T) {
 
 	// Resumed with the reader named: its key is added, and the switch goes on.
 	res, err = merge.Rebase(ctx, e.c, merge.RebaseOptions{Branch: "r7", New: "r7b", Switch: true, Plan: merge.Options{E2E: e.x},
-		SuccessorReaders: []*ecdh.PublicKey{reader.PublicKey()}})
+		SuccessorReaders: []*seal.PublicKey{reader.PublicKey()}})
 	noErr(t, err)
 	if !res.Switched || res.Created || len(res.DroppedReaders) != 0 {
 		t.Fatalf("resumed rebase: %+v", res)
 	}
 	kr, _ := must2(e.x.Keyring(ctx, "r7b"))
-	key := must(kr.EpochKey(reader, seal.Kid("r7b", kr.Current("r7b")), []*ecdh.PublicKey{e.priv.PublicKey()}))
+	key := must(kr.EpochKey(reader, seal.Kid("r7b", kr.Current("r7b")), []sig.PublicKey{xwingtest.AdminPub(e.priv)}))
 	if !bytes.Equal(key, must(e.x.Key(ctx, seal.Kid("r7b", kr.Current("r7b"))))) {
 		t.Fatal("the reader's entry holds another key")
 	}
@@ -66,81 +62,9 @@ func TestV073RebaseKeepsOldBranchReaders(t *testing.T) {
 
 	// Named from the start, a new successor gets the reader at once.
 	res, err = merge.Rebase(ctx, e.c, merge.RebaseOptions{Branch: "r7b", New: "r7c", Switch: true, Plan: merge.Options{E2E: e.x},
-		SuccessorReaders: []*ecdh.PublicKey{reader.PublicKey()}})
+		SuccessorReaders: []*seal.PublicKey{reader.PublicKey()}})
 	noErr(t, err)
 	if !res.Switched || len(res.DroppedReaders) != 0 {
 		t.Fatalf("rebase naming the reader: %+v", res)
-	}
-}
-
-// legacyKeyringTransport serves the keyring revisions of the namespaces in
-// paths as body, a keyring document in the format before v0.63, playing a
-// keyring stored before the upgrade.
-func legacyKeyringTransport(body []byte, nss ...string) http.RoundTripper {
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	return rtFunc(func(req *http.Request) (*http.Response, error) {
-		res, err := base.RoundTrip(req)
-		if err != nil || req.Method != "GET" || res.StatusCode != 200 {
-			return res, err
-		}
-		hit := false
-		for _, ns := range nss {
-			hit = hit || strings.HasPrefix(req.URL.Path, "/r/"+ns+"/keyring/rev/")
-		}
-		if !hit {
-			return res, nil
-		}
-		io.Copy(io.Discard, res.Body)
-		res.Body.Close()
-		res.Body = io.NopCloser(bytes.NewReader(body))
-		res.ContentLength = int64(len(body))
-		res.Header.Del("Content-Length")
-		return res, nil
-	})
-}
-
-// P18 review, v0.78 ("Reading this spec": no compatibility with data from
-// earlier drafts): a keyring in the format before v0.63 isn't read at all,
-// so a rebase is refused whether the keyring is the branch's own or one a
-// namespace reads through from its base, naming the namespace and the
-// remedy (wrap it again with the v0.26.1 client before upgrading).
-// Formerly a base's legacy keyring counted as none.
-func TestV073RebaseUnderLegacyKeyrings(t *testing.T) {
-	t.Parallel()
-	ks, err := keystore.New(keystore.Generate())
-	noErr(t, err)
-	s := clienttest.New(t, clienttest.Options{KeyStore: ks})
-	c := s.Client(t, client.WithAuthor("alice"))
-	_, priv, err := seal.GenerateRecipient()
-	noErr(t, err)
-	x := c.E2E(priv)
-	must(c.CreateNamespace(ctx, "m", map[string]any{"encryption": map[string]any{"level": "e2e"}}))
-	must(x.InitKeyring(ctx, "m"))
-	must(x.CreateDocSealed(ctx, "m", "derby", map[string]any{"title": "Derby", "score": "0-0"}))
-	km := must(x.Key(ctx, "m#1"))
-	for _, br := range []string{"r7", "r8"} {
-		must(c.CreateBranch(ctx, "m", client.BranchRequest{Name: br}))
-		must(x.InitKeyring(ctx, br))
-		h := must(c.Head(ctx, br, "derby"))
-		must(x.AppendSealed(ctx, br, "derby", h.ID, ops(op("replace", "/score", "1-0"))))
-	}
-	legacy, _ := json.Marshal(must(seal.BuildKeyring("m", 1, km, []*ecdh.PublicKey{priv.PublicKey()})).Value())
-
-	// m's keyring, and so the one r7b reads through when created, legacy:
-	// refused, naming r7b, which reads it through.
-	c2 := s.Client(t, client.WithAuthor("alice"), client.WithHTTPClient(&http.Client{Transport: legacyKeyringTransport(legacy, "m", "r7b")}))
-	x2 := c2.E2E(priv)
-	_, err = merge.Rebase(ctx, c2, merge.RebaseOptions{Branch: "r7", New: "r7b", Switch: true, Plan: merge.Options{E2E: x2}})
-	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r7b is not in the §E.3.2 form") || !strings.Contains(err.Error(), "v0.26.1") {
-		t.Fatalf("rebase under a legacy base keyring: %v", err)
-	}
-
-	// r8's own keyring legacy: refused, naming r8.
-	k8 := must(x.Key(ctx, "r8#1"))
-	legacy8, _ := json.Marshal(must(seal.BuildKeyring("r8", 1, k8, []*ecdh.PublicKey{priv.PublicKey()})).Value())
-	c3 := s.Client(t, client.WithAuthor("alice"), client.WithHTTPClient(&http.Client{Transport: legacyKeyringTransport(legacy8, "r8")}))
-	_, err = merge.Rebase(ctx, c3, merge.RebaseOptions{Branch: "r8", New: "r8b", Plan: merge.Options{E2E: c3.E2E(priv)}})
-	if err == nil || !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "keyring of r8 is not in the §E.3.2 form") || !strings.Contains(err.Error(), "v0.26.1") {
-		t.Fatalf("rebase of a branch whose own keyring is legacy: %v", err)
 	}
 }

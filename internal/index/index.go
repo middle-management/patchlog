@@ -66,7 +66,6 @@ package index
 
 import (
 	"context"
-	"crypto/ecdh"
 	"database/sql"
 	"embed"
 	"errors"
@@ -91,6 +90,7 @@ import (
 	"github.com/middle-management/patchlog/internal/kept"
 	"github.com/middle-management/patchlog/internal/repurge"
 	"github.com/middle-management/patchlog/internal/rules"
+	"github.com/middle-management/patchlog/internal/seal"
 	"github.com/middle-management/patchlog/internal/sqlitedsn"
 )
 
@@ -116,10 +116,10 @@ type Options struct {
 	// nothing: it is logged and tried again. "" takes Client's base URL to
 	// be the origin, which is safe only when it is.
 	Origin string
-	// Recipient is the service's X25519 private key: it unwraps keys
+	// Recipient is the service's X-Wing private key: it unwraps keys
 	// POST /keys wraps to the grant's enc, and makes e2e namespaces
 	// readable when their keyring names its public key (§E.3.2).
-	Recipient *ecdh.PrivateKey
+	Recipient *seal.PrivateKey
 	// DB is the SQLite database path.
 	DB string
 	// Namespaces are the namespaces to follow (roots).
@@ -177,6 +177,10 @@ type Options struct {
 	// CheckerTTL is how long namespace documents are cached for grant
 	// checks before head pointers are re-read (default 30s).
 	CheckerTTL time.Duration
+	// FollowAudTransition accepts a grant without aud where the
+	// deployment does, asking it for each (grantcheck.WithAudTransition;
+	// index --follow-aud-transition, §C.1 Grants from before aud).
+	FollowAudTransition bool
 	// ValidationSteps is the validation steps each read check and each
 	// item filtered by a grant may take in its rules' schema tests (§6.6
 	// Validation work, §12.2 validationSteps): a check that needs more
@@ -293,6 +297,14 @@ func originValidationSteps(ctx context.Context, c *client.Client, nss []string, 
 	return rules.DefaultValidationSteps
 }
 
+// checkerOptions are the grant checker's options of FollowAudTransition.
+func (opt Options) checkerOptions() []grantcheck.Option {
+	if opt.FollowAudTransition {
+		return []grantcheck.Option{grantcheck.WithAudTransition()}
+	}
+	return nil
+}
+
 // Open opens (creating or, with Rebuild, recreating) the index database and
 // reads the core's origin.
 func Open(ctx context.Context, opt Options) (*Index, error) {
@@ -330,11 +342,6 @@ func Open(ctx context.Context, opt Options) (*Index, error) {
 	if opt.ValidationSteps <= 0 {
 		opt.ValidationSteps = originValidationSteps(ctx, opt.Client, opt.Namespaces, opt.Logf)
 	}
-	// A database that an earlier release kept under another name (see
-	// sqlitedsn.Legacy) must be moved first, not replayed into a new one.
-	if err := sqlitedsn.CheckLegacy(opt.DB); err != nil {
-		return nil, fmt.Errorf("index: %w", err)
-	}
 	// secure_delete: rows deleted by a purge are overwritten, not left in
 	// free pages (see the package doc).
 	dsn := sqlitedsn.DSN(opt.DB, "_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=secure_delete(ON)")
@@ -346,7 +353,8 @@ func Open(ctx context.Context, opt Options) (*Index, error) {
 		keys: derived.NewKeys(opt.Client, opt.Recipient), sealed: derived.NewCache(0, db),
 		kept: kept.New(opt.Now, keepBytes), refs: kept.New(opt.Now, refsKeepBytes),
 		opt: opt, c: opt.Client, db: db, cps: follow.SQLCheckpoints{DB: db}, origin: origin,
-		checker: grantcheck.New(opt.Client, grantcheck.WithClock(opt.Now), grantcheck.WithTTL(opt.CheckerTTL), grantcheck.WithValidationSteps(opt.ValidationSteps)),
+		checker: grantcheck.New(opt.Client, append([]grantcheck.Option{grantcheck.WithClock(opt.Now), grantcheck.WithTTL(opt.CheckerTTL), grantcheck.WithValidationSteps(opt.ValidationSteps)},
+			opt.checkerOptions()...)...),
 		schemas: NewSchemaCache(opt.Client),
 		fetches: semaphore.NewWeighted(int64(opt.FetchConcurrency)),
 		roots:   map[string]bool{}, cur: map[string]string{}, purged: map[string]bool{}, stopped: map[string]string{}, changed: make(chan struct{}),
@@ -1382,10 +1390,3 @@ func (ix *Index) write(ctx context.Context, tx *sql.Tx, ns string, p prepared) e
 type logPurger struct{ logf func(string, ...any) }
 
 func (l logPurger) PurgeTags(tags []string) { l.logf("index: purge cache tags %v", tags) }
-
-// SetMinWait changes how long ?min= waits (§A.5).
-func (ix *Index) SetMinWait(d time.Duration) {
-	ix.mu.Lock()
-	ix.opt.MinWait = d
-	ix.mu.Unlock()
-}

@@ -85,6 +85,47 @@ jobs:
           go-version-file: go.mod
       - run: go test ./internal/...
 
+  # Every package's tests again with blob bytes in S3 (internal/s3blobs), on
+  # SQLite and Postgres: SeaweedFS's S3 gateway, a prefix of one bucket per
+  # test (internal/testenv, PATCHLOG_TEST_BLOBS). SeaweedFS needs a command,
+  # which service containers can't take, so a step starts it; without an
+  # identity configuration it accepts any credentials.
+  s3:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_INITDB_ARGS: -c max_connections=300
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      PATCHLOG_TEST_PG: ${{ matrix.backend == 'postgres' && 'postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable' || '' }}
+      PATCHLOG_TEST_BLOBS: s3://patchlog-test?region=us-east-1&endpoint=http://localhost:8333
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 chrislusf/seaweedfs server -s3 -dir=/data
+          for i in $(seq 60); do curl -s -o /dev/null http://localhost:8333/ && exit 0; sleep 1; done
+          docker logs seaweedfs; exit 1
+      - run: go test ./internal/...
+
   # The same on Postgres, with the race detector.
   postgres-race:
     runs-on: ubuntu-latest

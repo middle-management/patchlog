@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/middle-management/patchlog/internal/jsonv"
@@ -26,11 +27,19 @@ type OperatorKey struct {
 
 // OperatorKeys reads the JWK Set at the jwks_uri that GET / gives, by
 // default /.well-known/patchlog-keys (§C.4). Entries that aren't OKP
-// Ed25519 keys with a kid are left out. A body that isn't a JWK Set, an
+// Ed25519 keys with a kid and alg "Ed25519" are left out (§C.4, §12.10). A body that isn't a JWK Set, an
 // object whose "keys" is an array (`{}`, a proxy's JSON error page), is
 // an error, never an empty set: callers that check grants against the
-// operator keys would take every grant for a namespace's.
+// operator keys would take every grant for a namespace's. Keys a verifier
+// trusts are read over https, or plain http to loopback only (§7
+// Transport): any other read is refused (ErrPlainHTTP), but that of an
+// origin configured with its declared network (WithPlainHTTPOrigin),
+// which goes only to an address in its ranges. A jwks_uri outside it
+// never goes over plain http to another host.
 func (c *Client) OperatorKeys(ctx context.Context) ([]OperatorKey, error) {
+	if u, err := url.Parse(c.base); err != nil || !SecureURL(u) && !(c.ownTransport && c.plain.Allows(u)) {
+		return nil, fmt.Errorf("%w: GET / of %s gives keys a verifier trusts", ErrPlainHTTP, c.base)
+	}
 	r, err := c.do(ctx, "GET", "/", nil, nil)
 	if err != nil {
 		return nil, err
@@ -70,10 +79,14 @@ func (c *Client) OperatorKeys(ctx context.Context) ([]OperatorKey, error) {
 		}
 		body = jr.body
 	default:
-		// Another host: public, so no credentials go along.
+		// Another host: public, so no credentials go along, but over
+		// TLS, or to loopback (§7 Transport).
 		req, err := http.NewRequestWithContext(ctx, "GET", uri, nil)
 		if err != nil {
 			return nil, err
+		}
+		if !SecureURL(req.URL) {
+			return nil, fmt.Errorf("%w: jwks_uri %s", ErrPlainHTTP, uri)
 		}
 		res, err := c.hc.Do(req)
 		if err != nil {
@@ -99,7 +112,7 @@ func (c *Client) OperatorKeys(ctx context.Context) ([]OperatorKey, error) {
 	var out []OperatorKey
 	for _, x := range arr {
 		k, _ := x.(map[string]any)
-		if str(k, "kty") != "OKP" || str(k, "crv") != "Ed25519" || str(k, "kid") == "" {
+		if str(k, "kty") != "OKP" || str(k, "crv") != "Ed25519" || str(k, "alg") != "Ed25519" || str(k, "kid") == "" {
 			continue
 		}
 		pub, err := base64.RawURLEncoding.DecodeString(str(k, "x"))

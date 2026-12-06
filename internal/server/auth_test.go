@@ -182,7 +182,7 @@ func TestAuthReads(t *testing.T) {
 	reader := e.grant(f.issuer, "user:r", []string{"sec"}, []string{"read"})
 	h := e.get("/r/sec/a", reader)
 	expect(t, h, 302)
-	if cc := h.H.Get("Cache-Control"); cc != "private, max-age=0" || h.H.Get("CDN-Cache-Control") == "" {
+	if cc := h.H.Get("Cache-Control"); cc != "private, no-cache" || h.H.Get("CDN-Cache-Control") == "" {
 		t.Fatalf("private head cache %v", h.H)
 	}
 	expect(t, e.get("/ns/sec", reader), 302)
@@ -213,7 +213,7 @@ func TestAuthNarrowingRolesRevocation(t *testing.T) {
 	a := e.create("sec", "a", map[string]any{"title": "t", "i18n": map[string]any{}}, f.issuerG)
 
 	// Narrowing to a translator service: writes within /i18n only.
-	root, _ := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:bob", "ns": []any{"sec"}, "can": []any{"read", "append", "delete"},
+	root, _ := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:bob", "ns": []any{"sec"}, "can": []any{"read", "append", "delete"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 	nar, err := root.Narrow(map[string]any{"via": "svc:translator", "can": []any{"append"}, "rules": []any{map[string]any{"op": "writes", "within": []any{"/i18n"}}}})
 	if err != nil {
@@ -240,7 +240,7 @@ func TestAuthNarrowingRolesRevocation(t *testing.T) {
 	expectCode(t, e.write("PATCH", "sec", "a", a, ops(op("replace", "/title", "x")), tr), 403, "forbidden")
 	a = e.appendRev("sec", "a", a, ops(op("add", "/i18n/no", "hei")), tr)
 	a = e.appendRev("sec", "a", a, ops(op("replace", "/title", "by editor")), both)
-	bothRoot, _ := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:t", "ns": []any{"sec"}, "roles": []any{"translator", "editor"},
+	bothRoot, _ := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:t", "ns": []any{"sec"}, "roles": []any{"translator", "editor"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 	onlyTr, _ := bothRoot.Narrow(map[string]any{"roles": []any{"translator"}})
 	expectCode(t, e.write("PATCH", "sec", "a", a, ops(op("replace", "/title", "y")), onlyTr.Encode()), 403, "forbidden")

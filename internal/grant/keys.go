@@ -158,15 +158,7 @@ func parseKey(e any) (Key, error) {
 		}
 		re, err := SubPattern(s)
 		if err != nil {
-			// A pattern the translation refuses but RE2 took as
-			// written, such as one with \x{D800}, may be stored from
-			// before v0.65: it keeps matching as it did. A config
-			// write refuses it (core checkKeyFields).
-			old, oerr := regexp.Compile(`^(?:` + s + `)$`)
-			if oerr != nil {
-				return k, fmt.Errorf("sub: %v", err)
-			}
-			re = old
+			return k, fmt.Errorf("sub: %v", err)
 		}
 		k.SubPattern = re
 	}

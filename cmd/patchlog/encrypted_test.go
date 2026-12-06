@@ -15,9 +15,10 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
-// identityFiles writes a new X25519 identity to dir as NAME.jwk (private)
+// identityFiles writes a new X-Wing identity to dir as NAME.jwk (private)
 // and NAME.pub.jwk (public), as patchlog bundle keygen makes them, and
 // returns both paths.
 func identityFiles(t *testing.T, dir, name string) (priv, pub string) {
@@ -28,6 +29,27 @@ func identityFiles(t *testing.T, dir, name string) (priv, pub string) {
 	}
 	priv, pub = filepath.Join(dir, name+".jwk"), filepath.Join(dir, name+".pub.jwk")
 	for f, v := range map[string]any{priv: seal.RecipientPrivateJWK(key), pub: jwk} {
+		b, _ := json.Marshal(v)
+		if err := os.WriteFile(f, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return priv, pub
+}
+
+// signerFiles writes a new Ed25519 signing key for a keyring admin to dir:
+// its private JWK and its public one, as patchlog bundle keygen --alg
+// Ed25519 makes them.
+func signerFiles(t *testing.T, dir, name string) (priv, pub string) {
+	t.Helper()
+	k, err := sig.GenerateKey(sig.AlgEd25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, _ := sig.PublicOf(k)
+	jwk, _ := sig.PrivateJWK(k)
+	priv, pub = filepath.Join(dir, name+".signer.jwk"), filepath.Join(dir, name+".signer.pub.jwk")
+	for f, v := range map[string]any{priv: jwk, pub: pk.JWK()} {
 		b, _ := json.Marshal(v)
 		if err := os.WriteFile(f, b, 0o600); err != nil {
 			t.Fatal(err)
@@ -69,7 +91,7 @@ func testKeyStore(t *testing.T) *keystore.Local {
 
 // An e2e namespace administered, written and read back with the CLI: the
 // admin creates the keyring and adds a reader, who writes and reads the
-// documents, logs and blobs with --identity and --keyring-sender; the
+// documents, logs and blobs with --identity and --trusted-signer; the
 // server holds only ciphertext; without --identity the commands refuse
 // rather than print it; a rotation keeps the readers given and lists the
 // others unless --yes.
@@ -81,7 +103,11 @@ func TestE2ECommands(t *testing.T) {
 	admin, adminPub := identityFiles(t, dir, "admin")
 	reader, readerPub := identityFiles(t, dir, "reader")
 	outsider, _ := identityFiles(t, dir, "outsider")
-	asReader := []string{"--identity", reader, "--keyring-sender", adminPub}
+	_ = adminPub
+	signer, signerPub := signerFiles(t, dir, "admin")
+	asReader := []string{"--identity", reader, "--trusted-signer", signerPub}
+	asAdmin := []string{"--identity", admin, "--trusted-signer", signerPub}
+	adminArgs := []string{"--identity", admin, "--admin-key", signer}
 	run := func(args ...string) (string, string, error) {
 		t.Helper()
 		return clientRun(t, ctx, s.URL, args...)
@@ -98,27 +124,28 @@ func TestE2ECommands(t *testing.T) {
 	with := func(id []string, args ...string) []string { return append(append([]string{}, args...), id...) }
 
 	must("ns", "create", "e", `{"encryption":{"level":"e2e"}}`)
-	if _, _, err := run("e2e", "init", "e"); err == nil || !strings.Contains(err.Error(), "--identity ADMIN.jwk") {
-		t.Fatalf("init without --identity: %v", err)
+	if _, _, err := run("e2e", "init", "e", "--identity", admin); err == nil || !strings.Contains(err.Error(), "--admin-key SIGNER.jwk") {
+		t.Fatalf("init without --admin-key: %v", err)
 	}
-	out, msg := must("e2e", "init", "e", "--identity", admin)
+	out, msg := must(with(adminArgs, "e2e", "init", "e")...)
 	if strings.TrimSpace(out) == "" || !strings.Contains(msg, "the key of e#1, wrapped for you and 0 more") {
 		t.Fatalf("init: %q %q", out, msg)
 	}
-	_, msg = must("e2e", "add-reader", "e", readerPub, "--identity", admin)
+	_, msg = must(with(adminArgs, "e2e", "add-reader", "e", readerPub)...)
 	if !strings.Contains(msg, "(reader.pub.jwk)") {
 		t.Fatalf("add-reader: %q", msg)
 	}
-	out, _ = must("e2e", "readers", "e", readerPub, "--identity", admin)
-	if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) != 2 || !strings.Contains(out, "to ") || !strings.Contains(out, "(reader.pub.jwk)  from ") || !strings.Contains(out, "(you)") {
+	out, _ = must(with(asAdmin, "e2e", "readers", "e", readerPub)...)
+	if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) != 2 || !strings.Contains(out, "to ") || !strings.Contains(out, "(reader.pub.jwk)  from ") || !strings.Contains(out, "(you)") ||
+		!strings.Contains(out, "(admin.signer.pub.jwk) (Ed25519)") {
 		t.Fatalf("readers: %q", out)
 	}
 
 	// The admin creates, the reader appends and both read it back.
-	must("put", "e/d", `{"n":0,"title":"zqx-marker"}`, "--identity", admin)
+	must(with(asAdmin, "put", "e/d", `{"n":0,"title":"zqx-marker"}`)...)
 	r1, _ := must(with(asReader, "patch", "e/d", `[{"op":"replace","path":"/n","value":1}]`)...)
 	r1 = strings.TrimSpace(r1)
-	for _, id := range [][]string{asReader, {"--identity", admin}} {
+	for _, id := range [][]string{asReader, asAdmin} {
 		out, _ := must(with(id, "get", "e/d")...)
 		if got := jsonValue(t, out); !reflect.DeepEqual(got, map[string]any{"n": 1.0, "title": "zqx-marker"}) {
 			t.Fatalf("get %q: %v", id, got)
@@ -151,8 +178,12 @@ func TestE2ECommands(t *testing.T) {
 			t.Fatalf("%q without --identity: %q %v", args, out, err)
 		}
 	}
-	if out, _, err := run("get", "e/d", "--identity", outsider, "--keyring-sender", adminPub); err == nil || out != "" || !strings.Contains(err.Error(), "no key") {
+	if out, _, err := run("get", "e/d", "--identity", outsider, "--trusted-signer", signerPub); err == nil || out != "" || !strings.Contains(err.Error(), "no key") {
 		t.Fatalf("get by an outsider: %q %v", out, err)
+	}
+	// A reader that trusts no signer opens nothing, its key wrapped or not.
+	if out, _, err := run("get", "e/d", "--identity", reader); err == nil || out != "" || !strings.Contains(err.Error(), "--trusted-signer") {
+		t.Fatalf("get trusting no signer: %q %v", out, err)
 	}
 	// The keyring itself is plaintext, read without --identity.
 	if out, _ := must("get", "e/keyring"); !strings.Contains(out, `"keys"`) {
@@ -197,10 +228,10 @@ func TestE2ECommands(t *testing.T) {
 	}
 
 	// Rotation: the readers not given are listed, and kept with their keys.
-	if _, msg, err := run("e2e", "rotate", "e", "--identity", admin); err == nil || !strings.Contains(msg, "readers not given") {
+	if _, msg, err := run(with(adminArgs, "e2e", "rotate", "e")...); err == nil || !strings.Contains(msg, "readers not given") {
 		t.Fatalf("rotate dropping a reader: %v %q", err, msg)
 	}
-	out, _ = must("e2e", "rotate", "e", readerPub, "--identity", admin, "--json")
+	out, _ = must(with(adminArgs, "e2e", "rotate", "e", readerPub, "--json")...)
 	if got := jsonValue(t, out).(map[string]any); got["epoch"] != 2.0 || len(got["revoked"].([]any)) != 0 {
 		t.Fatalf("rotate: %v", got)
 	}

@@ -34,6 +34,7 @@ func v075Verified(t *testing.T, blockRules []any) *grant.Verified {
 	if blockRules != nil {
 		root["rules"] = blockRules
 	}
+	root["aud"] = "https://cms.example"
 	g, err := grant.Mint(root, priv)
 	if err != nil {
 		t.Fatal(err)

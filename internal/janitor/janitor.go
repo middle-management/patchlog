@@ -92,7 +92,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"maps"
@@ -1451,26 +1450,14 @@ func (b *branch) signedBy(ctx context.Context, e client.NSEntry, kid string, k n
 }
 
 // parseGrantDoc parses a stored grant as GET /ns/{ns}/grants/{gid} serves
-// it (§C.3.1): its SignedBlocks, authority first, rebuilt into the
-// non-bearer Biscuit container (§C.8) with the authority block as field 2
-// and the others as field 3. The chain past the authority block is checked
-// here, the authority block's signature by SignedBy.
+// it (§C.3.1): its authority SignedBlock (§C.8), whose signature SignedBy
+// checks.
 func parseGrantDoc(doc *client.GrantDoc) (*grant.Grant, error) {
-	blocks, err := doc.Blocks()
+	data, err := doc.Block()
 	if err != nil {
 		return nil, err
 	}
-	var data []byte
-	for i, raw := range blocks {
-		field := byte(3)
-		if i == 0 {
-			field = 2
-		}
-		data = append(data, field<<3|2)
-		data = binary.AppendUvarint(data, uint64(len(raw)))
-		data = append(data, raw...)
-	}
-	g, err := grant.ParseStored(data)
+	g, err := grant.ParseStoredBlock(data)
 	if err != nil {
 		return nil, err
 	}

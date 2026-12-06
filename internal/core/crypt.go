@@ -35,18 +35,14 @@ package core
 // store.
 
 import (
-	"bufio"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hkdf"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"sync"
 
@@ -424,7 +420,7 @@ func (t *tx) storeGrantBlocks(id, blocks []byte, root *grantRoot, encrypt bool) 
 		if root == nil {
 			// A row from before root_sub that the migration couldn't
 			// fill: it is plaintext until now.
-			if g, perr := grant.ParseStored([]byte(cur)); perr == nil && len(g.Blocks) > 0 {
+			if g, perr := grant.ParseStoredBlock([]byte(cur)); perr == nil && len(g.Blocks) > 0 {
 				sub, kid = g.Blocks[0].Sub, g.Blocks[0].Kid
 			}
 		}
@@ -602,215 +598,9 @@ func (t *tx) lowerDependents(n *nsRow, level int) []string {
 	return out
 }
 
-// --- archives -----------------------------------------------------------------
-
-// Encrypted archives (§8.6 in encrypted namespaces). The bundle is the
-// standard full-history bundle, encrypted as a chunked stream:
-//
-//	header = "PLAR" ‖ 0x01 ‖ salt (32 random bytes) ‖ be32(chunk size)
-//	key    = HKDF-SHA256(secret = the resource's DEK, salt, info = "patchlog-archive-v1")
-//	chunk  = be32(len(ct)) ‖ ct,  ct = AES-256-GCM(key, nonce_i, plaintext_i, aad = header)
-//	nonce_i = 0x000000 ‖ be64(i) ‖ final (0x01 for the last chunk, else 0x00)
-//
-// Every chunk but the last holds exactly chunk size plaintext bytes; the
-// last, possibly empty, is marked final, so truncation and reordering are
-// detected. Purging the resource destroys the DEK, which makes the archive
-// unreadable wherever copies of it survive.
-const (
-	archiveMagic = "PLAR\x01"
-	archiveChunk = 64 << 10
-	archiveHdr   = len(archiveMagic) + 32 + 4
-)
-
-func archiveKey(dek, salt []byte) []byte {
-	k, err := hkdf.Key(sha256.New, dek, salt, "patchlog-archive-v1", 32)
-	if err != nil {
-		panic(err)
-	}
-	return k
-}
-
-type archiveWriter struct {
-	w     io.Writer
-	aead  cipher.AEAD
-	hdr   []byte
-	buf   []byte
-	n     uint64
-	err   error
-	close bool
-}
-
-// sealArchive returns a writer that encrypts an archive to w under a key
-// derived from dek. Archives are sealed bundles since v0.73 (archiveseal.go);
-// nothing writes this format any more, and the tests use it to make the
-// archives from before, which openArchive still reads.
-func sealArchive(w io.Writer, dek []byte) (io.WriteCloser, error) {
-	hdr := make([]byte, archiveHdr)
-	copy(hdr, archiveMagic)
-	if _, err := rand.Read(hdr[len(archiveMagic) : len(archiveMagic)+32]); err != nil {
-		return nil, err
-	}
-	binary.BigEndian.PutUint32(hdr[archiveHdr-4:], archiveChunk)
-	if _, err := w.Write(hdr); err != nil {
-		return nil, err
-	}
-	return &archiveWriter{w: w, hdr: hdr, aead: newGCM(archiveKey(dek, hdr[len(archiveMagic):len(archiveMagic)+32])), buf: make([]byte, 0, archiveChunk)}, nil
-}
-
-func chunkNonce(i uint64, final bool) []byte {
-	n := make([]byte, 12)
-	binary.BigEndian.PutUint64(n[3:11], i)
-	if final {
-		n[11] = 1
-	}
-	return n
-}
-
-func (a *archiveWriter) flush(final bool) error {
-	ct := a.aead.Seal(nil, chunkNonce(a.n, final), a.buf, a.hdr)
-	a.n++
-	a.buf = a.buf[:0]
-	var l [4]byte
-	binary.BigEndian.PutUint32(l[:], uint32(len(ct)))
-	if _, err := a.w.Write(l[:]); err != nil {
-		return err
-	}
-	_, err := a.w.Write(ct)
-	return err
-}
-
-func (a *archiveWriter) Write(p []byte) (int, error) {
-	if a.err != nil {
-		return 0, a.err
-	}
-	n := 0
-	for len(p) > 0 {
-		// A full chunk is written only once more data follows, so Close
-		// can always mark the last one final.
-		if len(a.buf) == cap(a.buf) {
-			if a.err = a.flush(false); a.err != nil {
-				return n, a.err
-			}
-		}
-		k := copy(a.buf[len(a.buf):cap(a.buf)], p)
-		a.buf = a.buf[:len(a.buf)+k]
-		p, n = p[k:], n+k
-	}
-	return n, nil
-}
-
-func (a *archiveWriter) Close() error {
-	if a.err != nil {
-		return a.err
-	}
-	if a.close {
-		return nil
-	}
-	a.close = true
-	return a.flush(true)
-}
-
-type archiveReader struct {
-	r    *bufio.Reader
-	aead cipher.AEAD
-	hdr  []byte
-	max  int
-	buf  []byte
-	n    uint64
-	done bool
-}
-
-// openArchive decrypts an archive sealArchive wrote. r is positioned at
-// the header.
-func openArchive(r *bufio.Reader, dek []byte) (io.Reader, error) {
-	hdr := make([]byte, archiveHdr)
-	if _, err := io.ReadFull(r, hdr); err != nil || string(hdr[:len(archiveMagic)]) != archiveMagic {
-		return nil, errors.New("not an encrypted archive")
-	}
-	max := int(binary.BigEndian.Uint32(hdr[archiveHdr-4:]))
-	if max <= 0 || max > 16<<20 {
-		return nil, errors.New("encrypted archive: bad chunk size")
-	}
-	return &archiveReader{r: r, hdr: hdr, max: max, aead: newGCM(archiveKey(dek, hdr[len(archiveMagic):len(archiveMagic)+32]))}, nil
-}
-
-func (a *archiveReader) Read(p []byte) (int, error) {
-	for len(a.buf) == 0 {
-		if a.done {
-			return 0, io.EOF
-		}
-		var l [4]byte
-		if _, err := io.ReadFull(a.r, l[:]); err != nil {
-			return 0, errors.New("encrypted archive: truncated")
-		}
-		n := int(binary.BigEndian.Uint32(l[:]))
-		if n < a.aead.Overhead() || n > a.max+a.aead.Overhead() {
-			return 0, errors.New("encrypted archive: bad chunk")
-		}
-		ct := make([]byte, n)
-		if _, err := io.ReadFull(a.r, ct); err != nil {
-			return 0, errors.New("encrypted archive: truncated")
-		}
-		pt, err := a.aead.Open(nil, chunkNonce(a.n, false), ct, a.hdr)
-		if err != nil {
-			pt, err = a.aead.Open(nil, chunkNonce(a.n, true), ct, a.hdr)
-			if err != nil {
-				return 0, errors.New("encrypted archive: a chunk does not decrypt (wrong key, or tampered)")
-			}
-			a.done = true
-			if _, err := a.r.ReadByte(); err != io.EOF {
-				return 0, errors.New("encrypted archive: data after the final chunk")
-			}
-		} else if len(pt) != a.max {
-			return 0, errors.New("encrypted archive: short chunk before the end")
-		}
-		a.n++
-		a.buf = pt
-	}
-	k := copy(p, a.buf)
-	a.buf = a.buf[k:]
-	return k, nil
-}
-
-// ErrArchiveKeyDestroyed is returned by OpenArchive for an encrypted
-// archive of a resource whose data key a purge destroyed (§8.3).
+// ErrArchiveKeyDestroyed is returned by ArchiveReader's function for an
+// encrypted archive of a resource whose data key a purge destroyed (§8.3).
 var ErrArchiveKeyDestroyed = errors.New("the archive is encrypted and its data key was destroyed (the resource was purged)")
-
-// OpenArchive returns the bundle of an archive of ns/name read from r:
-// r itself for a plaintext archive, the decrypted stream for one written in
-// an encrypted namespace. An encrypted archive of a purged resource is
-// ErrArchiveKeyDestroyed.
-func (e *Engine) OpenArchive(ctx context.Context, ns, name string, r io.Reader) (io.Reader, error) {
-	br := bufio.NewReaderSize(r, 1<<16)
-	head, _ := br.Peek(len(archiveMagic))
-	if string(head) != archiveMagic {
-		return br, nil
-	}
-	var dek []byte
-	err := e.read(ctx, func(t *tx) error {
-		n := t.nsByName(ns)
-		if n == nil {
-			return ErrArchiveKeyDestroyed
-		}
-		own := t.resource(n.id, name)
-		if n.purged || own == nil || own.state == statePurged {
-			return ErrArchiveKeyDestroyed
-		}
-		if t.e.opt.KeyStore == nil {
-			return errNoKeyStore
-		}
-		k, err := t.loadDEK(own.id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrArchiveKeyDestroyed
-		}
-		dek = k
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return openArchive(br, dek)
-}
 
 // checkKeyStore runs at Open: with a key store, one stored data key must
 // unwrap (a wrong master key fails here, not on the first read); without

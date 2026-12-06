@@ -210,8 +210,8 @@ func TestV073MintAndWithdraw(t *testing.T) {
 	ours := func(p string) bool { return strings.HasPrefix(p, "/cat/view/") }
 	w = httptest.NewRecorder()
 	svcWithdraw(w, httptest.NewRequest("DELETE", "/edge-grants?prefix=/cat/view/a&prefix=/cat/view/a&prefix=/cat/view/b", nil), c, ours, "/cat/view/{vid}")
-	if w.Code != http.StatusNoContent || len(w.Result().Cookies()) != 2 {
-		t.Fatalf("withdraw: %d %v", w.Code, w.Result().Cookies())
+	if w.Code != http.StatusNoContent || len(w.Result().Cookies()) != 2 || w.Header().Get("Clear-Site-Data") != `"cache"` {
+		t.Fatalf("withdraw: %d %v %v", w.Code, w.Result().Cookies(), w.Header())
 	}
 	for _, q := range []string{"", "?prefix=/r/x", "?other=1"} {
 		w = httptest.NewRecorder()

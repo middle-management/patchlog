@@ -493,8 +493,7 @@ function parseKeyringV2(doc) {
 }
 function buildKeyringV2() { return { keys: [] }; }
 /* keyringV2ForWrite copies kr for a keyring write: a keyring has no member but a fresh $nonce (§E.3.2, §C.7), so one
- * read with it is replaced by a fresh one, never copied (one stored before v0.76 may have another form, which servers
- * refuse); a keyring without one stays without, as client.E2E writes it. */
+ * read with it is replaced by a fresh one, never copied; a keyring without one stays without, as client.E2E writes it. */
 function keyringV2ForWrite(kr) {
   const out = JSON.parse(JSON.stringify(kr));
   if ('$nonce' in out) out.$nonce = newNonce();
@@ -524,34 +523,6 @@ function keyringV2Epochs(kr, ns) {
   const out = new Set();
   for (const e of kr.keys) { try { const k = parseKid(e.kid); if (k.ns === ns) out.add(k.epoch); } catch (_) { /* checked on write */ } }
   return [...out].sort((a, b) => a - b);
-}
-
-/* The format before v0.63 (seal.Keyring), which servers no longer take as the keyring and from which the app opens
- * nothing (v0.78 Legacy): parseKeyring detects it, and the self-test checks the HPKE wrap against Go's fixture. */
-function parseKeyring(doc) {
-  const bad = (w) => { throw new Error('keyring: ' + w); };
-  if (!doc || typeof doc !== 'object' || doc.keyring !== 1) bad('version');
-  if ('suite' in doc && doc.suite !== SUITE) bad('suite');
-  if (typeof doc.ns !== 'string' || !doc.ns) bad('ns');
-  if (!Number.isInteger(doc.current) || doc.current < 0) bad('current');
-  if (!doc.recipients || typeof doc.recipients !== 'object') bad('recipients');
-  if (!doc.epochs || typeof doc.epochs !== 'object') bad('epochs');
-  return doc;
-}
-function buildKeyring(ns, current) { return { keyring: 1, suite: SUITE, ns, current, recipients: {}, epochs: {} }; }
-async function keyringAdd(kr, recipientX, epoch, epochKey) {
-  const rid = await recipientID(recipientX);
-  const w = await wrapKey(recipientX, kid(kr.ns, epoch), '', epochKey);
-  kr.recipients[rid] = recipientJWK(recipientX);
-  (kr.epochs[String(epoch)] = kr.epochs[String(epoch)] || {})[rid] = b64u(w);
-  if (epoch > kr.current) kr.current = epoch;
-  return rid;
-}
-async function keyringEpochKey(kr, identity, epoch) {
-  const rid = await recipientID(identity.x);
-  const w = (kr.epochs[String(epoch)] || {})[rid];
-  if (!w) throw new Error(`the keyring has no key for this identity in epoch ${epoch}`);
-  return unwrapKey(identity, kid(kr.ns, epoch), '', unb64u(w));
 }
 
 /* ---------------- JSON Patch (RFC 6902) ---------------- */
@@ -736,7 +707,6 @@ async function selfTest(fx) {
     const j = await sealJWE(k, 'x#1', { ns: 'x', name: 'y', parent: '' }, '{"a":1}');
     return (await openJWE(j, k)).text === '{"a":1}' || 'mismatch';
   });
-  await check('keyring: unwrap this identity\'s epoch key', async () => b64u(await keyringEpochKey(parseKeyring(fx.keyring), id, fx.keyring.current)) === fx.epochKey || 'wrong key');
   await check('E3 sealed patch set id and plaintext', async () => {
     const ps = fx.patchSet.patchSet;
     if ((await revisionID(fx.patchSet.parent, ps)) !== fx.patchSet.id) return 'revision id differs';
@@ -993,7 +963,6 @@ root.PLSeal = {
   hpkeSeal, hpkeOpen, wrapKey, unwrapKey, unwrapRelayedKey, checkRelayedEntry, kid, parseKid, parseJWE, openJWE, sealJWE, plDiff,
   sealPatchSet, sealedJWE, sealedBlobs, BLOB_TYPE, blobType, blobID, blobIDs, sameBlobs, parseBlob, openBlob, sealBlob, encryptBlob, decryptBlob,
   isKeyringV2, parseKeyringV2, buildKeyringV2, keyringV2ForWrite, keyringV2Add, keyringV2EpochKey, keyringV2Epochs,
-  parseKeyring, buildKeyring, keyringAdd, keyringEpochKey,
   applyPatch, validate, selfTest,
   isNamespaceName, isResourceName,
   LEVEL_RANK, levelRank, heldLevel, learnLevel, learnBase, learnDoc, expectLevel, forgetLevel, levelOver, keysLevel,

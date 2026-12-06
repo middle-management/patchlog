@@ -2,7 +2,6 @@ package merge
 
 import (
 	"context"
-	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"slices"
@@ -55,12 +54,10 @@ type RebaseOptions struct {
 	// SuccessorReaders are the public keys an e2e successor's keyring
 	// wraps its key for (§F.8.1, §E.3.2), besides Plan.E2E's own
 	// recipient key and the readers of the old branch's newest epoch
-	// whose keys the view knows (client.E2E.KeyringReaders). A keyring
-	// names its readers by thumbprint only, so a reader whose key the
-	// view doesn't otherwise know is named here, not as a sender
-	// (WithSenders): senders are the admins the view trusts to distribute
-	// keys.
-	SuccessorReaders []*ecdh.PublicKey
+	// whose keys the view knows (client.E2E.KeyringReaders, WithReaders).
+	// A keyring names its readers by thumbprint only, so a reader whose
+	// key the view doesn't otherwise know is named here.
+	SuccessorReaders []*seal.PublicKey
 }
 
 // ErrReadersDropped reports that an e2e successor's keyring holds no key
@@ -432,7 +429,7 @@ func ontoReads(ctx context.Context, c *client.Client, onto, read string) bool {
 // through from its base. The key is wrapped for the view itself, for
 // readers, and for the readers of the old branch's newest epoch (its own
 // keyring's, or the one it reads through) whose keys the view knows, each
-// holding an entry from a sender it knows (client.E2E.KeyringReaders,
+// holding an entry signed by a key it trusts (client.E2E.KeyringReaders,
 // §E.3.2). A successor that has one already (a resumed rebase) keeps it,
 // its keys wrapped for those of readers it lacks (client.E2E.AddReader).
 //
@@ -442,10 +439,10 @@ func ontoReads(ctx context.Context, c *client.Client, onto, read string) bool {
 // successor's don't, would lose access by the switch. A branch without a
 // keyring of its own has no writes of its own to lose.
 //
-// A keyring not in the §E.3.2 form, such as one stored in the format before
-// v0.63, is an error naming the namespace (keyringAs), whether its own or
-// read through from its base.
-func successorKeyring(ctx context.Context, x *client.E2E, branch, onto, succ string, readers []*ecdh.PublicKey) ([]string, error) {
+// A keyring not in the §E.3.2 form, such as one stored before v0.93, is
+// an error naming the namespace (keyringAs), whether its own or read
+// through from its base.
+func successorKeyring(ctx context.Context, x *client.E2E, branch, onto, succ string, readers []*seal.PublicKey) ([]string, error) {
 	have, own, err := keyringAs(ctx, x, succ)
 	if err != nil {
 		return nil, err

@@ -5,11 +5,8 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -538,31 +535,6 @@ func TestGatewayDeadPropsPerUser(t *testing.T) {
 	if r := e.expect(e.doAs(toks[3], "PROPFIND", "/docs/a3.json", body, "Depth", "0"), 207, "PROPFIND"); !strings.Contains(r.body, value) {
 		t.Fatalf("the last set property is gone")
 	}
-}
-
-// opKeysFront is a core behind a proxy that rewrites the root document's
-// jwks_uri to keys, a key set host the test controls. Its /principal
-// says nothing of operator, as before v0.56, so the gateway tells
-// operator grants by the deployment's operator keys.
-func opKeysFront(t *testing.T, s *clienttest.Server, keys http.Handler) string {
-	t.Helper()
-	jwks := newTestServer(t, keys)
-	rp := httputil.NewSingleHostReverseProxy(must(url.Parse(s.URL)))
-	rp.Transport = s.HTTP.Client().Transport
-	rp.Transport = preV056("operator")(rp.Transport)
-	rp.ModifyResponse = func(r *http.Response) error {
-		if r.Request.URL.Path != "/" || r.StatusCode != 200 {
-			return nil
-		}
-		b, _ := io.ReadAll(r.Body)
-		r.Body.Close()
-		b = []byte(strings.Replace(string(b), `"jwks_uri":`, `"jwks_uri":"`+jwks.URL+`/keys","was":`, 1))
-		r.Body = io.NopCloser(strings.NewReader(string(b)))
-		r.ContentLength = int64(len(b))
-		r.Header.Set("Content-Length", fmt.Sprint(len(b)))
-		return nil
-	}
-	return newTestServer(t, rp).URL
 }
 
 // An operator who lists its own key in a namespace document under the

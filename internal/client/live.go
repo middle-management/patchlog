@@ -451,7 +451,7 @@ func (c *Client) eventsAt(ctx context.Context, path, since string, redirected fu
 	}
 	hr.Header.Set("Accept", "text/event-stream")
 	c.setAuth(hr)
-	res, err := c.hc.Do(hr)
+	res, err := c.sendChecked(hr)
 	if err != nil {
 		return err
 	}

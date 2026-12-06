@@ -1,7 +1,6 @@
 package bundle_test
 
 import (
-	"crypto/ecdh"
 	"errors"
 	"strings"
 	"testing"
@@ -9,6 +8,7 @@ import (
 	"github.com/middle-management/patchlog/internal/bundle"
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // §E.3.2, §C.7 (v0.76): an e2e target's gate refuses a keyring revision
@@ -20,7 +20,7 @@ func TestV076KeyringNonceAtStep1(t *testing.T) {
 	t.Parallel()
 	k1 := seal.NewKey()
 	reader := identity(t)
-	kr := must(seal.BuildKeyringV2(reader, "e", 1, k1, []*ecdh.PublicKey{reader.PublicKey()}))
+	kr := must(seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k1, []*seal.PublicKey{reader.PublicKey()}))
 	g := client.GenesisPatches(map[string]any{"v": 1.0})
 	stale, fresh := kr.Value(), kr.Value()
 	stale["$nonce"], fresh["$nonce"] = "x", seal.NewNonce()
