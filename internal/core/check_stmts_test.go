@@ -47,7 +47,7 @@ func countCheck(t *testing.T, tx bool) checkCounts {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), OperatorKeys: ops, Limits: lim, Purger: discardPurger{},
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), Origin: "https://cms.example", OperatorKeys: ops, Limits: lim, Purger: discardPurger{},
 		RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1, LocalRateBuckets: true})
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +58,7 @@ func countCheck(t *testing.T, tx bool) checkCounts {
 	mint := func(priv ed25519.PrivateKey, root map[string]any) string {
 		t.Helper()
 		root["exp"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		root["aud"] = "https://cms.example"
 		g, err := grant.Mint(root, priv)
 		if err != nil {
 			t.Fatal(err)

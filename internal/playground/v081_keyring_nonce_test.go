@@ -10,10 +10,8 @@ import (
 
 // §E.3.2, §C.7 (v0.76, v0.81): the playground's keyring writes (krAdd,
 // krRotate, run under node with api stubbed) carry a fresh $nonce in
-// place of the one read with the keyring, as client.E2E does: one stored
-// before v0.76 may have another form, which servers refuse, so copying it
-// made every keyring write of such a namespace 422. A keyring read
-// without a $nonce is written without one.
+// place of the one read with the keyring, never a copy, as client.E2E
+// does. A keyring read without a $nonce is written without one.
 func TestV081PlaygroundKeyringWriteNonce(t *testing.T) {
 	t.Parallel()
 	node, err := exec.LookPath("node")
@@ -49,13 +47,13 @@ async function api(method, path, o) {
   if (method === 'POST' && path === '/ns/e/batch') { written = o.body.items[0].steps[0][0].value; return { ok: true, status: 200 }; }
   throw new Error('unexpected ' + method + ' ' + path);
 }
-` + jsFunction(t, js, "loadKeyring") + "\n" + jsFunction(t, js, "krLegacyRefused") + "\n" + jsFunction(t, js, "krAdd") + "\n" + jsFunction(t, js, "krRotate") + `
-const KR = { ns: '', doc: null, legacy: null, head: '', status: 0 };
+` + jsFunction(t, js, "loadKeyring") + "\n" + jsFunction(t, js, "krAdd") + "\n" + jsFunction(t, js, "krRotate") + `
+const KR = { ns: '', doc: null, head: '', status: 0 };
 (async () => {
   ID = await Z.generateIdentity();
   other = await Z.generateIdentity();
   const out = [];
-  for (const nonce of ['pre-v0.76 nonce', Z.newNonce(), null]) {
+  for (const nonce of [Z.newNonce(), null]) {
     for (const op of [krAdd, krRotate]) {
       const kr = Z.buildKeyringV2();
       await Z.keyringV2Add(kr, ID, ID.x, Z.kid('e', 1), new Uint8Array(32).fill(7));
@@ -78,7 +76,7 @@ const KR = { ns: '', doc: null, legacy: null, head: '', status: 0 };
 		Written *string
 		Keys    int
 	}
-	if err := json.Unmarshal(out, &got); err != nil || len(got) != 6 {
+	if err := json.Unmarshal(out, &got); err != nil || len(got) != 4 {
 		t.Fatalf("node output %s: %v", out, err)
 	}
 	fresh := func(s string) bool {

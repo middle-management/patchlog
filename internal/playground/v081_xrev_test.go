@@ -17,6 +17,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // xrevHarness runs app.js's own key schedule and readers (contentKey,
@@ -299,7 +300,7 @@ func TestV081XrevE3ReadsWithNode(t *testing.T) {
 	jwk, priv, _ := seal.GenerateRecipient()
 	bearer := writer.Grant(t, s.Now(), "user:writer", []string{"e"}, []string{"read", "create", "append", "delete", "restore", "prune", "config"}, map[string]any{"enc": jwk})
 	plain := s.Client(t, client.WithBearer(bearer))
-	w := plain.E2E(priv)
+	w := plain.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	if _, err := w.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}

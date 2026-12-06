@@ -204,7 +204,7 @@ func TestV085ValidationStepsGrantRules(t *testing.T) {
 	onDoc := map[string]any{"rules": []any{map[string]any{
 		"if":   []any{map[string]any{"op": "test", "path": "/action", "schema": map[string]any{"enum": []any{"create", "append"}}}},
 		"then": []any{map[string]any{"op": "test", "path": "/doc", "schema": unionFragment()}}}}}
-	root, err := grant.Mint(map[string]any{"kid": "issuer", "sub": "user:w", "ns": []any{"sec"}, "can": []any{"read", "create", "append"},
+	root, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "issuer", "sub": "user:w", "ns": []any{"sec"}, "can": []any{"read", "create", "append"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)}, f.issuer.priv)
 	if err != nil {
 		t.Fatal(err)

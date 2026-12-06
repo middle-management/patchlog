@@ -35,9 +35,10 @@ func TestPurgedAfterReadCheck(t *testing.T) {
 	must(root.PatchConfig(ctx, "sec", must(root.NSHead(ctx, "sec")).Config, []any{map[string]any{"op": "add", "path": "/frozen", "value": true}}))
 	purged := must(root.PurgeNamespace(ctx, "sec", must(root.NSHead(ctx, "sec")).ID))
 	waitFor(t, "the purge", func() bool { return x.ix.Checkpoint("sec") == purged })
-	// Whatever the grant (v0.91): 401 and 403 until then.
+	// Whatever the grant (v0.91): 401 and 403 until then. But a grant that
+	// can't be decoded is 401 first, as at the origin (§C.2 item 1, v0.93).
 	for tok, want := range map[string]int{
-		"": 410, "garbage": 410,
+		"": 410, "garbage": 401,
 		issuer.Grant(t, s.Now(), "user:bob", []string{"other"}, []string{"read"}): 410,
 	} {
 		if r := x.raw("/sec?q=x", tok); r.status != want {

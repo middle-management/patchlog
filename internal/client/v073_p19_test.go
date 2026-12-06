@@ -62,18 +62,22 @@ func TestV073EntriesVia(t *testing.T) {
 	}
 }
 
-// HeadsPage reads { heads, next? } (§7.4), and { items, next? } from
-// servers before v0.65, which a remote branch's base may run (RH-10).
+// HeadsPage reads { heads, next? } (§7.4), and nothing of { items } (RH-10).
 func TestV073HeadsPageShapes(t *testing.T) {
 	t.Parallel()
 	nsID := ids.Hash(nil, []byte("n")).String()
-	for key, want := range map[string]string{"heads": "a", "items": "b"} {
+	for key, want := range map[string]string{"heads": "a", "items": ""} {
 		c := serveJSON(t, func(r *http.Request) any {
-			return map[string]any{key: []any{map[string]any{"resource": want, "kind": "head", "target": nsID}}, "next": want}
+			return map[string]any{key: []any{map[string]any{"resource": "a", "kind": "head", "target": nsID}}, "next": "a"}
 		})
-		items, next, _, err := c.HeadsPage(context.Background(), "n", nsID, "")
-		if err != nil || len(items) != 1 || items[0].Resource != want || next != want {
-			t.Errorf("%s: %v %q %v", key, items, next, err)
+		items, _, _, err := c.HeadsPage(context.Background(), "n", nsID, "")
+		if got := ""; err == nil && len(items) == 1 {
+			got = items[0].Resource
+			if got != want {
+				t.Errorf("%s: %v %v", key, items, err)
+			}
+		} else if want != "" || err != nil {
+			t.Errorf("%s: %v %v", key, items, err)
 		}
 	}
 }

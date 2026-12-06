@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"strings"
 	"testing"
@@ -48,7 +47,7 @@ func p36NewEnv(t *testing.T) *p36Env {
 	now := p36T0
 	env := &p36Env{now: &now, op: opPriv}
 	env.keys.add("admin", map[string]any{"can": []any{"*"}})
-	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), OperatorKeys: ops, RetentionInterval: -1, BlobSweepInterval: -1, Limits: p17Fast(), Purger: discardPurger{}, KeyStore: ks,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1, BlobSweepInterval: -1, Limits: p17Fast(), Purger: discardPurger{}, KeyStore: ks,
 		Now: func() time.Time { return *env.now }})
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +79,7 @@ func (e *p36Env) star(t *testing.T, nss ...string) Request {
 func (e *p36Env) create(t *testing.T, ns string, doc map[string]any) {
 	t.Helper()
 	doc["keys"] = e.keys.entries
-	g, err := grant.Mint(map[string]any{"kid": "operator", "sub": "user:op", "ns": []any{ns}, "can": []any{"config"}, "exp": e.now.Add(time.Hour).Format(time.RFC3339)}, e.op)
+	g, err := grant.Mint(map[string]any{"aud": "https://cms.example", "kid": "operator", "sub": "user:op", "ns": []any{ns}, "can": []any{"config"}, "exp": e.now.Add(time.Hour).Format(time.RFC3339)}, e.op)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +106,7 @@ func (e *p36Env) config(t *testing.T, ns string, patches ...any) *WriteResult {
 
 // keyKids is the kids ("kid name" for a K_r) of /keys for cred, in
 // order, each key unwrapped with priv into got by that label.
-func p36Keys(t *testing.T, e *p36Env, ns string, cred Credentials, kr KeysRequest, priv *ecdh.PrivateKey) (string, map[string][]byte) {
+func p36Keys(t *testing.T, e *p36Env, ns string, cred Credentials, kr KeysRequest, priv *seal.PrivateKey) (string, map[string][]byte) {
 	t.Helper()
 	ans, err := e.Keys(context.Background(), ns, cred, kr)
 	if err != nil {

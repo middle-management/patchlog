@@ -10,6 +10,7 @@ import (
 	plclient "github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // XT-1 (7), E2E-3, E2E-4 and E2E-6 end to end (§7.1, §8.6, §E.3.1;
@@ -38,7 +39,7 @@ func TestV082XTombstoneHorizonPruned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wx := wc.E2E(priv)
+	wx := wc.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	if _, err := wx.InitKeyring(ctx, "m"); err != nil {
 		t.Fatal(err)
 	}

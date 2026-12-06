@@ -65,11 +65,11 @@ func TestV075NSPrincipalRoles(t *testing.T) {
 	if d := p.RoleDefs[1]; d.Name != "translator" || !reflect.DeepEqual(d.Can, []string{"read", "append"}) || len(d.Rules) != 1 {
 		t.Fatalf("translator %+v", d)
 	}
-	// A server before v0.75 sends names.
+	// Names alone aren't roles of §7.4: they are skipped.
 	roles.Store([]any{"reader"})
 	p = must(c.NSPrincipal(ctx, "n"))
-	if !reflect.DeepEqual(p.Roles, []string{"reader"}) || len(p.RoleDefs) != 1 || p.RoleDefs[0].Name != "reader" || p.RoleDefs[0].Can != nil {
-		t.Fatalf("old roles %v defs %+v", p.Roles, p.RoleDefs)
+	if len(p.Roles) != 0 || len(p.RoleDefs) != 0 {
+		t.Fatalf("roles as names %v defs %+v", p.Roles, p.RoleDefs)
 	}
 
 	// Against this server, end to end (§7.4).

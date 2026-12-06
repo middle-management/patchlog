@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -78,7 +77,7 @@ func TestIDKeyCollision(t *testing.T) {
 			SELECT ns, ?, -1, kind, '{}', config_seq, author, 0 FROM ns_log WHERE ns = ? AND prev_seq IS NULL`, decoy(entry), n.id)
 		t.must(err)
 		// And a live revision of c's x, a resource of the same name in
-		// another namespace, rules NULL (Legacy, rowRules).
+		// another namespace.
 		_, err = t.Exec(`INSERT INTO revisions (res, id, first, kind, author, created)
 			SELECT r.res, ?, 0, 0, r.author, r.created FROM revisions r JOIN resources s ON s.res = r.res
 			WHERE s.ns = ? AND s.name = 'x' AND r.first = 1`, decoy(rev), t.nsByName("c").id)
@@ -146,14 +145,6 @@ func TestIDKeyCollision(t *testing.T) {
 		}
 		if cr := t.copyRows(ids.FromBytes(decoy(rev)), "x"); len(cr) != 2 || cr[0].ns != nsA || cr[1].ns != nsC {
 			return fmt.Errorf("copyRows of the decoy: %+v, want a's and c's x", cr)
-		}
-		var n int
-		var least, rules sql.NullInt64
-		k, b := t.e.idArgs(rev[:])
-		t.must(t.QueryRow(docRulesSQL(t.e), k, b, t.e.arrayArg([]int64{nsA, nsC})).Scan(&n, &least))
-		t.must(t.QueryRow(`SELECT rules FROM revisions WHERE seq = ?`, cr[0].seq).Scan(&rules))
-		if n != 1 || least.Int64 != rules.Int64 {
-			return fmt.Errorf("docRules' rows of %s in a and c: %d, least rules %v; want 1, %v (the decoys are Legacy)", want, n, least, rules)
 		}
 		return nil
 	}); err != nil {
@@ -238,8 +229,18 @@ func (t *tx) nsLogIDIs(seq int64, id []byte) bool {
 // namespace of many entries, with and without statistics.
 func TestIDKeyPlans(t *testing.T) {
 	t.Parallel()
-	e := openInstance(t, pgtest.DB(t), t.TempDir())
+	// A brand-new database (dropped at the end, never pooled), whose
+	// tables this test fills get no autovacuum: an auto-analyze in the
+	// middle would give the unanalyzed plans below statistics.
+	e := openInstance(t, pgtest.FreshDB(t), t.TempDir())
 	ctx := context.Background()
+	if e.pg {
+		for _, table := range []string{"resources", "revisions", "ns_log"} {
+			if _, err := e.db.ExecContext(ctx, `ALTER TABLE `+table+` SET (autovacuum_enabled = false, toast.autovacuum_enabled = false)`); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	mkNS(t, e, "n", map[string]any{"read": "public"})
 	head := ""
 	for i := 0; i < 50; i++ {
@@ -309,7 +310,6 @@ func TestIDKeyPlans(t *testing.T) {
 			}
 		}
 		kr, ir := idKeyArg(pg, h[:]), h[:]
-		nss := []int64{n.id}
 		// A revision of one resource by id: the planner may take
 		// revisions_res_id8 (res, key) or revisions_id8 (key), as selective,
 		// depending on the statistics; the write inserts into both, so
@@ -329,11 +329,10 @@ func TestIDKeyPlans(t *testing.T) {
 			{"gestures", `SELECT seq FROM revisions WHERE res = ? AND ` + idIsSQL(pg, "id") + ` AND (gesture = ? OR undoes = ?)`, "revisions_res_id8|revisions_id8|revisions_by_gesture", []any{res, kr, ir, "g", "g"}, false},
 			{"lookupResource (seq)", lookupSQL[b2i(e.refs)][0][b2i(pg)], resRev, []any{kr, ir, "x", "n"}, false},
 			{"lookupResource (row)", lookupSQL[b2i(e.refs)][1][b2i(pg)], resRev, []any{"x", kr, ir, "n"}, false},
-			// Across resources, by the key (drafts.go copyRows,
-			// schemaload.go docRules): revisions_id8 only, never from the
-			// resources of a name or namespace into (res, key).
+			// Across resources, by the key (drafts.go copyRows):
+			// revisions_id8 only, never from the resources of a name or
+			// namespace into (res, key).
 			{"copyRows", copyRowsSQL[b2i(pg)], "revisions_id8", []any{kr, ir, "x"}, true},
-			{"docRules", docRulesSQL(tx.e), "revisions_id8", []any{kr, ir, tx.e.arrayArg(nss)}, true},
 			// The SQLite triggers' probes, and the Postgres update triggers'
 			// (the Postgres insert triggers join the inserted rows to the
 			// table by the same condition, with nothing but the index left

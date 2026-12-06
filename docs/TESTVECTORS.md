@@ -14,14 +14,14 @@ verifier's recomputation of them (I.2, I.3), grant minting and decoding and auth
 `b2d9864bdf7f562d58e3638e08ec2e97e553c74995edbcef110ee9adfed62b4c` since v0.81), subject sets and
 the tree service's combined checkpoint (I.8), the bundle Writer and Reader (I.9), file renderings
 (I.10) and the grant sealed under `K_n` (I.13: `seal.SealWithIV` under `NamespaceKey` with
-`seal.GrantPL`, tag `sAMGTdYa8kLrAP_ZfHvxCA`, v0.81; `TestI13GrantUnderKn`). I.1's `400`s and the
+`seal.GrantPL`, tag `-iz4RmjLwNzNFIIpEspLow` since v0.93's `aud`, `sAMGTdYa8kLrAP_ZfHvxCA` from v0.81; `TestI13GrantUnderKn`). I.1's `400`s and the
 ids a write answers are also checked against an in-process deployment. `internal/ids` and
 `internal/files` pin their own vectors in their package tests. §I.15–§I.21, which joined the
 addendum in v0.82, and §I.22–§I.24, which joined it in v0.85, have their own files and sections below.
 
 Since v0.81 services seal views under view keys, `HKDF-SHA256(K_n or K_r, "patchlog-view", view)`
 (SERVICES §E.2.6, `seal.ViewKey`); `internal/derived` checks that its views open under them and
-under no other key. A view-key vector is §I.23, and one for a response sealed whole is candidate C.4 below.
+under no other key. A view-key vector is §I.23, and one for a response sealed whole is §I.26 below.
 
 ```
 go test ./internal/vectors/ ./internal/ids/ ./internal/files/
@@ -71,12 +71,12 @@ go test ./internal/vectors/ ./internal/grant/ -run 'TestI1[5-9]|TestI2[01]|V081S
 | | Test | What the reference computes it with |
 |---|---|---|
 | §I.15 Plan digests (§F.9) | `TestI15PlanDigests` | the release revision's genesis id through `client.ExpectedRevision`; `plan₁` through `merge.PlanObject` and `merge.PlanDigest`; `plan₂`'s items and its `{ batch, item }` precondition through `PlanObject`, its `config` members added by hand (no release batch of the reference carries config), and both digests through `PlanDigest`, which also gives the digest the spec calls wrong when the fresh-nonce ops are kept. The fresh-nonce stripping itself (merge's `digestSteps`) is unexported and checked by merge's own tests |
-| §I.16 More file renderings (§H.1) | `TestI16Renderings` | `jsonv.ParseInput`, `files.Rendering`, by length and sha-256; the six exponents through `jsonv.FormatNumber`; the last rendering's 96 bytes as §I.16 prints them (v0.85) |
+| §I.16 More file renderings (§H.1) | `TestI16Renderings` | `jsonv.Parse`, `files.Rendering`, by length and sha-256; the six exponents through `jsonv.FormatNumber`; the last rendering's 96 bytes as §I.16 prints them (v0.85) |
 | §I.17 Sealed bundles (§G.5.1.1), recomputed in v0.85 | `TestI17SealedBundle` | I.12's envelope and the three lines opened by `seal.OpenBundle` with recipient `20 21 … 3f`: the plaintext is I.20's accepted bundle (`"authors": false`), which the bundle Reader reads with I.20's digest `1wmmkh2s…`; `ids.Of` over the 1580 sealed bytes (`1mrkazwa…`); the envelope opened to `K_b` `dbe5882e…`; the lines rebuilt under it with the IV `c0 … cb` (AES-GCM in the test: bundle lines have no `kid`, which `seal.SealWithIV` needs), unpadded and, through `seal.Pad`, padded to 272, 256 and 256 bytes (the three tags, the 1789-byte file, which opens to the same bundle; `seal.BundleWriter` with `Pad` writes lines of the same lengths); each of the twelve rejection rows rebuilt, its file hash compared and refused by `OpenBundle` |
 | §I.18 Hostnames (§6.2 step 5) | `TestI18Hostnames` | the format assertions of the reference's dialect (`schema.V073`), four rows, five instances |
 | §I.19 Sealed log entries, namespace documents and ranges (§E.2.2) | `TestI19SealedPayloads`, `TestI19SealedServed` | every row's plaintext sealed under `seal.ResourceKey` or `seal.NamespaceKey` with the pl of `seal.ResourcePL`, `NamespaceDocPL` or `RangePL`, through `seal.SealWithIV`, padded through `seal.Pad`: all twelve tags, `entry_g`'s JWE and the 1247-byte range; and the forms a sealed deployment serves (below) |
-| §I.20 Full-history lines with `via` (§G.4.1) | `TestI20BundleVia` | `bundle.Writer` with I.4's grant line (I.14's authority block as `stored`) and the bundle Reader, which recomputes the line ids and, since v0.82, holds the grant line to its `root`; the signature under `key.pub` through `grant.ParseStoredBlock` and `SignedBy`, as a verifier checks it: the 1543-byte bundle (`1hywrrzi…`), the 631-byte one (`1wmmkh2s…`) and the three rejections |
-| §I.21 Biscuit tokens refused (§C.8) | `TestI21BiscuitRefusals` | `grant.DecodeLimited`, then `grant.Verify` in a namespace with keys `ops-2026` and `ops-2027`; I.14's token is the accepted control: `401` for all seventeen tokens (fifteen at decoding, `S + L` and the wrong `kid` at verification) |
+| §I.20 Full-history lines with `via` (§G.4.1) | `TestI20BundleVia` | `bundle.Writer` with I.4's grant line (I.14's authority block as `stored`) and the bundle Reader, which recomputes the line ids and, since v0.82, holds the grant line to its `root`; the signature under `key.pub` through `grant.ParseStoredBlock` and `SignedBy`, as a verifier checks it: the 1609-byte bundle (`1kst7ht6…`; 1543 bytes, `1hywrrzi…`, before v0.93's `aud`), the 631-byte one (`1wmmkh2s…`) and the three rejections |
+| §I.21 Biscuit tokens refused (§C.8) | `TestI21BiscuitRefusals` | `grant.DecodeLimited` at the canonical origin `https://cms.example`, then `grant.Verify` in a namespace with keys `ops-2026` and `ops-2027`; I.14's token is the accepted control, and equal to the one `internal/grant` mints with the fixed keys (`biscuit.json`), its revocation ids too: `401` for all nineteen tokens (seventeen at decoding, `S + L` and the wrong `kid` at verification); since v0.93 the two `aud` tokens (none, v0.92's I.14 token; `https://other.example`) are also byte for byte the reference's (`biscuit.json`) |
 
 §I.19's plaintexts are illustrative: no conforming deployment writes them as given. Their grant is
 I.4's, whose `ns` is `["matches"]`, not `demo`, and whose `can` (read, append) creates no resource
@@ -101,6 +101,43 @@ and the twelve rejection files, each refused). Until v0.85 it sealed I.9's two l
 reference refuses as a malformed JWE before it decrypts anything. v0.86 makes it `A`
 (`f69e76d7…`), which keeps the tag canonical and changes it: the test checks that the row is
 refused by decryption, as its rule says.
+
+## `aud` (v0.93)
+
+v0.93 puts `aud` (`https://cms.example`) in I.4's root block, which changes its grant id
+(`17yphznwrcb5vxbfnjvdeo77q5w5nakmy`) and every value over it. The spec recomputed them from the
+text alone; the reference reproduces each through the production code the tables here name,
+byte for byte: I.4's grant id (`ids.Of`, `grant.Mint`, `Decode`), I.13's grant row (tag
+`-iz4RmjLwNzNFIIpEspLow`), I.14's token and revocation ids (`internal/grant`'s
+`TestVectorBiscuit` with I.14's fixed keys, `biscuit.json`), I.19's entries, tags, JWE and range,
+I.20's bundle and both rejections, I.21's two new tokens and `ops-2027`'s grant id
+(`1gvqbp3ewqo2renj3kzciiqbmhyg2aipy`, through I.24), I.22's events, all five I.24 rows (the last
+two in `addendum_i26.json`) and I.27's filtered range. `testdata/addendum_i.json` and
+`addendum_i26.json` carry the values as v0.93 prints them (unchanged in v0.94); `biscuit.json` and `sealed.json` are the
+reference's, regenerated with `-update`. The other seventeen I.21 tokens are the spec's own
+constructions, checked for the stage that refuses them, not rebuilt. I.12, I.17 and I.4's
+`ML-DSA-65` signature (X-Wing, ML-DSA-65) are confirmed separately. With that confirmation v0.94's
+§I.28 no longer lists them: every value of Addendum I is the reference's, but those seventeen I.21
+tokens, which it calls constructions from the text.
+
+## §I.12, §I.17 and §I.4's ML-DSA-65 signature (v0.93)
+
+v0.93 wraps every key with X-Wing (§12.10). `TestV093I12WrappedKeys`
+([`v093_i12_test.go`](../internal/vectors/v093_i12_test.go)) computes §I.12 through production
+code: the recipient's X-Wing key of seed `20 21 … 3f` (`seal.NewPrivateKey`) and its thumbprint,
+the admin's Ed25519 key `40 41 … 5f` and its thumbprint (`sig.PublicKey.Thumbprint`), the
+encapsulation under the eseed `60 61 … 9f`, the three wraps (`seal.WrapKeyWith`), the signed
+`keyring` entry (`seal.NewKeyringEntryWith`: `c`, its sha-256, the signed digest and `sig`), the
+entries §I.12 says are `422` (`seal.CheckKeyringV2`), and the sealed-bundle envelope
+(`seal.NewBundleWriterWith`). The encapsulation's randomness is the one value production draws
+that a vector fixes: `internal/seal/xwingtest` does X-Wing's `EncapsulateDerand` with
+`crypto/mlkem/mlkemtest` and `crypto/ecdh`, and each of its wraps is opened by `crypto/hpke`
+(`seal.UnwrapKey`, `seal.OpenBundle`). `TestI17SealedBundle` builds §I.17's file on that envelope
+(3031 bytes, padded 3240) and rebuilds the twelve refusals; `TestV093I4MLDSASignature`
+([`v093_mldsa_test.go`](../internal/vectors/v093_mldsa_test.go)) signs §I.4's digest with the
+ML-DSA-65 key of seed `e0 e1 … ff` (`crypto/mldsa`, deterministic) and checks its 401 for a 43-character
+`pub`. All match the spec byte for byte. ML-DSA-65 itself is checked against NIST's ACVP vectors by
+the standard library's own tests (`go test crypto/mldsa`, Wycheproof and ACVP).
 
 ## §I.22–§I.24 (v0.85)
 
@@ -133,16 +170,17 @@ go test ./internal/vectors/ -run 'TestI25'
 |---|---|---|
 | §I.25 Long-poll phases (§7.7) | `TestI25LongPollPhases`, `TestI25LongPollPhasesServed` | `server.LongPollPhase`, which every log's long-poll clock takes its phase from, for the four paths at 20 s: the four phases (and the first 8 bytes of each path's SHA-256); `server.LongPollCursor` changing at epoch + phase + n × interval; the last path's `gs` is I.8's (`grantcheck.SubjectSetID`); a deployment at the 20 s interval answering a long-poll of each of the first three paths with the `X-Cursor` of the interval the answer falls in, counted from the spec's phase |
 
-## Candidate vectors (VECTORS-PROPOSED.md, v0.85)
+## §I.26 and §I.24's grant-line rows (proposed as C.4 and C.5 in v0.85)
 
-[VECTORS-PROPOSED.md](VECTORS-PROPOSED.md) holds candidates for "Still to come" (§I.26's list since v0.86; the document itself still says §I.25), computed
-independently from the v0.85 text. They are kept as the document gives them in
-[`testdata/candidates.json`](../internal/vectors/testdata/candidates.json) (extracted, never
+§I.26 (whole responses sealed at an index `view`) and §I.24's two rows whose grant line's `key`
+doesn't match were proposed in v0.85's VECTORS-PROPOSED.md as C.4 and C.5, computed
+independently from the text, and are Addendum I's since. They are kept as the spec gives them in
+[`testdata/addendum_i26.json`](../internal/vectors/testdata/addendum_i26.json) (extracted, never
 computed) and checked through production code in
-[`internal/vectors/v085_candidates_test.go`](../internal/vectors/v085_candidates_test.go) (the
+[`internal/vectors/addendum_i26_test.go`](../internal/vectors/addendum_i26_test.go) (the
 computed values) and
-[`internal/vectors/v085_pending_test.go`](../internal/vectors/v085_pending_test.go) (what a
-deployment answers with them):
+[`internal/vectors/addendum_i26_served_test.go`](../internal/vectors/addendum_i26_served_test.go)
+(what a deployment answers with them):
 
 ```
 go test ./internal/vectors/ -run 'V085C'
@@ -150,8 +188,8 @@ go test ./internal/vectors/ -run 'V085C'
 
 | | What the reference computes it with | Verdict |
 |---|---|---|
-| C.4 Whole-response sealing at an index `gs` (§E.2.6, §A.4) | the `key:` string of `ops-2026` with I.14's `pub` through `catvis.KeySubject`, the function the origin and the index bind a `gs` to a key with; the `gs` over the one marker `reads:demo:key:…` through `grantcheck.SubjectSetID`; the view with `derived.CanonicalQuery`; `seal.ViewKey` over `K_n`; both JWEs through `seal.SealWithIV` with the pl of `derived.View`, the padded one over `seal.Pad` (204 bytes to 256); `derived.SealView` (own IV) for the same header and plaintext, and `derived.OpenView` opening both candidates at that view and not at §I.23's | confirmed: the `key:` string, the marker, the `gs`, the view, the view key and both JWEs in full. `canonical([kid, pub])` is read with `pub` the key entry's base64url string, as "Underdetermined" supposes: that is the reference's reading too. An index answering a namespace-wide reader at this `gs` is checked in `TestV085C4IndexServesWhole` |
-| C.5 Grant lines whose `key` doesn't match (§G.4.1) | each bundle built from §I.20's by changing the grant line's `key.kid`, or its `key.pub` to the key of seed `20 21 … 3f` (`ed25519.NewKeyFromSeed`), and matched to the candidate's sha-256 (`TestV085C5GrantLineKey`); then read by the bundle Reader (`TestV085C5GrantLineKeyRejected`) | confirmed: both sha-256 values; each bundle is rejected whole at the grant line (line 2) by the check §G.4.1 gained in v0.85 |
+| §I.26 Whole-response sealing at an index `gs` (§E.2.6, §A.4; C.4) | the `key:` string of `ops-2026` with I.14's `pub` through `catvis.KeySubject`, the function the origin and the index bind a `gs` to a key with; the `gs` over the one marker `reads:demo:key:…` through `grantcheck.SubjectSetID`; the view with `derived.CanonicalQuery`; `seal.ViewKey` over `K_n`; both JWEs through `seal.SealWithIV` with the pl of `derived.View`, the padded one over `seal.Pad` (204 bytes to 256); `derived.SealView` (own IV) for the same header and plaintext, and `derived.OpenView` opening both JWEs at that view and not at §I.23's | confirmed: the `key:` string, the marker, the `gs`, the view, the view key and both JWEs in full. `canonical([kid, pub])` is read with `pub` the key entry's base64url string, as "Underdetermined" supposes: that is the reference's reading too. An index answering a namespace-wide reader at this `gs` is checked in `TestV085C4IndexServesWhole` |
+| §I.24's grant lines whose `key` doesn't match (§G.4.1; C.5) | each bundle built from §I.20's by changing the grant line's `key.kid`, or its `key.pub` to the key of seed `20 21 … 3f` (`ed25519.NewKeyFromSeed`), and matched to the row's sha-256 (`TestV085C5GrantLineKey`); then read by the bundle Reader (`TestV085C5GrantLineKeyRejected`) | confirmed: both sha-256 values; each bundle is rejected whole at the grant line (line 2) by the check §G.4.1 gained in v0.85 |
 
 §I.22's plaintexts, like §I.19's, are illustrative; the served forms are checked against the same
 sealed deployment (`TestI22SealedEventsServed`): after a prune at `c` and a purge, the namespace

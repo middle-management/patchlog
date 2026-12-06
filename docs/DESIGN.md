@@ -35,10 +35,7 @@
   their whole gate inside one write transaction.
 - **Additions to the D.2 layout**: `namespaces.head_seq/config_seq/base_config_seq`,
   `ns_log.body` (the canonical entry exactly as hashed) and `ns_log.config_seq`,
-  `ns_config.doc`, `revisions.signature/schema_ref`, `revisions.rules` (the schema rules a
-  revision was written under, v0.73, served with a schema revision read in the clear as
-  `X-Schema-Rules: v0.73` or `legacy`; metadata only since v0.74, when every schema compiles
-  under the current version),
+  `ns_config.doc`, `revisions.signature/schema_ref`,
   `revisions.size/digest` (a head's document, for `/heads`, about 40 bytes a row: see
   [Files and sync clients](GUIDE.md#files-and-sync-clients-71-74-78-81)),
   `resources.keep`, `heads.seq`, `deks`

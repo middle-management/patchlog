@@ -238,13 +238,6 @@ type Server struct {
 	authAt     time.Time // when; zero: read again at the next login
 	authFlight singleflight.Group
 
-	opMu     sync.Mutex
-	opKeys   []client.OperatorKey // the deployment's operator keys (operatorKeys), read at opAt
-	opAt     time.Time
-	opRetry  time.Time // after a failed read, not read again before
-	opErr    error     // the failed read, while none was read
-	opFlight singleflight.Group
-
 	keyHistMu sync.Mutex
 	keyHists  lru.Cache[string, *keyHistory] // gateway mode, by namespace: its keys over time, as a token read them (kidhist.go)
 
@@ -552,7 +545,10 @@ func New(opt Options) (*Server, error) {
 		}
 		s.ixc = opt.IndexClient
 		if s.ixc == nil {
-			s.ixc = &http.Client{Timeout: time.Minute}
+			// To an index configured with its declared network (the
+			// client's --plain-http-origin) only at an address in its
+			// ranges (§7 Transport).
+			s.ixc = &http.Client{Timeout: time.Minute, Transport: opt.Client.PlainHTTPOrigins().RoundTripper(nil)}
 		}
 	}
 	s.fs = &davFS{s: s}
@@ -1045,9 +1041,18 @@ func (s *Server) authenticate(r *http.Request) (*token, *davError) {
 		}
 		return tk, de
 	}
-	g, err := grant.Decode(pw, 64<<10)
+	// A root block without aud is the core's to accept or refuse: it
+	// alone knows its transition for grants from before aud, which its
+	// services follow (§C.1).
+	g, err := grant.DecodeLimited(pw, grant.Limits{Size: 64 << 10, AcceptMissingAud: true})
 	if err != nil {
 		return nil, fail(http.StatusUnauthorized, "the password must be a grant (Addendum C)")
+	}
+	// For the deployment the gateway serves, as the core's GET / names it
+	// (§C.1, §C.6): the core refuses any other too, but a grant for
+	// another deployment is refused here without asking it.
+	if o, err := s.anon.Origin(r.Context()); err == nil && g.Blocks[0].HasAud && g.Blocks[0].Aud != o {
+		return nil, fail(http.StatusUnauthorized, "the grant is for another deployment (its aud isn't %s, §C.1)", o)
 	}
 	now := s.opt.Now()
 	for _, b := range g.Blocks {
@@ -1161,9 +1166,8 @@ type verdict struct {
 // A user is the root sub with the key that verified the root block, as
 // /principal's key thumbprint names it (§H.7, userKey), the same in every
 // namespace, so which namespace accepts a grant doesn't make its holder
-// someone else. The order they are asked in keeps them asked alike, and
-// so a person one user under a core that names no key (before v0.56),
-// where the user is the namespace, kid and sub: first prev, the one that
+// someone else. The order they are asked in keeps them asked alike: first
+// prev, the one that
 // accepted this token before, then those that accepted a grant of its
 // root kid and sub, first first (kidNS), then the rest, sorted. A
 // namespace created later, or given the key later, that sorts first then
@@ -1184,7 +1188,7 @@ type verdict struct {
 //
 // An operator grant (§C.4) authorizes nothing this server does, and is
 // never a user of a gateway: refused (403) where /principal accepts it,
-// saying operator: true (§7.4, §H.7; operatorGrant), and kept refused for
+// saying operator: true (§7.4, §H.7), and kept refused for
 // refusedFor. Its root kid may name a namespace's key too, and
 // /principal names that kid, so it would be taken for that key's user,
 // and reach their scratch files. One the namespace's own keys verify (an
@@ -1229,10 +1233,8 @@ func (s *Server) verify(ctx context.Context, c *client.Client, g *grant.Grant, p
 		ae, isAPI := client.AsAPIError(err)
 		switch {
 		case err == nil:
-			switch op, err := s.operatorGrant(ctx, c, g, ns, info); {
-			case err != nil:
-				return nil, err
-			case op:
+			// An operator grant, as /principal's operator says (§7.4, §C.4).
+			if info.Operator {
 				return nil, fail(http.StatusForbidden, "the grant is an operator grant, signed by an operator key (kid %q; operator: true, §7.4), which authorizes creating namespaces and forced purges (§C.4), nothing this server does: operator grants are never users of a gateway (§H.7); log in with a grant from a key a namespace's document lists", kid)
 			}
 			s.mu.Lock()
@@ -1265,174 +1267,15 @@ func (s *Server) verify(ctx context.Context, c *client.Client, g *grant.Grant, p
 	return nil, fail(http.StatusUnauthorized, "the core doesn't accept the grant: %s", why)
 }
 
-// operatorGrant reports whether grant g, which namespace ns's /principal
-// accepted with info, is an operator grant (§C.4): as info says
-// (operator, §7.4), or, from a core that doesn't say (before v0.56), as
-// the deployment's operator keys tell (operatorSigned).
-func (s *Server) operatorGrant(ctx context.Context, c *client.Client, g *grant.Grant, ns string, info *client.PrincipalInfo) (bool, error) {
-	if _, said := info.Raw["operator"].(bool); said {
-		return info.Operator, nil
-	}
-	return s.operatorSigned(ctx, c, g, ns)
-}
-
-// operatorKeysFor is how long the deployment's operator keys, as read
-// (operatorKeys), are used before they are read again; they are served
-// cacheable for minutes (§C.4). After a failed read they aren't read
-// again for operatorKeysRetry, or operatorKeysRetryNone while none was
-// read (the core is asked of each grant meanwhile, operatorSigned).
-const (
-	operatorKeysFor       = 5 * time.Minute
-	operatorKeysRetry     = 30 * time.Second
-	operatorKeysRetryNone = 5 * time.Second
-)
-
-// operatorSigned reports whether an operator key signed grant g (§C.4),
-// accepted by namespace ns's /principal, and the core doesn't serve it as
-// ns's own: an operator key of the deployment's history (operatorKeys)
-// whose kid is g's root kid, and under whose public key g's signature
-// chain verifies. kids are never reused there, but a namespace
-// document's key may carry an operator key's kid (kids are free-form):
-// only the signature tells which of them signed g. And the core verifies
-// a grant against the namespace's keys before the operator's
-// (core/principal.go), so one signed by an operator key the namespace
-// also lists under that kid (namespaceSigned) is the namespace's grant,
-// served as any other. While the key set can't be read, the core is
-// asked that of every grant (namespaceSigned).
-func (s *Server) operatorSigned(ctx context.Context, c *client.Client, g *grant.Grant, ns string) (bool, error) {
-	keys, err := s.operatorKeys(ctx)
-	if err != nil {
-		own, nerr := s.namespaceSigned(ctx, c, g, ns)
-		if nerr != nil {
-			return false, err
-		}
-		return !own, nil
-	}
-	for _, k := range keys {
-		if k.Kid == g.Blocks[0].Kid && g.SignedBy(k.Pub) {
-			own, err := s.namespaceSigned(ctx, c, g, ns)
-			return !own, err
-		}
-	}
-	return false, nil
-}
-
-// namespaceSigned reports whether namespace ns's own keys verify grant g,
-// which c sends: an ordinary request under it is then served (§C.2 item
-// 1), where under an operator grant it is 401 (§C.4). The namespace's
-// head read with g: a 401 is a grant no key of ns verifies; any other
-// refusal (403, 404 for a grant limited to some resources, 410) comes
-// after verification. A public namespace's reads ignore a grant (§7):
-// there its document, which anyone reads, says whether a key it lists
-// under g's root kid signed g; read without a grant, it tells a public
-// namespace from another.
-func (s *Server) namespaceSigned(ctx context.Context, c *client.Client, g *grant.Grant, ns string) (bool, error) {
-	h, err := c.NSHead(ctx, ns)
-	switch ae, isAPI := client.AsAPIError(err); {
-	case err == nil:
-	case isAPI && ae.Status == http.StatusUnauthorized:
-		return false, nil
-	case isAPI && ae.Status < 500 && ae.Status != http.StatusTooManyRequests:
-		return true, nil
-	default:
-		return false, upstream(err)
-	}
-	d, err := s.anon.NSDoc(ctx, ns, h.ID)
-	switch ae, isAPI := client.AsAPIError(err); {
-	case err == nil:
-	case isAPI && (ae.Status == http.StatusUnauthorized || ae.Status == http.StatusForbidden || ae.Status == http.StatusNotFound):
-		// Not public: the head read with g verified it.
-		return true, nil
-	default:
-		return false, upstream(err)
-	}
-	if d.Value["read"] != "public" {
-		return true, nil
-	}
-	keys, err := grant.ParseKeys(d.Value["keys"])
-	if err != nil {
-		return false, nil
-	}
-	for _, k := range keys {
-		if k.Kid == g.Blocks[0].Kid && g.SignedBy(k.Pub) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// operatorKeys returns the deployment's operator key history (§C.4), read
-// without a grant at most operatorKeysFor ago. A read older is made once
-// for every verification asking meanwhile (opFlight), outside opMu, while
-// those with keys read before use them; one that fails leaves those in
-// use and isn't tried again for operatorKeysRetry. With none read yet it
-// is an error, also for operatorKeysRetryNone without reading again, and
-// operatorSigned asks the core instead, rather than take an operator's
-// grant for a user's. The core answers its key set 200, an empty set when
-// it has none: any other answer, a 404 included (a proxy that doesn't
-// route /.well-known), is a failed read.
-func (s *Server) operatorKeys(ctx context.Context) ([]client.OperatorKey, error) {
-	now := s.opt.Now()
-	s.opMu.Lock()
-	keys, at, retry, last := s.opKeys, s.opAt, s.opRetry, s.opErr
-	s.opMu.Unlock()
-	fresh := !at.IsZero() && now.Sub(at) < operatorKeysFor
-	if fresh || now.Before(retry) {
-		if at.IsZero() {
-			return nil, last
-		}
-		return keys, nil
-	}
-	ch := s.opFlight.DoChan("op", func() (any, error) {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		keys, err := s.anon.OperatorKeys(rctx)
-		now := s.opt.Now()
-		s.opMu.Lock()
-		defer s.opMu.Unlock()
-		if err == nil {
-			s.opKeys, s.opAt, s.opRetry, s.opErr = keys, now, time.Time{}, nil
-			return keys, nil
-		}
-		if !s.opAt.IsZero() {
-			s.opt.Logf("dav: the deployment's operator keys couldn't be read again (%v); those read at %v are used", err, s.opAt)
-			s.opRetry = now.Add(operatorKeysRetry)
-			return s.opKeys, nil
-		}
-		s.opRetry, s.opErr = now.Add(operatorKeysRetryNone), upstream(err)
-		return nil, s.opErr
-	})
-	if !at.IsZero() {
-		// Read again in the background: these serve meanwhile.
-		return keys, nil
-	}
-	select {
-	case r := <-ch:
-		if r.Err != nil {
-			return nil, r.Err
-		}
-		return r.Val.([]client.OperatorKey), nil
-	case <-ctx.Done():
-		return nil, &davError{status: http.StatusServiceUnavailable, msg: "the deployment's operator keys are being read; try again", header: http.Header{"Retry-After": {"5"}}}
-	}
-}
-
 // userKey is who the state of a grant the core accepted (v) is kept for
 // (§H.7 "Users"): the root sub with the key that verified the root block,
 // the RFC 7638 thumbprint GET /ns/{ns}/principal names (§7.4), never the
 // token, so every token of one person (minted again, attenuated offline)
 // is one user, whichever namespace verified it and under whatever kid;
 // two people are never merged, nor is one split; and after a key rotation
-// the person is a new user. From a core that names no key (before v0.56):
-// the root sub and kid with the namespace whose key verified it, since a
-// kid names a key of one namespace's document (§C.1), and the same kid in
-// another served namespace may be anyone's key, minting grants for the
-// same sub; verify asks the namespaces in an order that keeps it so.
+// the person is a new user.
 func userKey(v *verdict) string {
-	if v.info.Key != "" {
-		return "key\x00" + v.info.Key + "\x00" + v.info.Sub
-	}
-	return v.ns + "\x00" + v.info.Kid + "\x00" + v.info.Sub
+	return "key\x00" + v.info.Key + "\x00" + v.info.Sub
 }
 
 // idUser is who a token was verified as last (idUsers): its user

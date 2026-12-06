@@ -53,11 +53,24 @@ type Options struct {
 	Path string
 	// Origin is the deployment's canonical origin (§G.1), e.g. https://cms.example:
 	// scheme://host[:port] in lowercase ASCII without a default port
-	// (sig.CanonicalOrigin); Open refuses any other non-empty value.
+	// (sig.CanonicalOrigin); Open refuses any other non-empty value. Every
+	// grant presented names it in its root block's aud (§C.1), so with
+	// authentication on Open refuses an empty one too.
 	Origin string
 	// AuthDisabled accepts every request (development only). The author is
 	// taken from X-Author.
 	AuthDisabled bool
+	// AcceptGrantsWithoutAudUntil is the configured end of the transition
+	// for grants from before aud (§C.1, v0.94; serve
+	// --accept-grants-without-aud-until), zero for none: a deployment
+	// that held data from an earlier draft when it first ran v0.93 or
+	// later (the upgrade time, recorded once by a migration) accepts a
+	// root block without aud, each logged, until this end clamped to the
+	// upgrade time plus the longest maxTtl of the namespace keys then in
+	// force; only one whose key was then in force with a maxTtl, its exp
+	// no later than the upgrade time plus that maxTtl (audtransition.go).
+	// A present aud not the deployment's is 401 throughout.
+	AcceptGrantsWithoutAudUntil time.Time
 	// OperatorKeys may create namespaces (§C.4 bootstrapping). They act as
 	// keys with can ["*"] for namespace creation only.
 	OperatorKeys []grant.Key
@@ -236,11 +249,6 @@ type Options struct {
 	// a namespace is end-to-end from its creation or never (Addendum E
 	// Levels).
 	LegacyE2ERaiseForTests bool
-	// LegacyKeyringNonceForTests lets a keyring write in an e2e namespace
-	// carry a $nonce of any form, as the gate took it before v0.76 (tests
-	// of keyrings stored then). Never set in production: a keyring write
-	// carries a fresh $nonce or none (§E.3.2, §C.7).
-	LegacyKeyringNonceForTests bool
 	// migrations, if not nil, replaces the embedded migrations (tests of
 	// a database an earlier version left).
 	migrations fs.FS
@@ -311,6 +319,9 @@ type Engine struct {
 	stmts   stmtCache
 	rc      readCache
 	bearers grantCache
+	// audT is the transition for grants from before aud, nil without one
+	// (Options.AcceptGrantsWithoutAudUntil, audtransition.go).
+	audT atomic.Pointer[audTransition]
 	// liveReads shares long-poll reads of a namespace log among their
 	// waiters (live.go), and liveDone keeps their recent answers;
 	// liveJoins counts the reads asked of them, and liveShared those made.
@@ -389,6 +400,9 @@ func Open(opt Options) (*Engine, error) {
 	// bundles imported or its signatures verified elsewhere.
 	if opt.Origin != "" && !sig.CanonicalOrigin(opt.Origin) {
 		return nil, fmt.Errorf("core: origin %q is not a canonical origin (§C.3): scheme://host[:port] in lowercase ASCII, an IDN host as its A-label, without a default port, path or trailing slash", opt.Origin)
+	}
+	if opt.Origin == "" && !opt.AuthDisabled {
+		return nil, errors.New("core: authentication needs the deployment's canonical origin (Options.Origin), which every grant names in aud (§C.1)")
 	}
 	if opt.Limits == (Limits{}) {
 		opt.Limits = DefaultLimits()
@@ -628,6 +642,10 @@ func Open(opt Options) (*Engine, error) {
 		e.bg.Add(1)
 		go e.purgeFollowLoop(e.opt.FollowPurges.Interval)
 	}
+	if err := e.loadAudTransition(context.Background()); err != nil {
+		e.Close()
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -657,7 +675,7 @@ func (e *Engine) Ping(ctx context.Context) error { return e.db.PingContext(ctx) 
 // SpecVersion is the version of the Patch Log specification this
 // implementation follows, published at GET / as { "spec" } (§7, §7.4), in
 // dotted decimal numbers compared component by component.
-const SpecVersion = "0.92"
+const SpecVersion = "0.94"
 
 // AuthMode is what GET / publishes as "auth" (§1, §7): "grants" when
 // requests authenticate with grants (Addendum C), "disabled" for a

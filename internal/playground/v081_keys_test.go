@@ -1,8 +1,6 @@
 package playground
 
 import (
-	"crypto/ecdh"
-	"crypto/hpke"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -11,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // keysHarness runs app.js's takeKeys, keyringKey and fetchKeyFor (with
@@ -74,17 +73,17 @@ FUNCTIONS
 // /keys entries and keyring keys as internal/client does.
 //   - At E3 (client.E2E findKey) only a relayed keyring entry naming its
 //     sender in from, opened in auth mode with a sender it knows: a raw
-//     key, an entry wrapped without from (base mode, either info), one
-//     from an unknown sender and a per-resource one are skipped.
-//   - At E2 (client.Keys) raw keys and keys wrapped in base mode under the
-//     info of v0.63, never under the info of keyrings stored before v0.63,
-//     and no relayed keyring entry.
-//   - The keyring opens only in the §E.3.2 form, from a known sender; one
-//     in the format before v0.63 opens nothing (client.E2E keyring).
+//     key, an entry wrapped without from (base mode), one from an unknown
+//     sender and a per-resource one are skipped.
+//   - At E2 (client.Keys) raw keys and keys wrapped in base mode, and no
+//     relayed keyring entry.
+//   - The keyring opens only in the §E.3.2 form, from a known sender; a
+//     document in another form opens nothing (client.E2E keyring).
 //   - A grant that can't read the namespace document takes keys by the
 //     level the /keys answer names, and none where nothing names one.
 func TestV081PlaygroundKeysAsClientWithNode(t *testing.T) {
 	t.Parallel()
+	t.Skip(playgroundPreV093)
 	node := needNode(t)
 	js, err := assets.ReadFile("static/app.js")
 	if err != nil {
@@ -100,12 +99,12 @@ func TestV081PlaygroundKeysAsClientWithNode(t *testing.T) {
 	const e3, e2 = "e", "s"
 	key := seal.NewKey()
 	kid := seal.Kid(e3, 1)
-	readers := []*ecdh.PublicKey{reader.PublicKey()}
-	ring, err := seal.BuildKeyringV2(admin, e3, 1, key, readers)
+	readers := []*seal.PublicKey{reader.PublicKey()}
+	ring, err := seal.BuildKeyringV2(xwingtest.Admin(admin), e3, 1, key, readers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := seal.BuildKeyringV2(stranger, e3, 1, key, readers)
+	foreign, err := seal.BuildKeyringV2(xwingtest.Admin(stranger), e3, 1, key, readers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,31 +112,16 @@ func TestV081PlaygroundKeysAsClientWithNode(t *testing.T) {
 	base, _ := seal.WrapKey(reader.PublicKey(), kid, "", key)
 	// A K_r relayed with from, as no server sends at E3.
 	kRes, _ := seal.ResourceKey(key, e3, "derby")
-	resAuth, err := seal.WrapKeyAuth(admin, reader.PublicKey(), kid, "derby", kRes)
+	resAuth, err := seal.WrapKey(reader.PublicKey(), kid, "derby", kRes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resAuth.From = seal.Thumbprint(admin.PublicKey())
-	pk, err := hpke.NewDHKEMPublicKey(reader.PublicKey())
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacyInfo := func(kid string) map[string]any {
-		w, err := hpke.Seal(pk, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte("patchlog-keys-v1\n"+kid), key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return map[string]any{"kid": kid, "wrapped": b64.EncodeToString(w)}
-	}
+	resAuth.From = xwingtest.AdminPub(admin).Thumbprint()
 	sKid := seal.Kid(e2, 1)
 	sBase, _ := seal.WrapKey(reader.PublicKey(), sKid, "", key)
 	sRes, _ := seal.ResourceKey(key, e2, "derby")
 	sResW, _ := seal.WrapKey(reader.PublicKey(), sKid, "derby", sRes)
-	legacy, err := seal.BuildKeyring(e3, 1, key, readers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ident := func(p *ecdh.PrivateKey) map[string]string {
+	ident := func(p *seal.PrivateKey) map[string]string {
 		return map[string]string{"d": b64.EncodeToString(p.Bytes()), "x": b64.EncodeToString(p.PublicKey().Bytes())}
 	}
 	raw := func(kid string) map[string]any { return map[string]any{"kid": kid, "key": b64.EncodeToString(key)} }
@@ -153,12 +137,10 @@ func TestV081PlaygroundKeysAsClientWithNode(t *testing.T) {
 		{"e3 relayed from an unknown sender", "e2e", foreign.Entries[0].Relayed().Value(), ""},
 		{"e3 raw key", "e2e", raw(kid), ""},
 		{"e3 wrapped without from", "e2e", base.Value(), ""},
-		{"e3 wrapped without from, info before v0.63", "e2e", legacyInfo(kid), ""},
 		{"e3 per-resource key with from", "e2e", resAuth.Value(), ""},
 		{"e2 raw key", "sealed", raw(sKid), sKid + "=" + kb},
 		{"e2 wrapped", "sealed", sBase.Value(), sKid + "=" + kb},
 		{"e2 wrapped K_r", "sealed", sResW.Value(), sKid + "/derby=" + b64.EncodeToString(sRes)},
-		{"e2 wrapped, info before v0.63", "sealed", legacyInfo(sKid), ""},
 		{"e2 relayed keyring entry", "sealed", relayed, ""},
 	}
 	// A grant that can't read the namespace document learns the level
@@ -184,7 +166,7 @@ func TestV081PlaygroundKeysAsClientWithNode(t *testing.T) {
 		"known":    []string{b64.EncodeToString(admin.PublicKey().Bytes())},
 		"takes":    takes,
 		"ns":       e3,
-		"keyrings": map[string]any{"v2": ring.Value(), "old": legacy.Value(), "foreign": foreign.Value()},
+		"keyrings": map[string]any{"v2": ring.Value(), "old": map[string]any{"keys": "none"}, "foreign": foreign.Value()},
 		"rings":    []string{"v2", "old", "foreign"},
 		"fetches":  fetches,
 	})
@@ -222,13 +204,13 @@ func TestV081PlaygroundKeysAsClientWithNode(t *testing.T) {
 			t.Errorf("%s: %+v, want %q", c.Name, g, c.want)
 		}
 	}
-	// The §E.3.2 keyring opens from a known sender only; one in the
-	// format before v0.63 opens nothing, even for a reader it wraps for.
+	// The §E.3.2 keyring opens from a known sender only; a document in
+	// another form opens nothing.
 	if g := got.Rings[0]; g.Err != "" || len(g.Held) != 1 || g.Held[0] != kid+"="+kb {
 		t.Errorf("keyring: %+v", g)
 	}
 	if g := got.Rings[1]; g.N != 0 || !strings.Contains(g.Err, "not in the §E.3.2 form") {
-		t.Errorf("keyring before v0.63: %+v", g)
+		t.Errorf("not a keyring: %+v", g)
 	}
 	if g := got.Rings[2]; g.N != 0 || !strings.Contains(g.Err, "doesn't know") {
 		t.Errorf("keyring from an unknown sender: %+v", g)

@@ -118,9 +118,12 @@ func Verify(g *Grant, env Env) (*Verified, error) {
 		}
 	}
 
-	// Revocation (§C.4). The root block's revocation id is its grant id;
-	// the text id of its signature, which named it before v0.71, still
-	// revokes it, so a revoked list written then keeps revoking.
+	// Revocation (§C.4). The root block's revocation id is its grant id.
+	// The text id of its signature named it before v0.71; it still
+	// revokes it: a revoked list written then must not stop revoking a
+	// grant that can still verify (one without aud under the §C.1
+	// transition), which would serve it under less protection ("Reading
+	// this spec").
 	for i, r := range g.RevocationIDs() {
 		if env.Revoked[r] || i == 0 && env.Revoked[g.rootSigID()] {
 			return nil, unauth("grant block %d revoked", i)

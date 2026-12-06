@@ -1,19 +1,13 @@
 package client_test
 
 import (
-	"bytes"
 	"context"
-	"crypto/ecdh"
-	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // e2eAdminEnv is an e2e namespace "e" whose * key signs the grants, an
@@ -23,12 +17,12 @@ type e2eAdminEnv struct {
 	k           clienttest.Key
 	admin       *client.Client
 	ax          *client.E2E
-	adminPriv   *ecdh.PrivateKey
+	adminPriv   *seal.PrivateKey
 	readerJWK   map[string]any
-	readerPriv  *ecdh.PrivateKey
+	readerPriv  *seal.PrivateKey
 	readerGrant string
 	writerJWK   map[string]any
-	writerPriv  *ecdh.PrivateKey
+	writerPriv  *seal.PrivateKey
 }
 
 func newE2EAdminEnv(t *testing.T) *e2eAdminEnv {
@@ -44,7 +38,7 @@ func newE2EAdminEnv(t *testing.T) *e2eAdminEnv {
 	v.readerJWK, v.readerPriv, _ = seal.GenerateRecipient()
 	v.writerJWK, v.writerPriv, _ = seal.GenerateRecipient()
 	v.admin = s.Client(t, client.WithBearer(k.Grant(t, s.Now(), "user:a", []string{"e"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": aJWK})))
-	v.ax = v.admin.E2E(v.adminPriv)
+	v.ax = v.admin.E2E(v.adminPriv).WithAdmin(xwingtest.Admin(v.adminPriv))
 	v.readerGrant = k.Grant(t, s.Now(), "user:r", []string{"e"}, []string{"read"}, map[string]any{"enc": v.readerJWK})
 	return v
 }
@@ -60,7 +54,7 @@ func TestV073E2EKeyringAdmin(t *testing.T) {
 	must(v.ax.InitKeyring(ctx, "e", v.readerPriv.PublicKey()))
 	w := must(v.ax.CreateDocSealed(ctx, "e", "p", map[string]any{"n": 1.0}))
 	kr, _ := must2(v.ax.Keyring(ctx, "e"))
-	admin := seal.Thumbprint(v.adminPriv.PublicKey())
+	admin := xwingtest.AdminPub(v.adminPriv).Thumbprint()
 	if len(kr.Entries) != 2 || kr.Current("e") != 1 {
 		t.Fatalf("keyring %+v", kr)
 	}
@@ -80,14 +74,14 @@ func TestV073E2EKeyringAdmin(t *testing.T) {
 
 	// A reader that doesn't know the admin's key can't open its entry.
 	rc := v.s.Client(t, client.WithBearer(v.readerGrant))
-	if _, err := rc.E2E(v.readerPriv).DocE2E(ctx, "e", "p", w.ID); err == nil {
+	if _, err := rc.E2E(v.readerPriv).WithAdmin(xwingtest.Admin(v.readerPriv)).DocE2E(ctx, "e", "p", w.ID); err == nil {
 		t.Fatal("an entry from an unknown sender opened")
 	}
-	if _, err := rc.E2E(v.readerPriv).WithSenders(v.adminPriv.PublicKey()).DocE2E(ctx, "e", "p", w.ID); err != nil {
+	if _, err := rc.E2E(v.readerPriv).WithAdmin(xwingtest.Admin(v.readerPriv)).WithTrusted("", xwingtest.AdminPub(v.adminPriv)).DocE2E(ctx, "e", "p", w.ID); err != nil {
 		t.Fatalf("WithSenders: %v", err)
 	}
-	rc2 := v.s.Client(t, client.WithBearer(v.readerGrant), client.WithKeyringSenders(v.adminPriv.PublicKey()))
-	if _, err := rc2.E2E(v.readerPriv).DocE2E(ctx, "e", "p", w.ID); err != nil {
+	rc2 := v.s.Client(t, client.WithBearer(v.readerGrant), client.WithTrustedKeyringSigners("", xwingtest.AdminPub(v.adminPriv)))
+	if _, err := rc2.E2E(v.readerPriv).WithAdmin(xwingtest.Admin(v.readerPriv)).DocE2E(ctx, "e", "p", w.ID); err != nil {
 		t.Fatalf("WithKeyringSenders: %v", err)
 	}
 	// A relayed entry carries the admin's thumbprint as from.
@@ -109,65 +103,12 @@ func TestV073E2EKeyringAdmin(t *testing.T) {
 		}
 	}
 	// KeyringReaders: the keys the view knows that hold the newest epoch.
-	readers := v.ax.WithSenders(v.writerPriv.PublicKey(), v.readerPriv.PublicKey()).KeyringReaders(kr)
+	readers := v.ax.WithReaders(v.writerPriv.PublicKey(), v.readerPriv.PublicKey()).KeyringReaders(kr)
 	if len(readers) != 2 {
 		t.Fatalf("readers of e#2: %d", len(readers))
 	}
 	// Administration needs the view's own recipient key.
 	if _, err := v.admin.E2EKeys(nil).InitKeyring(ctx, "e"); err == nil {
 		t.Fatal("InitKeyring without a recipient key")
-	}
-}
-
-// P18, ENC-11 (CHANGELOG), v0.78: a keyring stored in the format before
-// v0.63 isn't read at all since v0.78 ("Reading this spec": the client's
-// MigrateKeyring and LegacyKeyring are gone, and a key holder runs the
-// v0.26.1 client's migrate-keyring before upgrading): Keyring, AddReader
-// and RotateEpoch refuse it as not in the §E.3.2 form, and no key opens
-// from it. The stored legacy document is played by the transport. Ported
-// from TestV073E2EMigrateKeyring; TestV073LaterKeyHolderMigratesAndRotates,
-// which pinned the migration tool, is deleted.
-func TestV073E2ELegacyKeyringRefused(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	v := newE2EAdminEnv(t)
-	must(v.ax.InitKeyring(ctx, "e"))
-	ke := must(v.ax.Key(ctx, "e#1"))
-	legacy, err := seal.BuildKeyring("e", 1, ke, []*ecdh.PublicKey{v.adminPriv.PublicKey(), v.readerPriv.PublicKey(), v.writerPriv.PublicKey()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := json.Marshal(legacy.Value())
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	rt := roundTrip(func(req *http.Request) (*http.Response, error) {
-		res, err := base.RoundTrip(req)
-		if err != nil || req.Method != "GET" || !strings.HasPrefix(req.URL.Path, "/r/e/keyring/rev/") || res.StatusCode != 200 {
-			return res, err
-		}
-		io.Copy(io.Discard, res.Body)
-		res.Body.Close()
-		res.Body = io.NopCloser(bytes.NewReader(body))
-		res.ContentLength = int64(len(body))
-		res.Header.Del("Content-Length")
-		return res, nil
-	})
-	aJWK := seal.RecipientJWK(v.adminPriv.PublicKey())
-	old := v.s.Client(t, client.WithBearer(v.k.Grant(t, v.s.Now(), "user:a", []string{"e"}, []string{"read", "create", "append", "config"}, map[string]any{"enc": aJWK})),
-		client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.adminPriv)
-	if _, _, err := old.Keyring(ctx, "e"); !errors.Is(err, seal.ErrFormat) || !strings.Contains(err.Error(), "v0.26.1") {
-		t.Fatalf("Keyring of a legacy document: %v", err)
-	}
-	if _, err := old.AddReader(ctx, "e", v.readerPriv.PublicKey(), false); !errors.Is(err, seal.ErrFormat) {
-		t.Fatalf("AddReader on a legacy document: %v", err)
-	}
-	if _, err := old.RotateEpoch(ctx, "e"); !errors.Is(err, seal.ErrFormat) {
-		t.Fatalf("RotateEpoch on a legacy document: %v", err)
-	}
-	// A reader whose grant has no enc gets no relay; the legacy keyring
-	// holds its key in base mode, which no client opens any more.
-	rd := v.s.Client(t, client.WithBearer(v.k.Grant(t, v.s.Now(), "user:r", []string{"e"}, []string{"read"}, nil)),
-		client.WithHTTPClient(&http.Client{Transport: rt})).E2E(v.readerPriv)
-	if k, err := rd.Key(ctx, "e#1"); err == nil {
-		t.Fatalf("a key opened from a legacy keyring: %x", k)
 	}
 }

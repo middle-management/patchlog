@@ -36,7 +36,6 @@ package core
 
 import (
 	"context"
-	"crypto/ecdh"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -847,6 +846,14 @@ func (e *Engine) Keys(ctx context.Context, ns string, cred Credentials, kr KeysR
 		if aerr != nil {
 			return aerr
 		}
+		// An enc whose ML-KEM-768 key fails FIPS 203's encapsulation key
+		// check makes the grant invalid here (§E.2.3 Wrapping): nothing
+		// is wrapped to it, at E2 or E3.
+		if enc := recipientOf(a); enc != nil {
+			if err := enc.Check(); err != nil {
+				return apiErr(401, "unauthenticated", "message", "the grant's enc fails FIPS 203's encapsulation key check (§E.2.3)")
+			}
+		}
 		if cfg.level == levelE2E {
 			// The server only relays the keyring entries a key holder
 			// wrapped to the grant's enc (§E.3.2), so a grant that reads
@@ -1132,7 +1139,7 @@ func (t *tx) keysReadScope(a *actor) (perResource, refused bool) {
 	return !ok, false
 }
 
-func recipientOf(a *actor) *ecdh.PublicKey {
+func recipientOf(a *actor) *seal.PublicKey {
 	if a == nil || a.grant == nil {
 		return nil
 	}

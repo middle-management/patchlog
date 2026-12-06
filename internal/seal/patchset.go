@@ -104,7 +104,7 @@ func OpenPatchSet(patchSet any, key []byte, kid, ns, name, parent string) (any, 
 }
 
 // OpenPatchSetPadded is OpenPatchSet that also reports whether the
-// plaintext was padded to its bucket (IsPadded), for readers of a
+// plaintext was padded to its bucket (Padded), for readers of a
 // namespace with "pad" (§E.3.1).
 func OpenPatchSetPadded(patchSet any, key []byte, kid, ns, name, parent string) (any, bool, error) {
 	jwe, ok := SealedJWE(patchSet)
@@ -122,7 +122,7 @@ func OpenPatchSetPadded(patchSet any, key []byte, kid, ns, name, parent string) 
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: patches: %v", ErrFormat, err)
 	}
-	return v, IsPadded(h, pt), nil
+	return v, Padded(pt), nil
 }
 
 // SealSnapshot seals an E3 prune snapshot (§8.6): the document doc of
@@ -132,8 +132,7 @@ func SealSnapshot(key []byte, kid, ns, name, id string, doc any) (string, error)
 }
 
 // OpenSnapshot decrypts a prune snapshot bound to kid and exactly {ns,
-// name, id} (§E.3.1): the pl {ns, name, id, kind: "snapshot"} of snapshots
-// stored before v0.63 is ErrMismatch (Expect).
+// name, id} (§E.3.1); any other pl is ErrMismatch (Expect).
 func OpenSnapshot(jwe string, key []byte, kid, ns, name, id string) (any, error) {
 	pt, err := OpenExpect(jwe, key, kid, SnapshotPL(ns, name, id))
 	if err != nil {

@@ -314,8 +314,8 @@ func TestI2I3Server(t *testing.T) {
 
 // The root block, signing input and signature of I.4.
 const (
-	i4Root      = `{"can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`
-	i4GrantID   = "15swdvi5nbnlkv76v7y6k77h52atov6ru"
+	i4Root      = `{"aud":"https://cms.example","can":["read","append"],"exp":"2026-10-05T00:00:00Z","groups":["match-desk"],"kid":"ops-2026","ns":["matches"],"rules":[],"sub":"user:bob"}`
+	i4GrantID   = "17yphznwrcb5vxbfnjvdeo77q5w5nakmy"
 	i4Digest    = "43bba3f8e86bdd96435153ddb0d704cab7e5e9459087f3fd78c157b6a7102c54"
 	i4Pub       = "RuA-BPBo4NqYkx_g6O3FJZEvHe9xVq-EQmmn3F8mRiM"
 	i4Signature = "Ed25519:key-1:Zdm2HSg4Fefj9ZaOYm2nYdW7xyLjKc_6T8CruK76EDEL_H6rnZd_sKdQrlevjtIQDGpiudAJjyHigradmHXXCA"
@@ -703,7 +703,7 @@ func TestI13GrantUnderKn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tag := jwe[strings.LastIndexByte(jwe, '.')+1:]; tag != "sAMGTdYa8kLrAP_ZfHvxCA" {
-		t.Fatalf("grant tag %s, want sAMGTdYa8kLrAP_ZfHvxCA (§I.13)", tag)
+	if tag := jwe[strings.LastIndexByte(jwe, '.')+1:]; tag != "-iz4RmjLwNzNFIIpEspLow" {
+		t.Fatalf("grant tag %s, want -iz4RmjLwNzNFIIpEspLow (§I.13)", tag)
 	}
 }

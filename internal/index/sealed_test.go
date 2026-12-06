@@ -18,6 +18,7 @@ import (
 	"github.com/middle-management/patchlog/internal/derived"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 func keyStore(t *testing.T) *keystore.Local {
@@ -153,7 +154,7 @@ func TestSealedNamespace(t *testing.T) {
 	}
 	h := must(seal.ParseHeader(string(f.body)))
 	at := x.ix.Checkpoint("sec")
-	if h.Kid != "sec#1" || h.Zip != "" || fmt.Sprint(h.PL) != fmt.Sprint(map[string]any{"ns": "sec", "view": "/sec/view/" + vid + "/at/" + at + "?counts=%2Ftag&q=secret"}) {
+	if h.Kid != "sec#1" || fmt.Sprint(h.PL) != fmt.Sprint(map[string]any{"ns": "sec", "view": "/sec/view/" + vid + "/at/" + at + "?counts=%2Ftag&q=secret"}) {
 		t.Fatalf("header %+v", h)
 	}
 	keys := epochKeys(t, w, "sec")
@@ -336,7 +337,7 @@ func TestE2ENamespace(t *testing.T) {
 	adminJWK, adminPriv, _ := seal.GenerateRecipient()
 	idxJWK, idxPriv, _ := seal.GenerateRecipient()
 	ac := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "user:admin", []string{"e", "schemas"}, all, map[string]any{"enc": adminJWK})))
-	ad := ac.E2E(adminPriv)
+	ad := ac.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	sch := must(ac.CreateDoc(ctx, "schemas", "item", map[string]any{"$schema": d2020, "type": "object",
 		"properties": map[string]any{"title": map[string]any{"type": "string", "x-index": "text"}}}))
 	must(ad.InitKeyring(ctx, "e", idxPriv.PublicKey()))
@@ -368,7 +369,7 @@ func TestE2ENamespace(t *testing.T) {
 	// With the keyring recipient key: indexed, and results sealed, per
 	// entry since e is public (§E.2.6, v0.73).
 	ic := s.Client(t, client.WithBearer(admin.Grant(t, s.Now(), "svc:indexer", []string{"e"}, []string{"read"}, map[string]any{"enc": idxJWK})),
-		client.WithKeyringSenders(adminPriv.PublicKey()))
+		client.WithTrustedKeyringSigners("", xwingtest.AdminPub(adminPriv)))
 	x := startSvcWith(t, ic, svcOpts{db: filepath.Join(t.TempDir(), "i.db"), ns: []string{"e"}, untyped: true, now: s.Now}, func(o *indexOpts) { o.Recipient = idxPriv })
 	x.caughtUp("e")
 	f := x.fetch("/e?q="+marker, "")
@@ -429,10 +430,9 @@ func TestSealedPadded(t *testing.T) {
 	for _, hit := range b["hits"].([]any) {
 		hit := hit.(map[string]any)
 		name, jwe := hit["resource"].(string), hit["sealed"].(string)
-		h := must(seal.ParseHeader(jwe))
 		pt := must(derived.OpenItem(jwe, derived.ItemKey(epochKeys(t, c, "p"), "p", name, hit["id"].(string)), derived.View{NS: "p", Target: f.path}, "p", name))
-		if !seal.IsPadded(h, pt) || len(pt) <= 700 {
-			t.Fatalf("%s not padded: zip %q, %d bytes", name, h.Zip, len(pt))
+		if !seal.Padded(pt) || len(pt) <= 700 {
+			t.Fatalf("%s not padded: %d bytes", name, len(pt))
 		}
 	}
 }

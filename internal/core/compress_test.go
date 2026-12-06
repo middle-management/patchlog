@@ -177,7 +177,7 @@ func TestStoreCompressionOptions(t *testing.T) {
 	if !pgtest.Enabled() {
 		return
 	}
-	if e, err := Open(Options{Path: pgtest.NewDB(t), StoreCompression: "zstd"}); err == nil || !strings.Contains(err.Error(), "SQLite only") {
+	if e, err := Open(Options{Path: pgtest.NewDB(t), Origin: "https://cms.example", StoreCompression: "zstd"}); err == nil || !strings.Contains(err.Error(), "SQLite only") {
 		if e != nil {
 			e.Close()
 		}

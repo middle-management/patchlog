@@ -20,6 +20,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client"
 	"github.com/middle-management/patchlog/internal/grant"
 	"github.com/middle-management/patchlog/internal/grantcheck"
+	"github.com/middle-management/patchlog/internal/seal"
 )
 
 var b64url = base64.RawURLEncoding
@@ -76,6 +77,9 @@ func (a *grantInspectCmd) run(string) {
 // blockView is one block of an inspected grant, as printed.
 func blockView(b grant.Block, now time.Time) map[string]any {
 	m := map[string]any{}
+	if b.HasAud {
+		m["aud"] = b.Aud
+	}
 	if b.Kid != "" {
 		m["kid"] = b.Kid
 	}
@@ -114,12 +118,12 @@ func blockView(b grant.Block, now time.Time) map[string]any {
 	if len(b.Signers) > 0 {
 		var ss []any
 		for _, s := range b.Signers {
-			ss = append(ss, map[string]any{"kid": s.Kid, "alg": s.Alg, "pub": b64url.EncodeToString(s.Pub)})
+			ss = append(ss, map[string]any{"kid": s.Kid, "alg": s.Alg, "pub": s.Pub.Pub()})
 		}
 		m["signers"] = ss
 	}
 	if b.Enc != nil {
-		m["enc"] = b64url.EncodeToString(b.Enc.Bytes())
+		m["enc"] = seal.Thumbprint(b.Enc)
 	}
 	return m
 }
@@ -136,7 +140,9 @@ func (a *grantInspectCmd) exec(stdin io.Reader, out io.Writer, now time.Time) er
 	if err != nil {
 		return err
 	}
-	g, err := grant.Decode(tok, 0)
+	// Offline, so a grant without aud (minted before v0.93) is shown too,
+	// for an operator finding the grants to mint again.
+	g, err := grant.DecodeLimited(tok, grant.Limits{AcceptMissingAud: true})
 	if err != nil {
 		return fmt.Errorf("not a grant: %w", err)
 	}
@@ -195,7 +201,7 @@ func writeBlock(out io.Writer, m map[string]any) {
 		case "rules":
 			fmt.Fprintf(out, "  %-8s %d rule(s)\n", k, len(v.([]any)))
 		case "enc":
-			fmt.Fprintf(out, "  %-8s X25519 %v\n", k, v)
+			fmt.Fprintf(out, "  %-8s X-Wing key, thumbprint %v\n", k, v)
 		default:
 			fmt.Fprintf(out, "  %-8s %v\n", k, v)
 		}
@@ -330,6 +336,6 @@ func (a *grantShowCmd) exec(ctx context.Context, out, errw io.Writer) error {
 	if a.JSON {
 		return writeJSON(out, map[string]any{"id": g.ID, "root": g.Root, "stored": g.Stored})
 	}
-	fmt.Fprintf(out, "grant %s (recorded in %s, %d stored block(s))\n", g.ID, a.NS, len(g.Stored))
+	fmt.Fprintf(out, "grant %s (recorded in %s)\n", g.ID, a.NS)
 	return writeJSON(out, g.Root)
 }

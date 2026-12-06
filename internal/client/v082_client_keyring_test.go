@@ -10,6 +10,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // E2E-12 (§E.3.2, §C.7): a keyring write that carries a $nonce carries
@@ -26,7 +27,7 @@ func TestV082KeyringNonceNewOnEveryWrite(t *testing.T) {
 	_, admin, _ := seal.GenerateRecipient()
 	_, r1, _ := seal.GenerateRecipient()
 	_, r2, _ := seal.GenerateRecipient()
-	ax := c.E2E(admin)
+	ax := c.E2E(admin).WithAdmin(xwingtest.Admin(admin))
 	must(ax.InitKeyring(ctx, "e"))
 	kr, head, err := ax.Keyring(ctx, "e")
 	if err != nil {

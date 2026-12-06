@@ -15,6 +15,7 @@ import (
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/merge"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 func sameJSON(t *testing.T, got, want any) {
@@ -49,13 +50,13 @@ func testE2EClient(t *testing.T) {
 	readerJWK, readerPriv, _ := seal.GenerateRecipient()
 	now := s.Now()
 	adminC := s.Client(t, client.WithBearer(admin.Grant(t, now, "user:admin", []string{"e", "eb", "schemas"}, all, map[string]any{"enc": adminJWK})))
-	ad := adminC.E2E(adminPriv)
+	ad := adminC.E2E(adminPriv).WithAdmin(xwingtest.Admin(adminPriv))
 	wc := s.Client(t, client.WithBearer(writer.Grant(t, now, "user:writer", []string{"e", "eb"}, []string{"read", "create", "append", "restore", "delete", "prune"}, map[string]any{"enc": writerJWK})))
 	// The writer and the reader know the admin's key, which wraps the
 	// keyring's entries (§E.3.2).
-	w := wc.E2E(writerPriv).WithSenders(adminPriv.PublicKey())
+	w := wc.E2E(writerPriv).WithAdmin(xwingtest.Admin(writerPriv)).WithTrusted("", xwingtest.AdminPub(adminPriv))
 	rc := s.Client(t, client.WithBearer(writer.Grant(t, now, "user:reader", []string{"e"}, []string{"read"}, map[string]any{"enc": readerJWK})))
-	rd := rc.E2E(readerPriv).WithSenders(adminPriv.PublicKey())
+	rd := rc.E2E(readerPriv).WithAdmin(xwingtest.Admin(readerPriv)).WithTrusted("", xwingtest.AdminPub(adminPriv))
 
 	// A schema in a public namespace, referenced from sealed documents.
 	sch := must(adminC.CreateDoc(ctx, "schemas", "item", map[string]any{"$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -161,7 +162,7 @@ func testE2EClient(t *testing.T) {
 	}
 	// Adding the reader back wraps the current epoch for them.
 	must(ad.AddReader(ctx, "e", readerPriv.PublicKey(), false))
-	rd2 := rc.E2E(readerPriv).WithSenders(adminPriv.PublicKey())
+	rd2 := rc.E2E(readerPriv).WithAdmin(xwingtest.Admin(readerPriv)).WithTrusted("", xwingtest.AdminPub(adminPriv))
 	sameJSON(t, must(rd2.DocE2E(ctx, "e", "d", n4.ID)).Value, want)
 
 	// A branch is e2e; with its own keyring its writes bind the branch and

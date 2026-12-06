@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,12 +35,12 @@ import (
 // (repeatable), and are logged if it is unset.
 //
 // Encrypted namespaces (Addendum E): sealed ones are read with keys from
-// POST /ns/{ns}/keys with --bearer's grant; --enc-key is the service's X25519
-// private key (base64url scalar), which unwraps keys wrapped to the grant's
-// enc and reads e2e namespaces whose keyring names its public key (logged
-// at start). A keyring entry opens only with the public key of the admin
-// that wrapped it: --keyring-sender names them, and --trusted-sender those
-// the service trusts to distribute the keys it seals views under (§E.3.2).
+// POST /ns/{ns}/keys with --bearer's grant; --enc-key is the service's
+// X-Wing private key (base64url seed, or private JWK), which unwraps keys
+// wrapped to the grant's enc and reads e2e namespaces whose keyring names
+// its public key (logged at start). A keyring entry opens only once its
+// sig verifies under the signing key of an admin --trusted-signer names
+// for its namespace (§E.3.2).
 // Results over them are served sealed; see /_status for skipped
 // namespaces.
 //
@@ -75,6 +74,8 @@ type indexCmd struct {
 	FetchConcurrency   int           `arg:"--fetch-concurrency" default:"8" placeholder:"N" help:"how many documents the index fetches at once while applying the log, across all namespaces"`
 	encKeyArgs
 	keyringArgs
+	credTransportArgs
+	FollowAudTransition bool `arg:"--follow-aud-transition,env:PATCHLOG_FOLLOW_AUD_TRANSITION" help:"accept a grant whose root block has no aud, as minted before v0.93, exactly while the deployment does (serve --accept-grants-without-aud-until), asking it (GET /ns/{ns}/principal) for each such grant; the index exchanges no edge grant for one. Without it such a grant is 401 (spec §C.1 Grants from before aud: services follow the deployment's end, none of their own)"`
 	purgeArgs
 	edgeArgs
 	EdgeGrantKey       []string `arg:"--edge-grant-key,separate" placeholder:"[KID=]FILE" help:"a file holding a key the index signs its own edge-grant cookies with (§A.4, §C.5), named KID (a plain FILE takes --edge-grant-kid): a key of its own that the origin never holds, so neither one of the origin's --edge-grant-key files nor the key derived from --edge-secret (at least 16 bytes); repeatable, to rotate keys as the origin's rotate: cookies under any are accepted, and the last given signs new ones. Without it, a random one per process, so cookies don't survive a restart or reach another instance"`
@@ -93,7 +94,7 @@ func (a *indexCmd) run(string) {
 	if a.FetchConcurrency < 1 {
 		log.Fatal("index: --fetch-concurrency must be at least 1")
 	}
-	var copts []client.Option
+	copts := a.credTransportArgs.Options()
 	if a.Bearer != "" {
 		copts = append(copts, client.WithBearer(a.Bearer))
 	}
@@ -122,7 +123,7 @@ func (a *indexCmd) run(string) {
 			log.Fatal(err)
 		}
 	}
-	opt := index.Options{ValidationSteps: steps, Client: c, DB: a.DB, Namespaces: nss, Branches: a.Branches, Rebuild: a.Rebuild,
+	opt := index.Options{FollowAudTransition: a.FollowAudTransition, ValidationSteps: steps, Client: c, DB: a.DB, Namespaces: nss, Branches: a.Branches, Rebuild: a.Rebuild,
 		UntypedListing: a.UntypedListing, MinWait: a.MinWait, Recipient: recipient, FetchConcurrency: a.FetchConcurrency}
 	if a.SSE {
 		opt.FollowOptions = append(opt.FollowOptions, followSSE())
@@ -226,12 +227,12 @@ func indexEdgeGrantCookies(kid string, originKids, keyFlags []string, ev *edge.V
 	return cookiesOf(keys, c)
 }
 
-// recipientKey parses the service's X25519 private key from --enc-key or
+// recipientKey parses the service's X-Wing private key from --enc-key or
 // --enc-key-file (nil if neither is set) and logs its public JWK, which
 // goes into the service grant's enc and e2e keyrings.
-func recipientKey(svc, value, file string) *ecdh.PrivateKey {
+func recipientKey(svc, value, file string) *seal.PrivateKey {
 	var (
-		k   *ecdh.PrivateKey
+		k   *seal.PrivateKey
 		err error
 	)
 	switch {

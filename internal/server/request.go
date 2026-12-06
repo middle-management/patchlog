@@ -61,7 +61,7 @@ type bodyLimit struct {
 var noLimit = bodyLimit{}
 
 // readJSON reads and strictly parses an I-JSON body (§3.1) of at most
-// bound bytes, noncharacters refused (jsonv.ParseInput). A longer one is
+// bound bytes, noncharacters refused (jsonv.Parse). A longer one is
 // 413 limit, naming lim, with measured the bytes read, a lower bound
 // (§6.6), or, for a body no limit covers, 400.
 func readJSON(r *http.Request, bound int, lim bodyLimit) (any, error) {
@@ -72,7 +72,7 @@ func readJSON(r *http.Request, bound int, lim bodyLimit) (any, error) {
 	if len(body) > bound {
 		return nil, tooLarge(len(body), lim)
 	}
-	v, err := jsonv.ParseInput(body)
+	v, err := jsonv.Parse(body)
 	if err != nil {
 		return nil, badInput(err.Error())
 	}
@@ -207,7 +207,7 @@ func gestures(r *http.Request) (gesture, undoes string, err error) {
 }
 
 // signature reads a single write's Signature header (§C.3.1): absent, or
-// once, "<alg>:<kid>:<sig>" with an 86-character base64url sig. Anything
+// once, "<alg>:<kid>:<sig>" with a base64url sig of 86 or 4412 characters (§12.10). Anything
 // else, an empty value included, is 400, a request-shape error answered
 // before step 1 (§6.2).
 func signature(r *http.Request) (string, error) {
@@ -383,8 +383,8 @@ func checkSource(v any, items []core.Item) error {
 		switch k {
 		case "ns", "at":
 		case "origin":
-			if o, ok := x.(string); !ok || !sig.CanonicalOrigin(o) {
-				return badInput("source.origin must be an origin in the form of §C.3: scheme://host[:port], lowercase, default port omitted (§3.5)")
+			if o, ok := x.(string); !ok || !sig.RecordedOrigin(o) {
+				return badInput("source.origin must be an origin in the form of §C.3, https or on loopback: scheme://host[:port], lowercase, default port omitted (§3.5)")
 			}
 		case "bundle":
 			if b, ok := x.(string); !ok || !validID(b) {

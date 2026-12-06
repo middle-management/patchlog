@@ -280,7 +280,7 @@ func (ix *Index) refsReader(ctx context.Context, r *http.Request, reached map[st
 	// nil: no usable grant. One over grantSize or rulesPerGrant is 413
 	// at the first namespace that doesn't ignore it (§C.8), before its ns
 	// check: a public one ignores it.
-	g, derr := ix.checker.Decode(bearer(r))
+	g, derr := ix.checker.Decode(r.Context(), bearer(r))
 	var over *grantcheck.LimitError
 	errors.As(derr, &over)
 	for _, ns := range ix.refsNamespaces() {
@@ -353,7 +353,7 @@ func (ix *Index) refsReader(ctx context.Context, r *http.Request, reached map[st
 // refsReader found no such grant in (refsReader.unverified), so it runs
 // only there.
 func (ix *Index) verifiesFollowed(ctx context.Context, token string) bool {
-	g, err := ix.checker.Decode(token)
+	g, err := ix.checker.Decode(ctx, token)
 	if token == "" || err != nil {
 		return false
 	}
@@ -672,7 +672,7 @@ func (ix *Index) refsMins(ctx context.Context, r *http.Request, rd *refsReader, 
 			continue
 		}
 		if !decoded {
-			g, _ = ix.checker.Decode(bearer(r)) // nil: no usable grant
+			g, _ = ix.checker.Decode(r.Context(), bearer(r)) // nil: no usable grant
 			decoded = true
 		}
 		_, aerr := ix.refsAccess(ctx, m.NS, r, g)

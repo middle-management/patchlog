@@ -53,7 +53,7 @@ func mint(t *testing.T, issuer ed25519.PrivateKey, kid, sub string, signers ...s
 // mintFor is mint for a grant naming namespace ns.
 func mintFor(t *testing.T, issuer ed25519.PrivateKey, kid, sub, ns string, signers ...sig.Key) *grant.Grant {
 	t.Helper()
-	root := map[string]any{"kid": kid, "sub": sub, "ns": []any{ns}, "can": []any{"create", "append", "delete", "read"},
+	root := map[string]any{"aud": "https://cms.example", "kid": kid, "sub": sub, "ns": []any{ns}, "can": []any{"create", "append", "delete", "read"},
 		"exp": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
 	if len(signers) > 0 {
 		var es []any
@@ -349,8 +349,7 @@ func grantsHandler(grants map[string]*grant.Grant, grantFor func(author string) 
 					io.WriteString(w, `{"code":"not_found"}`)
 					return
 				}
-				blocks := splitStored(g.Stored())
-				body, _ := json.Marshal(map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": blocks})
+				body, _ := json.Marshal(map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": b64u.EncodeToString(g.Stored())})
 				w.Header().Set("Content-Type", "application/json")
 				w.Write(body)
 				return
@@ -402,7 +401,7 @@ func jwk(k clienttest.Key, from, until string) map[string]any {
 		pl["until"] = until
 	}
 	pub, _ := b64u.DecodeString(k.Pub)
-	return map[string]any{"kty": "OKP", "crv": "Ed25519", "x": b64u.EncodeToString(pub), "kid": k.Kid, "use": "sig", "patchlog": pl}
+	return map[string]any{"kty": "OKP", "crv": "Ed25519", "x": b64u.EncodeToString(pub), "kid": k.Kid, "use": "sig", "alg": "Ed25519", "patchlog": pl}
 }
 
 func TestExportGrantLinesAndSourceVerification(t *testing.T) {

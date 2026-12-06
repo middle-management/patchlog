@@ -1,135 +1,106 @@
 # Reference-implementation notes for the spec writer
 
-`docs/SPEC.md` mirrors the canonical specification, now at **v0.92**, with `docs/SERVICES.md` and
+`docs/SPEC.md` mirrors the canonical specification, now at **v0.94**, with `docs/SERVICES.md` and
 `docs/TOOLS.md`, split from it in v0.80. This file collects what the reference does that the text
-doesn't yet describe. Open notes come in one list, from implementing v0.92; cite them as
-"v0.92 Open n". v0.92 answered the v0.91 list ("v0.91 Open n", 10 notes) and the six
-storage-bounds questions left ("Storage n"): what it settled is under "Settled in v0.92", and
-what it left open is carried in the new list, marked "was v0.91 Open n". v0.91 answered the v0.90
-list (Settled in v0.91, 13 notes), v0.90 the v0.89 list (Settled in v0.90, 17 notes), v0.88 the
-v0.87 list (Settled in v0.88, 59 notes and three reference gaps), v0.87 the v0.86 list (Settled
-in v0.87), v0.86 the v0.85 list (Settled in v0.86) and the four questions of the branch-limit
-report (docs/capacity/branches/report.md), v0.85 the v0.82 list (Settled in v0.85), v0.82 the
-v0.81 list (Settled in v0.82), the v0.77 list was answered in v0.78 to v0.81 (Settled in v0.81),
-and earlier lists before it.
+doesn't yet describe. Open notes come in one list, from implementing v0.94; cite them as
+"v0.94 Open n". v0.94 answered the v0.93 list ("v0.93 Open n", 22 notes): what it settled is
+under "Settled in v0.94", and what it left open is carried in the new list, marked "was v0.93
+Open n". v0.93 answered the v0.92 list (Settled in v0.93, 10 notes), v0.92 the v0.91 list
+(Settled in v0.92, 10 notes) and the six storage-bounds questions left, v0.91 the v0.90 list
+(Settled in v0.91, 13 notes), v0.90 the v0.89 list (Settled in v0.90, 17 notes), v0.88 the v0.87
+list (Settled in v0.88, 59 notes and three reference gaps), v0.87 the v0.86 list (Settled in
+v0.87), v0.86 the v0.85 list (Settled in v0.86) and the four questions of the branch-limit report
+(docs/capacity/branches/report.md), v0.85 the v0.82 list (Settled in v0.85), v0.82 the v0.81 list
+(Settled in v0.82), the v0.77 list was answered in v0.78 to v0.81 (Settled in v0.81), and earlier
+lists before it.
 
-## Open from v0.92
+## Open from v0.94
 
-From implementing v0.92 (branch `spec-v092`). Numbered afresh; cite these as "v0.92 Open n". Each
+From implementing v0.94 (branch `spec-v094`). Numbered afresh; cite these as "v0.94 Open n". Each
 entry gives the section, what the reference does now (the conservative reading where it had a
-choice) and the question. Notes from v0.91 that v0.92 leaves open are carried, marked "was v0.91
+choice) and the question. Notes from v0.93 that v0.94 leaves open are carried, marked "was v0.93
 Open n". Where the reference does less than the text says, that is under Reference gaps, after
 the list. Sections are SPEC.md's unless TOOLS.md is named; Addendum A and §E.2.6 are in
 SERVICES.md.
 
-10 are open: 5 from this version's work and 5 carried.
+8 are open: 5 from this version's work and 3 carried.
 
-1. **A malformed grant at a live public namespace** (§6.2 "Only request-shape errors ... may come
-   before step 1 ... a grant's request-shape `401`s of §C.2 item 1", §7 "Public content doesn't
-   need the grant", §8.5 Answers afterwards). v0.92 has a purged namespace answer a bearer that
-   doesn't decode `401`, and one over `rulesPerGrant` `413`, before its `410`, "even where the
-   namespace was public", as the reference now does (`TestV092PurgedGrantShapeFirst`). At a live
-   public namespace the reference still ignores an unusable grant at a read that doesn't need one
-   and answers as to no credentials (`readerCheckURL`), the `413` included. *Question:* are a
-   grant's request-shape errors refused at every request that carries one, a live public read
-   included, or only where the grant would be used, and at a purged namespace because nothing is
-   left to tell?
+1. **When "the upgrade" was** (§C.1 Grants from before `aud`: "Its upgrade time is when it first
+   ran v0.93 or later, recorded once"; "A deployment that accepted grants under an earlier
+   draft"). The reference records it once, in a migration (`upgrades`, SQLite 036, Postgres 038),
+   at the first start of a build that has it, with whether the database then held a namespace;
+   a database created at that build accepts no grant without `aud` (`TestAudTransition`). A
+   deployment that ran a v0.93 build without the record (this branch before v0.94) gets a later
+   upgrade time than it had, by however long it ran v0.93, and so a later bound. *Question:* is
+   recording at the first start that keeps a record acceptable, or must a deployment that can't
+   tell when it first ran v0.93 accept no grant without `aud`? And is "held a namespace" the
+   right test for "accepted grants under an earlier draft"?
 
-2. **The index's `410` and a malformed grant** (SERVICES §A.4 Unavailable namespaces: "purged:
-   `410` (`purged`), whatever the grant, as at the origin (§8.5)"). The origin now answers a
-   grant's request-shape `401` and `413` first. The reference's index answers a purged
-   namespace's query `410` whatever token it carries, one that doesn't parse included
-   (`TestPurgedAfterReadCheck`). *Question:* does "as at the origin" carry the request-shape
-   errors' order to the index too?
+2. **The keys in force at the upgrade** (§C.1 "the longest `maxTtl` its keys then in force had",
+   "only for a grant whose key was then in force with a `maxTtl`"; Grant scope scenario 133 "a
+   key added after `T`, a mirrored namespace's included"). The reference takes the namespace
+   documents in force at the upgrade time (each namespace's latest `ns_config` row created by
+   then) and accepts a grant whose verifying key, the same `kid` and `pub`, is in the document of
+   its namespace or, failing that, of a base, in force then with a `maxTtl`; the bound of the end
+   is the longest such `maxTtl` across every namespace. Operator keys have no `maxTtl` (§C.4), so
+   operator grants never qualify. A branch created after the upgrade has no document of its own
+   then, so only its bases' keys count. *Question:* are a base's keys "its keys then in force" for
+   a branch, and is the bound deployment-wide (the longest of all namespaces) as the reference
+   reads "the longest `maxTtl` its keys then in force had", rather than per namespace?
 
-3. **`/ns/{ns}/rev/{ns_id}/r/{name}`: which check comes first** (§7.4, §7 step 4, HTTP-84,
-   scenarios 102 and 117). The reference checks the reader as at any resource URL (`401` without
-   credentials in a private namespace, `404` for a grant that may not read the name, before
-   anything is looked up), then whether `ns_id` is in the namespace's own chain (`404`), then the
-   row, judged on its revision for a reader whose rules read `/doc`. A reader judged by name alone
-   so gets the same `404` for an `ns_id` of another chain and for a name it may not read, but a
-   request without credentials in a private namespace learns nothing either way (`401`). The
-   answer's `404` carries the resource's tags and `heads:{ns}`, as a short-cached `404` of the
-   resource's other URLs carries theirs. *Question:* is the reader's check before the chain's, as
-   at `/r/{ns}/{name}/rev/{id}`, the intended order?
+3. **How services follow the end** (§C.1 "Its services follow the same end, none of their own";
+   "An edge grant exchanged for one expires by then"). Nothing tells a service the deployment's
+   end or upgrade time. The reference's index, with `--follow-aud-transition`
+   (`grantcheck.WithAudTransition`), verifies a grant without `aud` locally and then asks the
+   core whether it accepts it (`GET /ns/{ns}/principal` with the grant), on every such
+   verification, and exchanges no edge grant for one, as it can't make the cookie expire by an end
+   it doesn't know (`TestAudTransitionFollowed`). The dav gateway passes such a grant to the core,
+   which decides. Without the option the index refuses one at decoding, as before. With it, the
+   index decodes such a grant, so where the core answers `401` at decoding (outside its
+   transition) the index can answer first by what follows the decode: `403` for a grant that
+   doesn't name the namespace, a purged namespace's `410`, before it asks the core. *Question:*
+   is asking the deployment the intended way to follow it, or should the deployment publish its
+   end (in `GET /`, say) for services to apply themselves?
 
-4. **A client's check before rebasing, and another writer's identical set** (§7.2, TOOLS §11
-   submit, scenario 115). "On `412`, `sync(body.head)`; if the log now holds the id the set would
-   have produced on the head it sent (§3.3), that send was written". Another principal's identical
-   set on the same head has that id too: the server answers its retry lookup `412` for it
-   ("Different principal, identical patches: `412`", HTTP-7), and a client reading TOOLS literally
-   would take that write for its own and drop its change. The reference's client also requires the
-   entry's grant (root `sub` and `kid`), or its author with authentication disabled, to be its own
-   principal, and rebases otherwise (`TestV092AppendLatestOthersIdenticalSet`); an entry that
-   names neither, as one served sealed, is taken on its id. *Question:* should TOOLS §11 say "by
-   its own principal", as §7.2's lookup does?
+4. **The client's address check where it can't see the peer** (§7 Transport "and only at an
+   address in those ranges", TOOLS §11, Grant scope scenario 127). The Go client enforces it at
+   the connection: a request to a configured origin goes through a transport that dials
+   directly (no proxy) and keeps a connection only when its peer address is in the ranges
+   (`client.PlainHTTPOrigins`, `TestPlainHTTPOrigin`, `TestPlainHTTPOriginTool`). The TypeScript
+   client's `fetch` doesn't expose the peer: it resolves the host itself (Node's or Bun's
+   `dns.lookup`, or a `lookup` option) and sends only when every address is in the ranges, which
+   another resolution at connect time could contradict; in a browser, which can't resolve, it
+   sends only to an IP-address host in the ranges. *Question:* is a check before the request
+   acceptable where the runtime hides the connection, or should such clients take IP addresses
+   only?
 
-5. **Rows that SQLite may number again** (was v0.91 Open 4; §5, §8.5; not observable). Unchanged in
-   v0.92. A purge-ns now deletes the rows of the namespace's last entries, so a later row may take
-   a deleted row's seq on SQLite (whose integer keys reuse the largest freed one). The reference
-   keys no stored record on a deleted entry's seq (the second CDN purge of the purge-ns goes
-   unkeyed, `cdn_repurge`) and flushes its caches keyed by seq or resource (namespace documents,
-   data keys) after such a purge, a read that began before it caching nothing more. Recorded for
-   implementers rather than as a question: §5 could note that a namespace purge frees numbers a
-   deployment may give again.
+5. **Recorded origins and http deployments** (§3.5 "`https` or on loopback (one recorded before
+   v0.93 is kept as recorded)", §7 Transport, §C.3). A deployment may now have an `http`
+   canonical origin in a declared network, but an origin a deployment records is `https` or on
+   loopback, so another deployment can't import its bundle with `source.origin` (the reference's
+   `import` refuses it before writing, and a batch naming it is `400`,
+   `TestV073BatchSourceShape`), nor follow its purges by that origin. *Question:* intended, so
+   that such a deployment's history stays inside its network, or should an origin of a declared
+   network the importer shares be recordable?
 
-6. **What `unavailable` covers** (was v0.91 Open 6; §5, §12.1, Grant scope scenario 111). The
-   reference has no storage tier beyond its database and blob files, so it answers `503`
-   (`unavailable`, `Retry-After: 5`, `no-store`) where the database itself can't be reached: a
-   connection that can't be opened or is lost, from the transaction's start to any statement in it,
-   for every request (a typed error, `core.UnavailableError`, that any future tier returns too);
-   before v0.91 those were `500`. It never ends a log page early (§7.1 Paging): its pages end only
-   at their bounds. *Question:* is a database outage the "storage the answer needs can't be reached
-   for now" §5 means, so that `500` is kept for faults that waiting won't mend?
+6. **The FIPS 203 check at `/keys` only** (was v0.93 Open 6; §E.2.3). Unchanged in v0.94. The
+   reference does the check at `/keys` and in every client wrap, and nowhere else: such a grant
+   still reads and writes. *Question:* is the narrower reach intended, so that decoding a grant
+   needn't run the check?
 
-7. **Sealings from an earlier draft** (was v0.91 Open 7; §1 earlier drafts, CONF-6, §E.2.2 Stored
-   once, §E.2.1, Encryption scenario 83). Unchanged in v0.92. The reference discards the blob
-   sealings of an earlier draft when it starts, and re-seals a resource's stored rows on their next
-   read, under the epoch their `kid` names; §E.2.2 has sealed bytes "produced once, stored, and
-   served identically forever". *Question:* does "a deployment may refuse or discard such data"
-   allow converting a row instead, so that the same `ETag` (`"{id}.{e}"`) then names other bytes?
+7. **Rows that SQLite may number again** (was v0.93 Open 16, v0.92 Open 5; §5, §8.5; not
+   observable). Unchanged in v0.94. Recorded for implementers rather than as a question: §5 could
+   note that a namespace purge frees numbers a deployment may give again.
 
-8. **`schema` on a head entry at E3** (was v0.91 Open 8; §7.4 Entries, §8.3 Limits of purge,
-   HTTP-82). v0.91 adds that `schema` is a hint a verifying consumer checks, and that entries
-   written before it lack it, but keeps "absent where it has none and at E3". The reference stores
-   it whatever the level and leaves it out when it serves the entry if the namespace's current
-   level is E3, and a batch entry records a per-resource map of them, each placed on its head item
-   when served. *Question:* is the current level meant; and should §7.4 say that a batch keeps one
-   `schema` per resource?
-
-9. **What "once a view has been served" is** (was v0.91 Open 9; §8.3 CDN, §7.9 URLs and Cost,
-   Filtered reads scenario 89). Unchanged in v0.92. The reference records service of a view
-   durably, at admission, bearer reads included, and an archive restore still clears `ns:{ns}` once
-   a view is recorded, though "archive restores ... needn't clear them". *Question:* is admission
-   what "served" means; and is a restore's clearing harmless, or to be dropped?
-
-10. **What a stock Biscuit library can do with grants** (§C.8 "a signature not over Biscuit's
-    version 1 payload makes the token invalid", "The server verifies the signature chain with a
-    Biscuit library", "Biscuit's Datalog is not evaluated"). Tried against
-    `@biscuit-auth/biscuit-wasm` 0.6.0 (biscuit-rust). It parses grants the reference mints and
-    verifies them. A narrowing block it appends to one of them is signed over the version 1
-    payload, and the reference accepts the result. A grant it mints itself is `401`: it signs
-    the authority block over the version 0 payload, and then signs the blocks it appends to that
-    token over version 0 too. So stock libraries can narrow grants but not mint them. Accepting
-    version 0 on the authority block alone wouldn't change that, since their narrowing blocks
-    would then be version 0. This is the rule v0.74 set, with biscuit-go's version 0 signing
-    already known (v0.74 note 21). The reference keeps it.
-
-    *Question:* narrowing blocks are facts, so a Biscuit authorizer finds no checks in a grant
-    and ignores its narrowing. Should §C.8 say that a consumer authorizes only by §C.2 over the
-    JSON blocks, never with a Biscuit authorizer? And should "a Biscuit library" include an
-    implementation of just this subset, as the reference's (`internal/grant/biscuit.go`) is?
-
-    The reference weighed replacing Biscuit and keeps it. Shared-secret tokens (macaroons)
-    don't verify from published keys. Single-signature tokens (JWT, PASETO) can't be narrowed
-    offline by a holder. Of the delegation-chain formats it looked at one, UCAN: 1.0 is still a
-    release candidate and brings DAG-CBOR, CIDs and varsig for no gain here. A format of our own
-    would be Biscuit's chain without its protobuf, saving about 60 lines per implementation and
-    losing the libraries above.
+8. **Archive restores and `ns:{ns}`** (the restore half of v0.93 Open 20; §8.3 CDN, §8.6). v0.94
+   settles "served" as "a request admitted under its prefix", which the reference records. An
+   archive restore still clears `ns:{ns}` once a view is recorded, though §8.6 has "archive
+   restores ... needn't clear them". *Question:* is a restore's clearing harmless, or to be
+   dropped?
 
 ## Reference gaps
 
-Where the reference does less than v0.92 says, or computes something the text defines otherwise.
+Where the reference does less than v0.94 says, or computes something the text defines otherwise.
 They are not questions, so the count above leaves them out; each is the implementation's to
 close.
 
@@ -166,6 +137,187 @@ close.
    author or grant; and on Postgres a concurrent write in another namespace can reuse a grant row
    the purge is deleting, with no foreign key to stop it. A per-namespace record of authors, as
    `ns_grants` is of grants, plus a lock on reuse, would close it.
+
+5. **Transport outside `serve`** (§7 Transport, HTTP-85; was v0.93 Open 1). Origins, edges and
+   services treat a credential that reaches them over plain http, other than over loopback, a
+   Unix-domain socket or their own declared network, as absent. The reference does so in `serve`
+   only (`--declared-network`). The index and dav services take no declared network and keep such
+   credentials, so behind a proxy on another host they need a TLS sidecar, or a proxy on their own
+   host, to conform.
+
+6. **Namespace-key `alg` case** (§C.4 "`alg: "Ed25519"`", §12.10 "one of another `alg`, compared
+   exactly, is refused", v0.94). The reference accepts a namespace key whose `alg` is `Ed25519` in
+   any case (`strings.EqualFold` in `internal/grant/keys.go` and `internal/janitor/janitor.go`),
+   and its capacity tools (`cmd/capacity`) and many tests write `"ed25519"` into namespace
+   documents. v0.94's "compared exactly" makes a new namespace document with another spelling
+   `422` (`invalid`); documents already written with `"ed25519"` would have to stay readable.
+
+7. **Converting an earlier draft's sealed rows** (§E.2.2 Stored once, Reading this spec, Encryption
+   scenario 95; was v0.93 Open 18). v0.94 allows converting a row an earlier draft sealed "if the
+   resource's cache tags are purged before the converted bytes are served, and a conditional read
+   naming the row's `ETag` gets the converted bytes (`200`), never `304`". The reference re-seals
+   such a row on its next read (`storedRes`, `storedNS` in `internal/core/sealed.go`) under the
+   epoch its `kid` names, so the same `ETag`, but purges no tag first and answers a conditional
+   read naming that `ETag` `304` like any other. Closing it needs a tag purge before the converted
+   bytes are served and a record of converted rows that keeps their `ETag` from `304` (or
+   discarding such rows instead, as the earlier-drafts rule also allows).
+
+8. **`serve`'s service proxies and declared networks** (§7 Transport, TOOLS §11). `serve --index`
+   and the playground's tree proxy forward `Authorization` only over https or to loopback
+   (`internal/server/serviceproxy.go`); they take no `--plain-http-origin`, so a core proxying to
+   an index over plain http in its declared network forwards no grant, and private searches through
+   it read as without one.
+
+## Settled in v0.94
+
+v0.94 answers the 22 notes open from v0.93, adopting the reference's two opt-ins (Open 21 and 22)
+in a stricter form, so they are no longer deviations: the Deviations list is gone. Its change log
+names most answers ("Notes"); the rest were found by reading the v0.94 text and CONFORMANCE against
+it. "n" below means v0.93 Open n. By the reference's reading 20 notes are settled (note 20 only in
+part); 6, 16 and the rest of 20 stay open, carried above as v0.94 Open 6 to 8. Note 18's answer
+leaves Reference gap 7; gap 5 is reworded for declared networks, gap 6 re-quoted, and gap 8 is
+new.
+
+- **1** (where "treat as absent" applies): §7 Transport: "but one over loopback ..., a
+  Unix-domain socket or a declared network"; "A hop is in it when its connection's own TCP peer
+  address is in a range and it arrived over the protecting mesh, tunnel or link; a forwarding
+  header (`X-Forwarded-For`, `Forwarded`) never counts"; Grant scope scenario 128. Changed:
+  `cmd/patchlog/transport.go` (`serve --declared-network`, which replaces
+  `--trust-plain-http-from`), `TestPlainCredentialsDeclared`. The index and dav still keep such
+  credentials (Reference gap 5).
+- **2** (foreign origins and `https`): §3.5 "`origin` ... `https` or on loopback (one recorded
+  before v0.93 is kept as recorded)"; ID-6. Changed: `internal/sig/sig.go`
+  (`RecordedOrigin`), `internal/server/request.go` (a `source.origin` over plain http to another
+  host is `400`), `internal/bundle/import.go` (an import refuses a bundle whose origin it would
+  record so). Stored entries are untouched, as verifiers read them.
+- **3** (what `aud` looks like): §C.1 "`aud`: ... a string ... A string of any other form simply
+  names another deployment". Changed: `internal/grant/grant.go` (`Block.HasAud`): any string is an
+  `aud`, an empty one included, refused by the comparison as another deployment's; a non-string
+  is a form error, `401` either way (`TestAcceptMissingAud`, `TestGatewayMissingAud`).
+- **4** (which URLs are alike for every reader): §9 now lists them: "a sealed revision or
+  namespace document, a sealed grant (`/ns/{ns}/grants/{gid}`), a sealed or end-to-end blob, an
+  end-to-end snapshot, the unfiltered namespace log's sealed ranges, and an index result sealed
+  whole. Filtered answers ... stay `private, no-cache`". The reference's list was exactly this
+  (`TestV093SealedLifetimes`); no change.
+- **5** (`Clear-Site-Data` across origins): §C.5.4 "so a browser that applies it also drops its
+  stored responses ...; clients don't rely on it (TOOLS §11)"; TOOLS §11 "best effort when called
+  from another origin. Forget held grants and keys, and clear the client's own caches anyway".
+  Changed: `clients/typescript/patchlog.ts` (`signOut({ edgeGrantPrefixes })`, `clearCaches()`,
+  and a token source returning another token clears them), `internal/client/signout.go`
+  (`Client.SignOut`, `Keys.Forget`).
+- **7** (whose keyring signatures a client trusts): §E.3.2 "for the namespace the entry's `kid`
+  names, or for every namespace of the deployment"; TOOLS §11 Keys; Encryption scenario 92. The
+  reference's `--trusted-signer [NS=]FILE` already did both, an admin trusting its own
+  `--admin-key` at the deployment it signs for; no change.
+- **8** (private key formats): TOOLS §11 "Private key files are JWKs: an `AKP` key carries its
+  seed in `priv` (RFC 9964), X-Wing's 32 bytes or ML-DSA-65's ξ; an `OKP` key carries `d`". The
+  reference wrote and read these already. Changed: `internal/grant/grant.go` (`ParseSeed`), so
+  grant signing key files (`grant mint --key-file`, `--grant-key-file`) take the `OKP` JWK too,
+  beside a bare seed.
+- **9** (a recipient of another suite): §G.5.1.1 "a reader skips a recipient with another
+  `suite` ..., and a bundle with no recipient it can open can't be opened"; Encryption scenario
+  94. The reference skipped it already (`seal.TestV093OtherSuiteRecipientNotOpened`); no change.
+- **10** (history across the wrap change): Reading this spec, Upgrading to v0.93: "lost unless
+  their keys are first exported with an earlier implementation". The reference's CHANGELOG said
+  so already; no change.
+- **11** (block version): §C.8 Block version: "Blocks are minted at Biscuit version 3. A verifier
+  accepts any version Biscuit defines, refusing a block by what it carries". The reference already
+  minted 3 and accepted 3 to 6 (`internal/grant/biscuit.go`); no change.
+- **12** and **13** (§I.12's parenthetical, §I.24 row 2): reworded in v0.94 as asked; the values
+  are unchanged.
+- **14** (a malformed grant at a live public namespace): §6.2 "A request that ignores the grant
+  (§7) gets none of the grant's, a `413` included, except at a purged namespace (§8.5)"; Grant
+  scope scenario 131. The reference already did so at the origin and the index; a test was added
+  (`TestV094IgnoredGrantShape`).
+- **15** (`/ns/{ns}/rev/{ns_id}/r/{name}`'s order): §7.4 "the read check for the URL, its rules on
+  `/doc` set aside, comes before `ns_id` and the row are looked up"; Grant scope scenario 132. The
+  reference already did (`ResourceAt`); a test was added (`TestV094ResourceAtReaderFirst`).
+- **17** (what `unavailable` covers): §5 "Storage that can't be reached for now, the database
+  included, answers `503` ... A fault that waiting won't mend is `500`". The reference's reading;
+  no change.
+- **18** (sealings from an earlier draft): §E.2.2 Stored once "A row an earlier draft sealed MAY
+  be converted instead, if the resource's cache tags are purged before the converted bytes are
+  served, and a conditional read naming the row's `ETag` gets the converted bytes (`200`), never
+  `304`". The reference converts without either condition: Reference gap 7.
+- **19** (`schema` at E3): §7.4 "absent where it has none and while the namespace is at E3,
+  whatever the level it was written at", and a batch's "one per resource, each on its head item".
+  The reference's reading; no change.
+- **20**, in part (what "once a view has been served" is): §8.3 "(a request admitted under its
+  prefix, §7.9)", the reference's reading. The restore half stays open (v0.94 Open 8).
+- **21** (an operator-declared trusted network): §7 Transport's declared network, as above, and
+  "Clients, services and tools never send a credential over plain `http`, nor trust keys read so
+  ..., but to loopback, or to an origin each is configured for with its declared network's
+  ranges, that origin alone (a `jwks_uri` outside it never) and only at an address in those
+  ranges, never by default for every host"; a canonical origin `http` "where every client reaches
+  the deployment from within its declared network, its host a name no other deployment uses";
+  Grant scope scenarios 127 and 128. Changed: the blanket client opt-in is gone.
+  `internal/client/transport.go` (`WithPlainHTTPOrigin`, `PlainHTTPOrigins`: the request goes
+  through a transport that dials directly and keeps a connection only at an address in the
+  ranges), `--plain-http-origin ORIGIN=CIDR` on every command that takes `--bearer`
+  (`internal/bundle/cli.go`), routed in `search`, dav's index reads and the exporter's
+  sealed-grant reads too; the TypeScript client's `plainHttpOrigins` (v0.94 Open 4).
+- **22** (a transition for grants from before `aud`): §C.1 Grants from before `aud`; Grant scope
+  scenario 133. Changed: `internal/core/audtransition.go` and migrations SQLite 036 / Postgres
+  038 (the upgrade time, recorded once), `serve --accept-grants-without-aud-until` clamped to the
+  upgrade plus the longest `maxTtl` of the keys then in force (logged at startup), each
+  acceptance logged on every verification path (`verifyGrant`), only for a key then in force with
+  a `maxTtl` and an `exp` within it, edge grants expiring by the end (`TestAudTransition`,
+  `TestAudTransitionEdgeGrant`); services follow the core (`index --follow-aud-transition`, the dav
+  gateway passing such grants on), and lost their own flag (v0.94 Open 1 to 3).
+- **Vectors** (§I.28): "Every value of this addendum is the reference's, but I.21's tokens other
+  than the last two". `testdata/candidates.json` became `addendum_i26.json`, and nothing calls
+  §I.24 and §I.26 candidates (TESTVECTORS.md).
+
+## Settled in v0.93
+
+v0.93 answers the 10 notes open from v0.92, alongside an external security review's three
+findings (`aud`, browser caching, transport), post-quantum key wrapping and the algorithm
+registry. Its change log names two answers ("Notes"); the rest were found by reading the v0.93
+text and CONFORMANCE against it. "n" below means v0.92 Open n. By the reference's reading 3 notes
+are settled (2, 4 and 10); 1, 3, 5, 6, 7, 8 and 9 stay open, carried above as v0.93 Open 14 to
+20 (note 1 with `aud` added to the shape errors it is about). No reference gap is closed.
+Reference gap 5 is new with v0.93; gap 6 is older, found while implementing §12.10.
+
+- **2** (the index's `410` and a malformed grant): SERVICES §A.4: "purged: `410` (`purged`), after a
+  grant's request-shape errors (§C.2 item 1) and otherwise whatever the grant, as at the origin
+  (§8.5)"; SVC-6, Filtered reads scenario 47. The reference changed (`internal/index/http.go`,
+  `grantShape`): a bearer that doesn't decode, is for another deployment or breaks a rule is `401`,
+  one over `grantSize` or `rulesPerGrant` `413`, before the `410`; where the origin can't be learnt
+  now the `410` still comes, as it doesn't need it (`TestPurgedAfterReadCheck`, `TestSealedPurged`).
+- **4** (a client's check before rebasing): §7.2 "looks for that id in the log, written by its own
+  principal, before rebasing on a `412`"; TOOLS §11 submit "written by its own principal (the
+  entry's `grant` `sub` and `kid`, or its `author` while authentication is disabled, as §7.2's
+  lookup judges it) ... Another principal's identical set has the same id", and Combining changes
+  the same; Grant scope scenario 115. The reference already required its own principal. It changed
+  one case (`internal/client/contend.go`, `clients/typescript/patchlog.ts`,
+  `TestV093LandedUnderGrantsNeedsGrant`): under grants an entry without a grant, written while
+  authentication was disabled, is no one's, where before its `author` was compared. An entry that
+  names neither, as one served sealed, is still taken on its id; the text doesn't cover that case,
+  and the client can't do better without keys.
+- **10** (what a stock Biscuit library can do): §C.8: "Whoever checks a grant verifies the signature
+  chain with a Biscuit implementation (a library, or one of just this subset) ... never a Biscuit
+  authorizer, which finds no checks and so would ignore every narrowing block", and "A library that
+  signs a new token's authority block over version 0 can still verify and narrow grants, but can't
+  mint them." Both questions answered as the reference reads them; it already matched
+  (`internal/grant/biscuit.go`, version 1 payloads only in a bearer). §C.8 also lists what another
+  encoding must give, and §C.9 says grants stay Ed25519 while Biscuit's are.
+- **The rest of v0.93**, implemented as the text has it: `aud` minted, decoded and checked before
+  the `ns` check at the origin, the index and every service that verifies grants (`grant mint
+  --aud`); `private, no-cache` downstream with `304` only for the current grant's answer, lifetimes
+  kept for ciphertext alike for every reader (v0.93 Open 4), and `Clear-Site-Data: "cache"` on
+  withdrawals; credentials only over TLS or loopback in clients and tools, `serve --tls-cert`, and
+  https-or-loopback `--origin` (v0.93 Open 1 and 2, Reference gap 5); X-Wing `enc` keys and wraps,
+  signed `keyring` entries with `--trusted-signer` (v0.93 Open 7), sealed bundles and archives under
+  X-Wing; `ML-DSA-65` beside `Ed25519` for author signatures and `keyring` entries, namespace keys
+  refused in any other `alg` (`TestV093NamespaceKeysStayEd25519`).
+- **Vectors** (§I.28 "Awaiting the reference's confirmation"): the reference reproduces §I.12's
+  wraps and signed `keyring` entry, §I.17's envelope and whole-file values, §I.4's `ML-DSA-65`
+  signature, and every value over `aud` (I.4's grant id, I.13's grant row, I.14, I.19, I.20, I.22,
+  all five I.24 rows and I.27's range), through production code (TESTVECTORS.md, "`aud` (v0.93)" and
+  "§I.12, §I.17 and §I.4's ML-DSA-65 signature"). Of I.21's nineteen tokens it rebuilds the two new
+  ones (no `aud`; another deployment's) byte for byte; the other seventeen are the spec's own
+  constructions, each refused at the stage the text pins, not rebuilt. §I.28 can drop these from
+  what awaits confirmation.
 
 ## Settled in v0.92
 
@@ -276,8 +428,8 @@ stay open (4, 5, 6), rewritten above and marked "was v0.90 Open n". Carried, as 
   "a deployment that can't rebuild the follow state may discard the batches' content instead".
   The reference does neither for batches recorded before its importer column: Reference gap 2.
 - **13** (an undefined member an earlier draft stored): §7.4 Versions: "A config write may still
-  keep unchanged one that an earlier draft stored (Reading this spec)"; HTTP-35. As the reference
-  does.
+  keep unchanged one that an earlier draft stored (Reading this spec)"; HTTP-35. A MAY: the
+  reference checks every member a config write holds, and refuses such a member.
 - **Storage 1** (a batch whose local `source` names a purged namespace): §7.5: "A local
   `source.ns` that is purged is `410` (`purged`, with `ns` and `head`, §8.5) for any caller, at
   step 4 of §6.2"; HTTP-47, Protection scenario 42. The reference answers so, and has trimmed
@@ -1158,10 +1310,10 @@ went against it, the reference changed, in the area named:
   mapping, R-LDH only as an A-label (35 above); copies check `400`, `428`, `422`, then the
   source; sealed bundles reject non-canonical line headers, and archive lines are padded where
   `pad` is set (I.15's rejection vectors are still to come); a snapshot `kid`'s op is the
-  branch's own by its `pl.ns`; data written under earlier drafts gets nothing promised, so stored
-  rule fragments, stored Biscuit version 0 forms, the legacy keyring, resent stored content,
-  `via` on older entries and revocation ids from before v0.71 keep the reference's handling (34,
-  45 and 48 above).
+  branch's own by its `pl.ns`; data written under earlier drafts gets nothing promised: stored
+  rule fragments, stored Biscuit version 0 forms and the legacy keyring are refused; resent
+  stored content and `via` on older entries keep the reference's handling, and so do revocation
+  ids from before v0.71, which still revoke (34, 45 and 48 above).
 - **Merges, the janitor and gateways** (v0.74 27, 28, 29 in part, 30, 31 in part, 35): a batch
   counts against `merged` and `superseded` only through its items (changed: `internal/janitor/janitor.go`
   `countingItem`; 33 above); "what this check needs" is what the purge stopped serving;

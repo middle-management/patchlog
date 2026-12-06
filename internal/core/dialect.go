@@ -54,9 +54,6 @@ func isPostgresURL(path string) bool {
 	return strings.HasPrefix(path, "postgres://") || strings.HasPrefix(path, "postgresql://")
 }
 
-// IsPostgres reports whether the engine stores in Postgres.
-func (e *Engine) IsPostgres() bool { return e.pg }
-
 // rebinds caches rewritten query texts: queries are constant strings,
 // except a few built with a variable number of placeholders.
 var rebinds sync.Map // string -> string
@@ -133,7 +130,7 @@ func (e *Engine) idIs(col string) string { return idIsSQL(e.pg, col) }
 // the lookup takes a key index whatever the statistics, which otherwise
 // tip it to an index on the whole id. A revision of one resource is found
 // by revisions_res_id8 (res, key) or revisions_id8 (key), across resources
-// (copyRows, docRules) by revisions_id8: as selective, and a write inserts
+// (copyRows) by revisions_id8: as selective, and a write inserts
 // into both (TestIDKeyPlans). On Postgres the planner takes either.
 func idIsSQL(pg bool, col string) string {
 	if pg {

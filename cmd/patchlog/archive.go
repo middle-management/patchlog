@@ -35,7 +35,9 @@ func (a *archiveRestoreCmd) run(string) {
 	if _, err := os.Stat(a.DB); err != nil && !strings.HasPrefix(a.DB, "postgres") {
 		log.Fatalf("--db: %v", err)
 	}
-	opt := core.Options{Path: a.DB, RetentionInterval: -1}
+	// Offline: no request is authenticated, so the engine needs no origin
+	// for grants' aud (§C.1).
+	opt := core.Options{Path: a.DB, RetentionInterval: -1, AuthDisabled: true}
 	if err := a.blobArgs.apply(&opt); err != nil {
 		log.Fatal(err)
 	}

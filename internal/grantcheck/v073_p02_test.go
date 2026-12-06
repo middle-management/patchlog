@@ -39,7 +39,7 @@ func TestV073DecodeLimitsAndRules(t *testing.T) {
 		}
 	}
 	wide := grantcheck.New(f.s.Client(t), grantcheck.WithMaxGrantRules(40))
-	if _, err := wide.Decode(f.grant(f.issuer, "user:bob", []string{"sec"}, []string{"read"}, over)); err != nil {
+	if _, err := wide.Decode(ctx, f.grant(f.issuer, "user:bob", []string{"sec"}, []string{"read"}, over)); err != nil {
 		t.Fatalf("WithMaxGrantRules: %v", err)
 	}
 	bad := f.grant(f.issuer, "user:bob", []string{"other"}, []string{"read"}, map[string]any{"rules": []any{map[string]any{"op": "frob"}}})

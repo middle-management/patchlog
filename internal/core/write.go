@@ -249,9 +249,6 @@ type stepState struct {
 	// packed is canon compressed, if the check phase compressed it
 	// (packPlan, compress.go).
 	packed []byte
-	// legacy marks a revision written under the Legacy schema rules: a
-	// copy of a schema revision stored under them (validateStep, §6.1).
-	legacy bool
 	// prev is what step 5 needs of the document the step applied to, to
 	// validate the result by its changes (changedPaths).
 	prev prevDoc
@@ -1947,11 +1944,11 @@ type storedGrant struct {
 var (
 	insResources = bulkInsert("resources", "ns bigint, name text", "RETURNING res, name")
 	insRevisions = bulkInsert("revisions", "res bigint, id bytea, parent_seq bigint, first smallint, kind smallint, patches bytea, author bigint, "+
-		"via text, grant_ref bigint, signature text, schema_ref text, created bigint, gesture text, undoes text, size bigint, digest bytea, rules smallint", "RETURNING seq, res")
+		"via text, grant_ref bigint, signature text, schema_ref text, created bigint, gesture text, undoes text, size bigint, digest bytea", "RETURNING seq, res")
 	// insRevisionsByID is insRevisions on a schema from before grant
 	// references by number (Engine.refs).
 	insRevisionsByID = bulkInsert("revisions", "res bigint, id bytea, parent_seq bigint, first smallint, kind smallint, patches bytea, author bigint, "+
-		"via text, grant_id bytea, signature text, schema_ref text, created bigint, gesture text, undoes text, size bigint, digest bytea, rules smallint", "RETURNING seq, res")
+		"via text, grant_id bytea, signature text, schema_ref text, created bigint, gesture text, undoes text, size bigint, digest bytea", "RETURNING seq, res")
 	insRevEpochs = bulkInsert("rev_epochs", "seq bigint, epoch bigint", "")
 	insSnapshots = bulkInsert("snapshots", "seq bigint, res bigint, doc bytea", "ON CONFLICT (seq) DO UPDATE SET res = excluded.res, doc = excluded.doc")
 	upsertHeads  = bulkInsert("heads", "res bigint, seq bigint, doc bytea", "ON CONFLICT (res) DO UPDATE SET seq = excluded.seq, doc = excluded.doc")
@@ -2145,7 +2142,7 @@ func (t *tx) insertItemsBy(n *nsRow, st []*itemState, ws []writer) []histRow {
 					grant = it.grantID
 				}
 			}
-			rows = append(rows, []any{it.res, step.id[:], parent, first, kind, patches, it.author, it.via, grant, sig, typed, t.now.UnixMilli(), gesture, undoes, size, digest, step.rulesColumn()})
+			rows = append(rows, []any{it.res, step.id[:], parent, first, kind, patches, it.author, it.via, grant, sig, typed, t.now.UnixMilli(), gesture, undoes, size, digest})
 			stepItems = append(stepItems, it)
 		}
 		if len(rows) == 0 {

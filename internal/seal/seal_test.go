@@ -5,7 +5,6 @@ import (
 	"compress/flate"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/jsonv"
+	"github.com/middle-management/patchlog/internal/sig"
 )
 
 func key(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
@@ -43,8 +43,8 @@ func TestJWERoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if h.Zip != "" {
-				t.Fatalf("zip = %q, want none", h.Zip)
+			if bytes.Contains(h.Raw, []byte(`"zip"`)) {
+				t.Fatalf("header %s has zip", h.Raw)
 			}
 			// Header is canonical JSON.
 			if want := jsonv.Canonical(jsonv.MustParse(h.Raw)); !bytes.Equal(h.Raw, want) {
@@ -70,16 +70,13 @@ func randBytes(n int) []byte {
 	return b
 }
 
-type ecdhPub = ecdh.PublicKey
-
 func TestRangeNeverCompressed(t *testing.T) {
 	pt := bytes.Repeat([]byte("x"), 5000)
 	jwe, err := Seal(key(1), "ns#1", RangePL("ns", "1aaa", "1bbb"), pt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, _ := ParseHeader(jwe)
-	if h.Zip != "" {
+	if h, _ := ParseHeader(jwe); bytes.Contains(h.Raw, []byte(`"zip"`)) {
 		t.Fatal("range compressed")
 	}
 	if _, err := OpenExpect(jwe, key(1), "ns#1", RangePL("ns", "1aaa", "1bbb")); err != nil {
@@ -122,9 +119,8 @@ func TestInteropHandBuilt(t *testing.T) {
 	if err != nil || !bytes.Equal(got, pt) {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	// Bytes sealed before v0.65 (compressed) or v0.63 (the namespace
-	// document's kind "config") don't open since v0.78 ("Reading this
-	// spec", §E.2.2): zip is ErrFormat, the old pl ErrMismatch.
+	// A zip header doesn't open (§E.2.2): ErrFormat; a pl of another kind
+	// is ErrMismatch.
 	big := bytes.Repeat([]byte("abc"), 1000)
 	hdrZ := `{"zip":"DEF","alg":"dir","enc":"A256GCM","kid":"matches#2","pl":{"ns":"matches","id":"1abc","kind":"doc"}}`
 	jwe = handJWE(t, k, hdrZ, big, true)
@@ -219,7 +215,7 @@ func TestZipBomb(t *testing.T) {
 		}
 	}
 	// Uncompressed ciphertext above limit.
-	small, _ := SealUncompressed(k, "ns#1", PL{"ns": "ns"}, make([]byte, 100))
+	small, _ := Seal(k, "ns#1", PL{"ns": "ns"}, make([]byte, 100))
 	if _, _, err := OpenLimit(small, k, 50); !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}
@@ -301,7 +297,7 @@ func TestHPKEWrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Wrapped) != 32+32+16 {
+	if len(w.Wrapped) != WrappedKeySize {
 		t.Fatalf("wrapped len %d", len(w.Wrapped))
 	}
 	// JSON round trip.
@@ -339,17 +335,17 @@ func TestHPKEWrap(t *testing.T) {
 	}
 	// JWK validation.
 	for _, bad := range []any{
-		map[string]any{"kty": "EC", "crv": "X25519", "x": jwk["x"]},
-		map[string]any{"kty": "OKP", "crv": "Ed25519", "x": jwk["x"]},
-		map[string]any{"kty": "OKP", "crv": "X25519", "x": "AAAA"},
+		map[string]any{"kty": "OKP", "alg": XWingJWKAlg, "pub": jwk["pub"]},
+		map[string]any{"kty": "AKP", "alg": "ML-DSA-65", "pub": jwk["pub"]},
+		map[string]any{"kty": "AKP", "alg": XWingJWKAlg, "pub": "AAAA"},
 		"not json",
 	} {
 		if _, err := ParseRecipientJWK(bad); err == nil {
 			t.Errorf("accepted %v", bad)
 		}
 	}
-	if RecipientID(pub) != RecipientID(priv.PublicKey()) || len(RecipientID(pub)) != 33 {
-		t.Fatal("recipient id")
+	if !pub.Equal(priv.PublicKey()) || Thumbprint(pub) != Thumbprint(priv.PublicKey()) {
+		t.Fatal("parsed key")
 	}
 }
 
@@ -479,73 +475,65 @@ func TestFileTamper(t *testing.T) {
 }
 
 func TestKeyring(t *testing.T) {
-	jA, pA, _ := GenerateRecipient()
-	jB, pB, _ := GenerateRecipient()
-	jC, pC, _ := GenerateRecipient()
-	pubA, _ := ParseRecipientJWK(jA)
-	pubB, _ := ParseRecipientJWK(jB)
-	pubC, _ := ParseRecipientJWK(jC)
+	_, pA, _ := GenerateRecipient()
+	_, pB, _ := GenerateRecipient()
+	_, pC, _ := GenerateRecipient()
+	admin := testAdmin(pA)
+	trusted := []sig.PublicKey{testAdminPub(pA)}
 	k1, k2 := NewKey(), NewKey()
 
-	kr, err := BuildKeyring("secret", 1, k1, []*ecdhPub{pubA, pubB})
+	kr, err := BuildKeyringV2(admin, "secret", 1, k1, []*PublicKey{pA.PublicKey(), pB.PublicKey()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := kr.EpochKey(pA, 1); err != nil || !bytes.Equal(got, k1) {
+	if got, err := kr.EpochKey(pA, "secret#1", trusted); err != nil || !bytes.Equal(got, k1) {
 		t.Fatal(err)
 	}
-	if _, err := kr.EpochKey(pC, 1); err == nil {
+	if _, err := kr.EpochKey(pC, "secret#1", trusted); err == nil {
 		t.Fatal("C has no key yet")
 	}
-	if err := kr.Add(pubC, 1, k1); err != nil {
+	if err := kr.Add(admin, pC.PublicKey(), "secret#1", k1); err != nil {
 		t.Fatal(err)
 	}
 	// Rotate, revoking B.
-	e, err := kr.Rotate(k2, []*ecdhPub{pubA, pubC})
-	if err != nil || e != 2 || kr.Current != 2 {
-		t.Fatal(e, err)
+	for _, r := range []*PrivateKey{pA, pC} {
+		if err := kr.Add(admin, r.PublicKey(), "secret#2", k2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kr.Current("secret") != 2 {
+		t.Fatal(kr.Current("secret"))
 	}
 	// Serialise and parse back.
 	doc, _ := kr.MarshalJSON()
-	kr2, err := ParseKeyring(doc)
+	kr2, err := CheckKeyringV2(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := kr2.MarshalJSON(); !bytes.Equal(again, doc) {
 		t.Fatal("keyring round trip")
 	}
-	w, err := Lookup(kr2, jC, 2)
-	if err != nil || w.Kid != "secret#2" {
-		t.Fatal(w, err)
-	}
-	if got, err := UnwrapKey(pC, w); err != nil || !bytes.Equal(got, k2) {
+	if got, err := kr2.EpochKey(pC, "secret#2", trusted); err != nil || !bytes.Equal(got, k2) {
 		t.Fatal(err)
 	}
-	if _, err := Lookup(kr2, jB, 2); err == nil {
+	if _, err := kr2.EpochKey(pB, "secret#2", trusted); err == nil {
 		t.Fatal("revoked B found in epoch 2")
 	}
-	if got, err := kr2.EpochKey(pB, 1); err != nil || !bytes.Equal(got, k1) {
+	if got, err := kr2.EpochKey(pB, "secret#1", trusted); err != nil || !bytes.Equal(got, k1) {
 		t.Fatal("B keeps epoch 1", err)
 	}
-	if len(kr2.Readers(2)) != 2 || len(kr2.Readers(1)) != 3 {
-		t.Fatal(kr2.Readers(1), kr2.Readers(2))
+	if len(kr2.Recipients("secret#2")) != 2 || len(kr2.Recipients("secret#1")) != 3 {
+		t.Fatal(kr2.Recipients("secret#1"), kr2.Recipients("secret#2"))
 	}
-	// A wrapped epoch-1 entry cannot be moved to epoch 2 (context = kid).
-	v := jsonv.MustParse(doc).(map[string]any)
-	ep := v["epochs"].(map[string]any)
-	ridB := RecipientID(pubB)
-	ep["2"].(map[string]any)[ridB] = ep["1"].(map[string]any)[ridB]
-	kr3, err := ParseKeyring(v)
-	if err != nil {
+	// An epoch-1 entry cannot be moved to epoch 2: the sig binds the kid,
+	// and so does the wrap's info.
+	e, _ := kr2.Entry("secret#1", Thumbprint(pB.PublicKey()))
+	e.Kid = "secret#2"
+	if _, err := e.Open(pB, trusted); !errors.Is(err, ErrKeyringSig) {
 		t.Fatal(err)
 	}
-	if _, err := kr3.EpochKey(pB, 2); !errors.Is(err, ErrDecrypt) {
+	if _, err := UnwrapKey(pB, WrappedKey{Kid: "secret#2", Wrapped: e.Wrapped}); !errors.Is(err, ErrDecrypt) {
 		t.Fatal(err)
-	}
-	// Mismatched recipient id rejected.
-	v["recipients"].(map[string]any)["1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] = jA
-	if _, err := ParseKeyring(v); err == nil {
-		t.Fatal("bad rid accepted")
 	}
 }
 

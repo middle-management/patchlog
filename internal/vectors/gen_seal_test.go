@@ -6,9 +6,10 @@ package vectors_test
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdh"
+	"crypto/ed25519"
 	"crypto/hpke"
 	"encoding/binary"
 	"io"
@@ -22,70 +23,84 @@ import (
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
+	"github.com/middle-management/patchlog/internal/sig"
 	"github.com/middle-management/patchlog/internal/vectors/golden"
 )
 
-// The fixed X25519 keys and the epoch key: the recipient (a reader's
-// enc), the sender (a key-holding admin), the HPKE ephemeral key the hooks
-// take, and K_e, I.7's 00 01 … 1f.
+// The fixed keys and the epoch key: the recipient (a reader's enc, an
+// X-Wing seed), the admin's Ed25519 signing seed, the encapsulation seed
+// the vectors' wraps take (xwingtest, §I.12's 60 61 … 9f), another X-Wing
+// seed, and K_e, I.7's 00 01 … 1f.
 var (
 	recipientSeed = seq(0x20)
 	senderSeed    = seq(0x40)
-	ephemeralSeed = seq(0x60)
+	encapSeed     = append(seq(0x60), seq(0x80)...)
 	otherSeed     = seq(0x80)
 	epochKey      = seq(0x00)
 	fixedIV       = seq(0xc0)[:12]
 )
 
-func x25519(t *testing.T, b []byte) *ecdh.PrivateKey {
+// x25519 is the X-Wing key of seed b (named for the X25519 keys the
+// vectors had before v0.93).
+func x25519(t *testing.T, b []byte) *seal.PrivateKey {
 	t.Helper()
-	k, err := ecdh.X25519().NewPrivateKey(b)
+	k, err := seal.NewPrivateKey(b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return k
 }
 
-// keyObj describes a fixed X25519 key: its private bytes, public JWK x and
-// RFC 7638 thumbprint, with the JWK whose canonical form is hashed.
-func keyObj(t *testing.T, name string, priv *ecdh.PrivateKey) obj {
+// keyObj describes a fixed X-Wing key: its seed, its public key's sha-256
+// and its RFC 7638 thumbprint, over {alg, kty, pub}.
+func keyObj(t *testing.T, name string, priv *seal.PrivateKey) obj {
 	return obj{{Key: "name", Value: name}, {Key: "fn", Value: "seal.RecipientJWK, seal.Thumbprint"},
-		{Key: "private", Value: golden.Hex(priv.Bytes())},
-		{Key: "jwk", Value: string(jsonv.Canonical(seal.RecipientJWK(priv.PublicKey())))},
+		{Key: "seed", Value: golden.Hex(priv.Bytes())},
+		{Key: "pub sha-256", Value: sha256Hex(priv.PublicKey().Bytes())},
 		{Key: "thumbprint", Value: seal.Thumbprint(priv.PublicKey())}}
 }
 
-// ---- 2, 3. Keyring wraps (§E.2.3, §E.3.2; ENC-7, ENC-10, ENC-11) ----
+// ---- 2, 3. Key wraps and keyring entries (§E.2.3, §E.3.2, §12.10) ----
 
-// TestVectorKeyWraps: a key wrapped to a reader's enc in HPKE base mode
-// (K_e and K_r, §E.2.3), and a keyring entry wrapped in auth mode under
-// the admin's key (§E.3.2), each under the fixed ephemeral key, so the
-// wrap can be reproduced; any wrap, whatever its ephemeral key, opens to
-// the same key, which the test checks with the production wrappers too.
+// TestVectorKeyWraps: a key wrapped to a reader's enc, an X-Wing key, in
+// HPKE base mode (K_e, K_r and K_view, §E.2.3), and the keyring entry of
+// the K_e wrap signed by an admin's Ed25519 key and by an ML-DSA-65 one
+// (§E.3.2), each wrap under the fixed encapsulation seed (xwingtest), so
+// it can be reproduced; a production wrap, with fresh randomness, opens to
+// the same key, which the test checks too.
 func TestVectorKeyWraps(t *testing.T) {
 	t.Parallel()
-	recipient, sender, eph, other := x25519(t, recipientSeed), x25519(t, senderSeed), x25519(t, ephemeralSeed), x25519(t, otherSeed)
+	recipient, other := x25519(t, recipientSeed), x25519(t, otherSeed)
+	edAdmin := ed25519.NewKeyFromSeed(senderSeed)
+	mlAdmin, err := sig.NewPrivateKey(sig.AlgMLDSA65, seq(0xe0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrap := xwingtest.Wrapper(encapSeed)
 	kr, err := seal.ResourceKey(epochKey, "demo", "derby")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv, err := seal.FilterViewKey(epochKey, "demo", "17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm")
 	if err != nil {
 		t.Fatal(err)
 	}
 	kid := seal.Kid("demo", 3)
 	var vs []any
 
-	// Base mode (§E.2.3): K_e (name empty, the info ends in LF) and K_r.
+	// Base mode (§E.2.3): K_e (name empty, the info ends in LF), K_r and
+	// K_view.
 	for _, c := range []struct {
 		name, resource string
 		key            []byte
-	}{{"K_e, base mode", "", epochKey}, {"K_r, base mode", "derby", kr}} {
-		w, err := seal.WrapKeyWithEphemeral(eph, recipient.PublicKey(), kid, c.resource, c.key)
+	}{{"K_e", "", epochKey}, {"K_r", "derby", kr}, {"K_view", seal.ViewWrapName("17i2rqzsv3o2i5vlfhsklo6fu22jnqwtm"), kv}} {
+		w, err := seal.WrapKeyWith(wrap, recipient.PublicKey(), kid, c.resource, c.key)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got, err := seal.UnwrapKey(recipient, w); err != nil || !bytes.Equal(got, c.key) {
 			t.Fatalf("%s: UnwrapKey %x, %v", c.name, got, err)
-		}
-		if got, err := seal.UnwrapRelayed(recipient, w, nil); err != nil || !bytes.Equal(got, c.key) {
-			t.Fatalf("%s: UnwrapRelayed %x, %v", c.name, got, err)
 		}
 		if _, err := seal.UnwrapKey(other, w); err == nil {
 			t.Fatalf("%s: opened by another key", c.name)
@@ -95,93 +110,86 @@ func TestVectorKeyWraps(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, err := seal.UnwrapKey(recipient, fresh); err != nil || !bytes.Equal(got, c.key) || bytes.Equal(fresh.Wrapped, w.Wrapped) {
-			t.Fatalf("%s: WrapKey (fresh ephemeral) opens to %x, %v", c.name, got, err)
+			t.Fatalf("%s: WrapKey (fresh randomness) opens to %x, %v", c.name, got, err)
 		}
-		vs = append(vs, obj{{Key: "name", Value: c.name}, {Key: "fn", Value: "seal.WrapKeyWithEphemeral (opened by seal.UnwrapKey)"},
-			{Key: "mode", Value: "base"}, {Key: "suite", Value: "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM"},
-			{Key: "recipient_private", Value: golden.Hex(recipient.Bytes())}, {Key: "ephemeral_private", Value: golden.Hex(eph.Bytes())},
-			{Key: "kid", Value: kid}, {Key: "resource", Value: c.resource},
+		vs = append(vs, obj{{Key: "name", Value: c.name + ", base mode"}, {Key: "fn", Value: "seal.WrapKeyWith(xwingtest.Wrapper(eseed)) (opened by seal.UnwrapKey)"},
+			{Key: "suite", Value: seal.Suite},
+			{Key: "recipient_seed", Value: golden.Hex(recipient.Bytes())}, {Key: "eseed", Value: golden.Hex(encapSeed)},
+			{Key: "kid", Value: kid}, {Key: "name in info", Value: c.resource},
 			{Key: "info", Value: seal.WrapInfoPrefix + kid + "\n" + c.resource}, {Key: "aad", Value: ""},
 			{Key: "key", Value: golden.Hex(c.key)},
-			{Key: "enc", Value: golden.Hex(w.Wrapped[:32])}, {Key: "ct", Value: golden.Hex(w.Wrapped[32:])},
-			{Key: "entry", Value: string(jsonv.Canonical(w.Value()))}})
+			{Key: "enc sha-256", Value: sha256Hex(w.Wrapped[:seal.EncSize])}, {Key: "ct", Value: golden.Hex(w.Wrapped[seal.EncSize:])},
+			{Key: "wrapped sha-256", Value: sha256Hex(w.Wrapped)}})
 	}
 
-	// Auth mode (§E.3.2): the admin wraps K_e for the reader; the entry
-	// opens only under the sender its from names.
-	w, err := seal.WrapKeyAuthWithEphemeral(eph, sender, recipient.PublicKey(), kid, "", epochKey)
-	if err != nil {
-		t.Fatal(err)
+	// Keyring entries (§E.3.2): the admin signs the K_e wrap; the entry
+	// opens only once its sig verifies under the key from names.
+	for _, adm := range []struct {
+		name   string
+		signer crypto.Signer
+	}{{"Ed25519, seq(0x40)", edAdmin}, {"ML-DSA-65, seq(0xe0), deterministic", mlAdmin}} {
+		e, err := seal.NewKeyringEntryWith(wrap, adm.signer, recipient.PublicKey(), kid, epochKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.SignDeterministic(adm.signer); err != nil {
+			t.Fatal(err)
+		}
+		pub, _ := sig.PublicOf(adm.signer)
+		ring := &seal.KeyringV2{Entries: []seal.KeyringEntry{e}}
+		doc := jsonv.Canonical(ring.Value())
+		parsed, err := seal.CheckKeyringV2(doc)
+		if err != nil || len(parsed.Entries) != 1 || !bytes.Equal(jsonv.Canonical(parsed.Value()), doc) {
+			t.Fatalf("CheckKeyringV2: %v", err)
+		}
+		if got, err := parsed.EpochKey(recipient, kid, []sig.PublicKey{pub}); err != nil || !bytes.Equal(got, epochKey) {
+			t.Fatalf("EpochKey %x, %v", got, err)
+		}
+		if _, err := parsed.EpochKey(recipient, kid, []sig.PublicKey{xwingtest.AdminPub(other)}); err == nil {
+			t.Fatal("EpochKey opened an entry whose signer isn't trusted")
+		}
+		relayed := parsed.Entries[0].Relayed()
+		if got, err := seal.UnwrapRelayed(recipient, relayed, []sig.PublicKey{pub}); err != nil || !bytes.Equal(got, epochKey) {
+			t.Fatalf("UnwrapRelayed %x, %v", got, err)
+		}
+		vs = append(vs, obj{{Key: "name", Value: "keyring entry of K_e, signed by " + adm.name}, {Key: "fn", Value: "seal.NewKeyringEntryWith, KeyringEntry.SignDeterministic, seal.KeyringV2.Value (opened by seal.KeyringV2.EpochKey)"},
+			{Key: "admin", Value: string(jsonv.Canonical(pub.JWK()))}, {Key: "from", Value: pub.Thumbprint()},
+			{Key: "signed sha-256", Value: golden.Hex(e.SignedInput())},
+			{Key: "sig sha-256", Value: sha256Hex(e.Sig)},
+			{Key: "keyring sha-256", Value: sha256Hex(doc)},
+			{Key: "relayed by /keys, without wrapped and sig", Value: string(jsonv.Canonical(map[string]any{"alg": relayed.Alg, "from": relayed.From, "kid": relayed.Kid}))},
+			{Key: "opens under another signer", Value: false}})
 	}
-	e := seal.KeyringEntry{Kid: kid, To: seal.Thumbprint(recipient.PublicKey()), From: seal.Thumbprint(sender.PublicKey()), Wrapped: w.Wrapped}
-	ring := &seal.KeyringV2{Entries: []seal.KeyringEntry{e}}
-	doc := jsonv.Canonical(ring.Value())
-	parsed, err := seal.ParseKeyringV2(doc)
-	if err != nil || len(parsed.Entries) != 1 || !bytes.Equal(jsonv.Canonical(parsed.Value()), doc) {
-		t.Fatalf("ParseKeyringV2: %v", err)
-	}
-	if got, err := parsed.Entries[0].Open(recipient, sender.PublicKey()); err != nil || !bytes.Equal(got, epochKey) {
-		t.Fatalf("entry Open %x, %v", got, err)
-	}
-	if got, err := parsed.EpochKey(recipient, kid, []*ecdh.PublicKey{sender.PublicKey()}); err != nil || !bytes.Equal(got, epochKey) {
-		t.Fatalf("EpochKey %x, %v", got, err)
-	}
-	if _, err := parsed.EpochKey(recipient, kid, []*ecdh.PublicKey{other.PublicKey()}); err == nil {
-		t.Fatal("EpochKey trusted an entry from a sender not trusted")
-	}
-	if _, err := seal.UnwrapKeyAuth(recipient, other.PublicKey(), w); err == nil {
-		t.Fatal("an auth-mode wrap opened under another sender")
-	}
-	if _, err := seal.UnwrapKey(recipient, w); err == nil {
-		t.Fatal("an auth-mode wrap opened in base mode")
-	}
-	relayed := parsed.Entries[0].Relayed()
-	if got, err := seal.UnwrapRelayed(recipient, relayed, []*ecdh.PublicKey{sender.PublicKey()}); err != nil || !bytes.Equal(got, epochKey) {
-		t.Fatalf("UnwrapRelayed %x, %v", got, err)
-	}
-	built, err := seal.BuildKeyringV2(sender, "demo", 3, epochKey, []*ecdh.PublicKey{recipient.PublicKey()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := built.EpochKey(recipient, kid, []*ecdh.PublicKey{sender.PublicKey()}); err != nil || !bytes.Equal(got, epochKey) {
-		t.Fatalf("BuildKeyringV2 (fresh ephemeral): %x, %v", got, err)
-	}
-	vs = append(vs, obj{{Key: "name", Value: "K_e, auth mode (keyring entry)"}, {Key: "fn", Value: "seal.WrapKeyAuthWithEphemeral, seal.KeyringV2.Value (opened by seal.KeyringEntry.Open)"},
-		{Key: "mode", Value: "auth"}, {Key: "suite", Value: "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM"},
-		{Key: "recipient_private", Value: golden.Hex(recipient.Bytes())}, {Key: "sender_private", Value: golden.Hex(sender.Bytes())},
-		{Key: "ephemeral_private", Value: golden.Hex(eph.Bytes())},
-		{Key: "kid", Value: kid}, {Key: "info", Value: seal.WrapInfoPrefix + kid + "\n"}, {Key: "aad", Value: ""},
-		{Key: "key", Value: golden.Hex(epochKey)},
-		{Key: "enc", Value: golden.Hex(w.Wrapped[:32])}, {Key: "ct", Value: golden.Hex(w.Wrapped[32:])},
-		{Key: "keyring", Value: string(doc)},
-		{Key: "relayed by /keys", Value: string(jsonv.Canonical(relayed.Value()))},
-		{Key: "opens under another sender", Value: false}})
 
 	golden.Check(t, "keywrap", obj{
-		{Key: "section", Value: "§E.2.3, §E.3.2"},
-		{Key: "about", Value: "keys wrapped to a reader's X25519 key with HPKE (RFC 9180): base mode for /keys, auth mode under the admin's key for keyring entries; info \"patchlog-key-v1\" LF kid LF name, wrapped = enc ‖ ct; the ephemeral key is fixed so the wrap reproduces"},
-		{Key: "keys", Value: []any{keyObj(t, "recipient, seq(0x20)", recipient), keyObj(t, "sender (admin), seq(0x40)", sender), keyObj(t, "ephemeral, seq(0x60)", eph)}},
+		{Key: "section", Value: "§E.2.3, §E.3.2, §12.10"},
+		{Key: "about", Value: "keys wrapped to a reader's X-Wing key with HPKE base mode (" + seal.Suite + "); info \"patchlog-key-v1\" LF kid LF name, wrapped = enc ‖ ct (1168 bytes); keyring entries signed by an Ed25519 or ML-DSA-65 admin key over sha256(\"patchlog-keyring-v1\" LF c); the encapsulation seed (ML-KEM's m, then the ephemeral X25519 key) is fixed so the wrap reproduces"},
+		{Key: "keys", Value: []any{keyObj(t, "recipient, seq(0x20)", recipient), keyObj(t, "other, seq(0x80)", other)}},
 		{Key: "vectors", Value: vs},
 	})
 }
 
 // ---- 7. /keys entries (§E.2.3) ----
 
-// TestVectorWrappedKeys: /keys entries {kid, name?, from?, wrapped} as the
-// reference writes and reads them, the form before v0.63 it still reads,
-// and the entries it refuses.
+// TestVectorWrappedKeys: /keys entries {kid, name?, view?, from?, alg?,
+// sig?, wrapped} as the reference writes and reads them, and the entries
+// it refuses.
 func TestVectorWrappedKeys(t *testing.T) {
 	t.Parallel()
-	recipient, sender, eph := x25519(t, recipientSeed), x25519(t, senderSeed), x25519(t, ephemeralSeed)
+	recipient := x25519(t, recipientSeed)
+	admin := ed25519.NewKeyFromSeed(senderSeed)
+	adminPub, _ := sig.PublicOf(admin)
+	wrap := xwingtest.Wrapper(encapSeed)
 	kid := seal.Kid("demo", 3)
 	kr, _ := seal.ResourceKey(epochKey, "demo", "derby")
-	ke, _ := seal.WrapKeyWithEphemeral(eph, recipient.PublicKey(), kid, "", epochKey)
-	kre, _ := seal.WrapKeyWithEphemeral(eph, recipient.PublicKey(), kid, "derby", kr)
-	auth, _ := seal.WrapKeyAuthWithEphemeral(eph, sender, recipient.PublicKey(), kid, "", epochKey)
-	auth.From = seal.Thumbprint(sender.PublicKey())
-	// The entries that name derby carry K_r's wrap, whose info ends in
-	// that name; the others K_e's.
-	wrapped, wrappedR := b64u.EncodeToString(ke.Wrapped), b64u.EncodeToString(kre.Wrapped)
+	ke, _ := seal.WrapKeyWith(wrap, recipient.PublicKey(), kid, "", epochKey)
+	kre, _ := seal.WrapKeyWith(wrap, recipient.PublicKey(), kid, "derby", kr)
+	entry, err := seal.NewKeyringEntryWith(wrap, admin, recipient.PublicKey(), kid, epochKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relayed := entry.Relayed()
+	wrapped := b64u.EncodeToString(ke.Wrapped)
 	var vs []any
 	for _, c := range []struct {
 		name string
@@ -190,26 +198,26 @@ func TestVectorWrappedKeys(t *testing.T) {
 	}{
 		{"K_e (E2, base mode)", ke, epochKey},
 		{"K_r (E2, a grant that fixes /resource)", kre, kr},
-		{"keyring entry relayed (E3, auth mode)", auth, epochKey},
+		{"keyring entry relayed (E3, signed)", relayed, epochKey},
 	} {
 		entry := jsonv.Canonical(c.w.Value())
 		back, err := seal.ParseWrappedKey(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := seal.UnwrapRelayed(recipient, back, []*ecdh.PublicKey{sender.PublicKey()})
+		got, err := seal.UnwrapRelayed(recipient, back, []sig.PublicKey{adminPub})
 		if err != nil || !bytes.Equal(got, c.key) {
 			t.Fatalf("%s: %x, %v", c.name, got, err)
 		}
 		vs = append(vs, obj{{Key: "name", Value: c.name}, {Key: "fn", Value: "seal.WrappedKey.MarshalJSON (read by seal.ParseWrappedKey, opened by seal.UnwrapRelayed)"},
 			{Key: "entry", Value: string(entry)}, {Key: "verdict", Value: "accept"}, {Key: "key", Value: golden.Hex(c.key)}})
 	}
+	sigB := b64u.EncodeToString(relayed.Sig)
 	for _, c := range []struct{ name, entry string }{
-		{"before v0.63: resource and suite", `{"kid":"` + kid + `","resource":"derby","suite":"` + seal.Suite + `","wrapped":"` + wrappedR + `"}`},
-		{"name and resource agreeing", `{"kid":"` + kid + `","name":"derby","resource":"derby","wrapped":"` + wrappedR + `"}`},
-		{"name and resource differing", `{"kid":"` + kid + `","name":"derby","resource":"cup","wrapped":"` + wrappedR + `"}`},
-		{"another suite", `{"kid":"` + kid + `","suite":"hpke-base-0x0020-0x0001-0x0001","wrapped":"` + wrapped + `"}`},
-		{"from not a thumbprint", `{"from":"admin","kid":"` + kid + `","wrapped":"` + wrapped + `"}`},
+		{"from not a thumbprint", `{"alg":"Ed25519","from":"admin","kid":"` + kid + `","sig":"` + sigB + `","wrapped":"` + wrapped + `"}`},
+		{"from without alg and sig, as before v0.93", `{"from":"` + relayed.From + `","kid":"` + kid + `","wrapped":"` + wrapped + `"}`},
+		{"sig of another alg's length", `{"alg":"ML-DSA-65","from":"` + relayed.From + `","kid":"` + kid + `","sig":"` + sigB + `","wrapped":"` + wrapped + `"}`},
+		{"wrapped of 80 bytes, as before v0.93", `{"kid":"` + kid + `","wrapped":"` + b64u.EncodeToString(make([]byte, 80)) + `"}`},
 		{"no wrapped", `{"kid":"` + kid + `"}`},
 		{"no kid", `{"wrapped":"` + wrapped + `"}`},
 	} {
@@ -224,14 +232,13 @@ func TestVectorWrappedKeys(t *testing.T) {
 			if err != nil || !bytes.Equal(got, kr) {
 				t.Fatalf("%s: read as %s, opens to %x, %v", c.name, jsonv.Canonical(w.Value()), got, err)
 			}
-			v = append(v, golden.Member{Key: "verdict", Value: "accept"}, golden.Member{Key: "read as", Value: string(jsonv.Canonical(w.Value()))},
-				golden.Member{Key: "key", Value: golden.Hex(got)})
+			v = append(v, golden.Member{Key: "verdict", Value: "accept"}, golden.Member{Key: "key", Value: golden.Hex(got)})
 		}
 		vs = append(vs, v)
 	}
 	golden.Check(t, "wrappedkeys", obj{
 		{Key: "section", Value: "§E.2.3"},
-		{Key: "about", Value: "/keys entries {kid, name?, from?, wrapped}: name for a K_r, from for a keyring entry relayed at E3; keys and wraps as in keywrap.json"},
+		{Key: "about", Value: "/keys entries {kid, name?, view?, from?, alg?, sig?, wrapped}: name for a K_r, from, alg and sig for a keyring entry relayed at E3; keys and wraps as in keywrap.json, the admin Ed25519 seq(0x40)"},
 		{Key: "vectors", Value: vs},
 	})
 }
@@ -344,7 +351,7 @@ func TestVectorSealedPayloads(t *testing.T) {
 			t.Fatalf("%s: OpenExpect: %v", c.name, err)
 		}
 		h, _ := seal.ParseHeader(jwe)
-		if c.pad && !seal.IsPadded(h, got) {
+		if c.pad && !seal.Padded(got) {
 			t.Fatalf("%s: not padded", c.name)
 		}
 		parts := strings.Split(jwe, ".")
@@ -461,7 +468,7 @@ func TestVectorSealedBundles(t *testing.T) {
 		for i, name := range storedBundles {
 			cryptotest.SetGlobalRandom(t, uint64(i+1))
 			var buf bytes.Buffer
-			w, err := seal.NewBundleWriter(&buf, []*ecdh.PublicKey{recipient.PublicKey()})
+			w, err := seal.NewBundleWriter(&buf, []*seal.PublicKey{recipient.PublicKey()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -488,7 +495,7 @@ func TestVectorSealedBundles(t *testing.T) {
 	// Whatever the stored bundles, the writer seals the plain bundle so it
 	// opens to the same bytes.
 	var fresh bytes.Buffer
-	if w, err := seal.NewBundleWriter(&fresh, []*ecdh.PublicKey{recipient.PublicKey()}); err != nil {
+	if w, err := seal.NewBundleWriter(&fresh, []*seal.PublicKey{recipient.PublicKey()}); err != nil {
 		t.Fatal(err)
 	} else if _, err := io.WriteString(w, plainBundle); err != nil || w.Close() != nil {
 		t.Fatal(err)
@@ -631,7 +638,7 @@ func TestVectorSealedBundles(t *testing.T) {
 // openSealed opens a sealed bundle as an importer does: seal.OpenBundle,
 // then the bundle Reader over the plain bundle (§G.5.1.1, §G.4.1). It
 // returns the plain bundle and its digest.
-func openSealed(sealed []byte, identity *ecdh.PrivateKey) (string, string, error) {
+func openSealed(sealed []byte, identity *seal.PrivateKey) (string, string, error) {
 	r, err := seal.OpenBundle(bytes.NewReader(sealed), identity)
 	if err != nil {
 		return "", "", err
@@ -651,9 +658,9 @@ func openSealed(sealed []byte, identity *ecdh.PrivateKey) (string, string, error
 // §G.5.1.1 defines its wrap: HPKE base mode, info "patchlog-bundle-v1" LF
 // id. The reference keeps K_b inside seal; the test needs it to seal the
 // lines of the rejection cases.
-func contentKey(t *testing.T, identity *ecdh.PrivateKey, env *seal.BundleEnvelope) []byte {
+func contentKey(t *testing.T, identity *seal.PrivateKey, env *seal.BundleEnvelope) []byte {
 	t.Helper()
-	sk, err := hpke.NewDHKEMPrivateKey(identity)
+	sk, err := hpke.MLKEM768X25519().NewPrivateKey(identity.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}

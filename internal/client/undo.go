@@ -921,8 +921,8 @@ func (c *Client) planUndo(ctx context.Context, ns, gesture string, cfg *undoConf
 // it, "" where it isn't offered, since the namespace isn't sealed (plain
 // or at rest, which undo treats alike). learn is set where /keys refuses
 // as well (403, 404, or 422 at E3 for a grant without enc), or answers
-// without a level, as a deployment before v0.51 does. Any other error,
-// such as a 5xx or a cancelled context, is returned.
+// without the level §E.2.3 has it name. Any other error, such as a 5xx or
+// a cancelled context, is returned.
 func (c *Client) keysLevel(ctx context.Context, ns string) (level string, learn bool, err error) {
 	a, err := c.FetchKeysAnswer(ctx, ns, []int{}, nil)
 	switch {
@@ -941,7 +941,7 @@ func (c *Client) keysLevel(ctx context.Context, ns string) (level string, learn 
 // add a fresh $nonce: it requires nonces, or it can't be read (§C.7,
 // NeedsNonce). A grant that can't read the document asks GET
 // /ns/{ns}/principal for the limits in force (§7.4, §11.2); where that
-// fails too, as on a server before v0.55, the defaults hold.
+// fails too, the defaults hold.
 func (c *Client) undoLimits(ctx context.Context, ns string, cfg *undoConfig) (ops, size int, nonces bool) {
 	ops, size, nonces = 1000, 256<<10, true
 	var lim map[string]any

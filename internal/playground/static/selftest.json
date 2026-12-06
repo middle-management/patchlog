@@ -114,24 +114,6 @@
       1048576
     ]
   ],
-  "keyring": {
-    "current": 3,
-    "epochs": {
-      "3": {
-        "1pebf5cc6oi6ozk4rksc3ao3ncac6hssz": "36k2rBySoWo6vf-QLDquGhtJNIFxro7hPjztVsyPCVbZj0adnKL89OibLo7q7na7CFXp0LIQtMpK2hBrcFBPVXW3Hg9HcUQETp5_fCIvgDo"
-      }
-    },
-    "keyring": 1,
-    "ns": "fx",
-    "recipients": {
-      "1pebf5cc6oi6ozk4rksc3ao3ncac6hssz": {
-        "crv": "X25519",
-        "kty": "OKP",
-        "x": "oXrETZgTr7MU1EDVGQG0TuZDfMRGJiBOCzqD1GOPTH8"
-      }
-    },
-    "suite": "hpke-base-0x0020-0x0001-0x0002"
-  },
   "patchSet": {
     "ns": "fx",
     "name": "derby",
@@ -399,24 +381,6 @@
       },
       "data": "iVBORw0KGgogYmxvYiBieXRlcyAAAf8",
       "sealed": "UExCMQAAAGl7ImVuYyI6IkEyNTZHQ00iLCJraWQiOiJmeCMzIiwicGwiOnsiYmxvYiI6IjFzYmF4eXhydm92bHN6b3pma201NGZhdXhscGluNHVhZiIsIm5hbWUiOiJkZXJieSIsIm5zIjoiZngifX2wdR4iwgYo4D_OeUc6L2BL2HUxL_CbqbviQ6o_3RyHYyLTYObW1-GafFZW2HGXHiI5qbAYVB2TAbAPtw"
-    },
-    "keyring": {
-      "keyring": 1,
-      "suite": "hpke-base-0x0020-0x0001-0x0002",
-      "ns": "fx",
-      "current": 3,
-      "recipients": {
-        "1pebf5cc6oi6ozk4rksc3ao3ncac6hssz": {
-          "kty": "OKP",
-          "crv": "X25519",
-          "x": "oXrETZgTr7MU1EDVGQG0TuZDfMRGJiBOCzqD1GOPTH8"
-        }
-      },
-      "epochs": {
-        "3": {
-          "1pebf5cc6oi6ozk4rksc3ao3ncac6hssz": "y9zhlZQIW5tAsUuGV754w4iaa3SsTgc2BJDEpOmHFSct4E97sIWvVgYkuXUcDDLaKrZWj4JFg8PBdzxAQm_G7INeNtlRb26J5qlzU4vgheA"
-        }
-      }
     }
   }
 }

@@ -7,7 +7,7 @@ package vectors_test
 
 import (
 	"bytes"
-	"crypto/ecdh"
+	"crypto/ed25519"
 	"encoding/hex"
 	"slices"
 	"strings"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/sig"
 	"github.com/middle-management/patchlog/internal/vectors/golden"
 )
 
@@ -90,7 +91,7 @@ func TestWrappedKeysOpen(t *testing.T) {
 			continue
 		}
 		want, _ := hex.DecodeString(key)
-		got, err := seal.UnwrapRelayed(recipient, w, []*ecdh.PublicKey{x25519(t, senderSeed).PublicKey()})
+		got, err := seal.UnwrapRelayed(recipient, w, []sig.PublicKey{{Alg: sig.AlgEd25519, Key: ed25519.NewKeyFromSeed(senderSeed).Public().(ed25519.PublicKey)}})
 		if err != nil || !bytes.Equal(got, want) {
 			t.Errorf("%s: opens to %x, %v, want %s", v["name"], got, err, key)
 		}

@@ -1,10 +1,10 @@
 package vectors_test
 
-// What a deployment answers with the candidates C.4 and C.5 of
-// docs/VECTORS-PROPOSED.md (v0.85): the two checks that need v0.85's
+// What a deployment answers with §I.26 and §I.24's grant-line rows
+// (proposed as C.4 and C.5 in v0.85): the two checks that need v0.85's
 // changes to the bundle Reader (§G.4.1: a grant line's key) and to the
 // index (§A.4: the marker reads:{ns}:{k}). Their computed values are in
-// v085_candidates_test.go.
+// addendum_i26_test.go.
 
 import (
 	"context"
@@ -30,7 +30,7 @@ import (
 
 // C.5 (§G.4.1, v0.85: "Any of these rejects the bundle: … a grant line …
 // whose key has a kid other than root.kid or doesn't verify the stored
-// block"): each of the candidate's two bundles, §I.20's with the grant
+// block"): each of §I.24's two bundles, §I.20's with the grant
 // line's key.kid made ops-2027 or its key.pub made another key, is
 // rejected whole by the bundle Reader, at the grant line; §I.20's own
 // bundle is the control.
@@ -40,7 +40,7 @@ func TestV085C5GrantLineKeyRejected(t *testing.T) {
 	if d, err := readBundle(ai.I20.Bundle); err != nil || d != ai.I20.Digest {
 		t.Fatalf("§I.20's bundle, the control: %s %v", d, err)
 	}
-	p := loadCandidates(t).C5
+	p := loadI26(t).C5
 	for i, b := range c5Rows(t) {
 		row := p.Rows[i]
 		d, err := readBundle(b)
@@ -58,13 +58,13 @@ func TestV085C5GrantLineKeyRejected(t *testing.T) {
 // C.4, served (SERVICES §A.4 view, §E.2.6 Whole-response sealing): an index
 // of private, sealed demo at epoch 3, whose key ops-2026 has I.14's pub,
 // answers bob, whom that key's grant lets read demo whole, at the
-// candidate's view, the one over its key: string alone, and
+// §I.26's view, the one over its key: string alone, and
 // seals the whole response under the view key of K_n with kid demo#3 and
 // pl { ns, view }, view the URL it is served at.
 func TestV085C4IndexServesWhole(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	p := loadCandidates(t).C4
+	p := loadI26(t).C4
 	i19 := loadAddendumI(t).I19
 	// §I.19's demo, private as C.4 has it.
 	if strings.Count(i19.Plaintexts["nsdoc"], `"read":"public"`) != 1 {
@@ -73,7 +73,7 @@ func TestV085C4IndexServesWhole(t *testing.T) {
 	d := newSealedDemo(t, strings.Replace(i19.Plaintexts["nsdoc"], `"read":"public"`, `"read":"grant"`, 1), i19.Plaintexts)
 	root := clienttest.Key{Kid: p.Kid, Pub: p.Pub, Priv: ed25519.NewKeyFromSeed(seq(0x00))}
 	if pub := base64.RawURLEncoding.EncodeToString(root.Priv.Public().(ed25519.PublicKey)); pub != p.Pub {
-		t.Fatalf("the key of seed 00 … 1f is %s, the candidate's %s", pub, p.Pub)
+		t.Fatalf("the key of seed 00 … 1f is %s, the spec's %s", pub, p.Pub)
 	}
 	if _, err := d.bc.Create(ctx, "demo", "other", []byte(`[{"op":"add","path":"","value":{"title":"Hello"}},{"op":"add","path":"/$nonce","value":"`+seal.NewNonce()+`"}]`)); err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestV085C4IndexServesWhole(t *testing.T) {
 		}
 	}
 	if !strings.HasPrefix(loc, "/demo/view/"+p.ViewID+"/at/") {
-		t.Fatalf("bob, reading demo whole through %s, is served at %s, want the candidate's view %s", p.Kid, loc, p.ViewID)
+		t.Fatalf("bob, reading demo whole through %s, is served at %s, want the §I.26's view %s", p.Kid, loc, p.ViewID)
 	}
 	var res *http.Response
 	var body []byte

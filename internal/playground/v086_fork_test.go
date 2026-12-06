@@ -20,6 +20,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // v0.86 §E.2.2 Protected header ("Where they can't place that parent, the
@@ -50,7 +51,7 @@ func TestV086ForkUnplacedWithNode(t *testing.T) {
 	jwk, priv, _ := seal.GenerateRecipient()
 	grant := k.Grant(t, s.Now(), "user:a", []string{"e", "eb"}, []string{"read", "create", "append", "config", "branch"}, map[string]any{"enc": jwk})
 	c := s.Client(t, client.WithBearer(grant))
-	x := c.E2E(priv)
+	x := c.E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

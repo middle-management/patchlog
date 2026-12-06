@@ -60,7 +60,16 @@ func TestSealedPurged(t *testing.T) {
 				t.Errorf("%s: %d %v", name, r.status, r.body)
 			}
 		}
-		for tok, want := range map[string]int{"": 410, writer: 410} {
+		// But a grant's own request-shape errors come first, as at the
+		// origin (§C.2 item 1, SERVICES §A.4, v0.93): malformed or for
+		// another deployment 401, over rulesPerGrant 413.
+		var many []any
+		for range 33 {
+			many = append(many, map[string]any{"op": "test", "path": "/resource", "value": "a"})
+		}
+		otherAud := k.Grant(t, s.Now(), "user:r", []string{"sec"}, []string{"read"}, map[string]any{"aud": "https://other.example"})
+		tooMany := k.Grant(t, s.Now(), "user:r", []string{"sec"}, []string{"read"}, map[string]any{"rules": many})
+		for tok, want := range map[string]int{"": 410, writer: 410, "not-a-grant": 401, otherAud: 401, tooMany: 413} {
 			if r := x.raw("/sec?q=secret", tok); r.status != want {
 				t.Errorf("%s: token %.10q: %d %v, want %d", name, tok, r.status, r.body, want)
 			}

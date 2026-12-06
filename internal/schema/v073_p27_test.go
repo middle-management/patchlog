@@ -5,15 +5,12 @@ import (
 	"testing"
 )
 
-// markedStore holds a revision stored before the upgrade (legacyPath,
-// Legacy) and one written since (writtenPath, V073) that $refs it, and a
-// Legacy root that $refs the V073 one, each naming only formats draft
-// 2020-12 defines, and the markers their rows carry (§6.1). Since v0.74
-// the markers select nothing: every schema compiles under this version.
+// markedStore holds a revision stored before the upgrade (legacyPath)
+// and one written since (writtenPath) that $refs it, and a root that $refs
+// the latter, each naming only formats draft 2020-12 defines (§6.1):
+// every schema compiles under this version.
 type markedStore struct {
 	*store
-	rules map[string]Rules
-	asked int // times rulesOf was called
 }
 
 var (
@@ -31,14 +28,7 @@ func newMarkedStore() *markedStore {
 	s.docs[legacyPath] = j(`{` + d073 + `,"type":"object","properties":{` + markedProps + `}}`)
 	s.docs[writtenPath] = j(`{` + d073 + `,"type":"object","properties":{"old":{"$ref":"` + legacyPath + `"},` + markedProps + `}}`)
 	s.docs[legacyRootPath] = j(`{` + d073 + `,"type":"object","properties":{"new":{"$ref":"` + writtenPath + `"},` + markedProps + `}}`)
-	return &markedStore{store: s, rules: map[string]Rules{legacyPath: Legacy, writtenPath: V073, legacyRootPath: Legacy}}
-}
-
-func (s *markedStore) rulesOf(r Ref) Rules {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.asked++
-	return s.rules[r.Path()]
+	return &markedStore{store: s}
 }
 
 // Values v0.73 read differently under the two markers: Legacy ignored
@@ -53,9 +43,8 @@ var markedBad = map[string]string{
 // CIS-17 as v0.74 has it (§6.1: every schema compiles under this
 // version): each revision of a typed document's $ref closure compiles
 // under today's rules, wherever it is reached from and whatever marker
-// its row carries, so a Legacy revision asserts idn-* and reads regex as
-// §6.6 says, named directly or through a V073 schema. ValidateMarked
-// never asks for markers.
+// version stored it, so a revision stored before asserts idn-* and reads
+// regex as §6.6 says, named directly or through another schema.
 func TestV073MarkedClosureFormats(t *testing.T) {
 	s := newMarkedStore()
 	v := NewValidator()
@@ -67,15 +56,10 @@ func TestV073MarkedClosureFormats(t *testing.T) {
 		}
 		doc := inst.(map[string]any)
 		doc["$schema"] = root
-		for _, rules := range []Rules{Legacy, V073} {
-			err := v.ValidateMarked(doc, s.load, rules, s.rulesOf)
-			var ve *ValidationError
-			if !errors.As(err, &ve) {
-				t.Errorf("%s %v %s %q (%v): got %v, want a refusal", root, path, member, markedBad[member], rules, err)
-			}
-			if err := v.ValidateRules(doc, s.load, rules); !errors.As(err, &ve) {
-				t.Errorf("ValidateRules %s %v %s (%v): got %v, want a refusal", root, path, member, rules, err)
-			}
+		err := v.Validate(doc, s.load)
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Errorf("%s %v %s %q: got %v, want a refusal", root, path, member, markedBad[member], err)
 		}
 	}
 	for member := range markedBad {
@@ -85,9 +69,6 @@ func TestV073MarkedClosureFormats(t *testing.T) {
 		check(legacyRootPath, []string{"new"}, member)
 		check(legacyRootPath, []string{"new", "old"}, member)
 		check(legacyRootPath, nil, member)
-	}
-	if s.asked != 0 {
-		t.Errorf("rulesOf asked %d times", s.asked)
 	}
 }
 
@@ -107,33 +88,30 @@ func TestV073MarkedClosureStoredPattern(t *testing.T) {
 		{"$schema": legacyRootPath, "new": map[string]any{"old": map[string]any{"pat": "a"}}},
 		{"$schema": legacyPath, "pat": "a"},
 	} {
-		if err := v.ValidateMarked(doc, s.load, V073, s.rulesOf); !isSchemaErr(err) {
+		if err := v.Validate(doc, s.load); !isSchemaErr(err) {
 			t.Errorf("%v: got %v, want SchemaError", doc, err)
 		}
 	}
 }
 
-// A compiled schema is kept by path alone, whatever markers rulesOf gives
-// (§6.1 "Validator cache"): a change of marker compiles nothing again.
+// A compiled schema is kept by path (§6.1 "Validator cache"): validating
+// again compiles nothing again.
 func TestV073MarkedCacheFollowsMarkers(t *testing.T) {
 	s := newMarkedStore()
 	v := NewValidator()
 	doc := map[string]any{"$schema": writtenPath, "old": map[string]any{"e": "a@example.com"}}
-	if err := v.ValidateMarked(doc, s.load, V073, s.rulesOf); err != nil {
+	if err := v.Validate(doc, s.load); err != nil {
 		t.Fatal(err)
 	}
 	a, ok := v.compiled.Get(writtenPath)
 	if !ok {
 		t.Fatal("not cached by path")
 	}
-	s.mu.Lock()
-	s.rules[legacyPath] = V073
-	s.mu.Unlock()
-	if err := v.ValidateMarked(doc, s.load, Legacy, s.rulesOf); err != nil {
+	if err := v.Validate(doc, s.load); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := v.compiled.Get(writtenPath); b != a {
-		t.Error("compiled again for another marker")
+		t.Error("compiled again")
 	}
 	if s.calls[legacyPath] != 1 || s.calls[writtenPath] != 1 {
 		t.Errorf("loaded %v", s.calls)

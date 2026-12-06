@@ -216,9 +216,9 @@ func (t *tx) createBranch(req Request, br BranchRequest) (*WriteResult, *Error) 
 	if !atOK {
 		return nil, docInvalid("/base/at", "at is not in the base's chain (§7.6)")
 	}
-	// The document starts as the base's, so the members this version
-	// defines that it holds unchanged are judged as there; any other
-	// member is refused, since a branch is a new namespace (checkMembers).
+	// The document starts as the base's: its limits and allowances held
+	// unchanged are judged as there (configMode); every member is checked,
+	// since a branch is a new namespace (checkMembers).
 	cfg, verr := t.e.newConfig(nd, definedMembers(bcfg.Doc), bcfg.Doc)
 	if verr != nil {
 		return nil, verr
@@ -313,12 +313,8 @@ func (t *tx) createBranch(req Request, br BranchRequest) (*WriteResult, *Error) 
 
 // branchDropped are the members of the base's current document a local
 // branch's starting document leaves out (§7.6): none of them is
-// inherited. legacyBranchDropped is the list before v0.73, which kept
-// cleanup, so that a creation made then still retries (branchRetry).
-var (
-	branchDropped       = []string{"frozen", "successor", "merged", "abandoned", "cleanup", "drafts", "schemaReads"}
-	legacyBranchDropped = []string{"frozen", "successor", "merged", "abandoned", "drafts", "schemaReads"}
-)
+// inherited.
+var branchDropped = []string{"frozen", "successor", "merged", "abandoned", "cleanup", "drafts", "schemaReads"}
 
 // branchGenesis builds a local branch's namespace document from its base's
 // document bdoc (§7.6): the members dropped removed, base: { ns, at }
@@ -358,11 +354,7 @@ func (t *tx) branchAt(base *nsRow, at string) (int64, bool) {
 // branch and one outside the base's chain matches nothing, and the same
 // patches. The patches are judged by the genesis they give from the base's
 // document in force at the creation, so later config writes to the base
-// don't turn a retry into a 412. A creation made before v0.73 kept the
-// base's cleanup (legacyBranchDropped), and nothing stored tells it from
-// one whose patches set cleanup to the base's value, so patches match if
-// either list gives the genesis: like ops that change nothing, a retry
-// whose patches differ only that way gets the branch its principal made.
+// don't turn a retry into a 412.
 func (t *tx) branchRetry(base, ex *nsRow, br BranchRequest, a *actor) *WriteResult {
 	if ex.purged || !ex.base.Valid || ex.base.Int64 != base.id {
 		return nil
@@ -389,14 +381,7 @@ func (t *tx) branchRetry(base, ex *nsRow, br BranchRequest, a *actor) *WriteResu
 		bdoc = t.config(ex.baseConfigSeq.Int64).Doc
 	}
 	at := t.nsLogID(atSeq).String()
-	match := false
-	for _, dropped := range [][]string{branchDropped, legacyBranchDropped} {
-		if _, _, _, id, err := branchGenesis(bdoc, base.name, at, br.Patches, dropped); err == nil && id == ids.FromBytes(gid) {
-			match = true
-			break
-		}
-	}
-	if !match {
+	if _, _, _, id, err := branchGenesis(bdoc, base.name, at, br.Patches, branchDropped); err != nil || id != ids.FromBytes(gid) {
 		return nil
 	}
 	return &WriteResult{Status: 200, Replayed: true, ConfigID: ids.FromBytes(gid).String(), NSID: t.nsLogID(seq).String()}

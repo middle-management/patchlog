@@ -3,7 +3,6 @@ package server
 import (
 	"crypto/ed25519"
 	"encoding/base64"
-	"strings"
 	"testing"
 	"time"
 
@@ -270,7 +269,7 @@ func TestV041Grants(t *testing.T) {
 
 	r := e.get("/ns/sec/grants/"+gid, f.adminG)
 	expect(t, r, 200)
-	if cc := r.H.Get("Cache-Control"); !strings.Contains(cc, "max-age") {
+	if cc := r.H.Get("Cache-Control"); cc != "private, no-cache" {
 		t.Fatalf("cache-control %q", cc)
 	}
 	m := r.Obj()
@@ -352,7 +351,7 @@ func TestV041OperatorKeys(t *testing.T) {
 		t.Fatalf("operator key %v", cur)
 	}
 	// A retired key is published but doesn't create namespaces.
-	og := mint(t, retired.Priv, map[string]any{"kid": "old", "sub": "op:root", "ns": []any{"n"}, "can": []any{"config"}, "exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)})
+	og := mint(t, retired.Priv.(ed25519.PrivateKey), map[string]any{"kid": "old", "sub": "op:root", "ns": []any{"n"}, "can": []any{"config"}, "exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)})
 	expect(t, e.do(req{method: "PATCH", path: "/ns/n", ifNoneMatch: "*", body: addRoot(map[string]any{}), bearer: og}), 401)
 
 	// A configured jwks_uri is published instead.

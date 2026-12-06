@@ -275,7 +275,7 @@ func NewValidator() *Validator {
 // metaSchema compiles the draft 2020-12 meta-schema under this version's
 // rules.
 func metaSchema() *jsv.Schema {
-	meta, err := jsv.MetaSchema(current.Options())
+	meta, err := jsv.MetaSchema(Options())
 	if err != nil {
 		panic("schema: compiling bundled meta-schema: " + err.Error())
 	}
@@ -287,7 +287,7 @@ type urlLoaderFunc func(url string) (any, error)
 // newCompiler returns a compiler set up as every schema compiles: under
 // this version's rules (current), whatever version stored it (§6.1).
 func newCompiler(load urlLoaderFunc) *jsv.Compiler {
-	o := current.Options()
+	o := Options()
 	if load == nil {
 		load = func(url string) (any, error) { return nil, fmt.Errorf("refusing to load %q", url) }
 	}
@@ -426,21 +426,6 @@ func (v *Validator) ValidateChangeBudget(doc any, load Loader, changed []string,
 		return st.Steps, &SchemaError{Msg: compileMsg(err)}
 	}
 	return st.Steps, Failures(sch, inst, budgetLeft(budget, st.Steps), ve)
-}
-
-// ValidateRules is Validate: rules, the marker of the revision written,
-// selects nothing, since every schema compiles under this version (§6.1).
-// It is kept for callers that still carry markers.
-func (v *Validator) ValidateRules(doc any, load Loader, rules Rules) error {
-	return v.Validate(doc, load)
-}
-
-// ValidateMarked is Validate: neither rules nor rulesOf, the markers of
-// the revision written and of each revision of a closure, selects
-// anything, since every schema compiles under this version (§6.1). It is
-// kept for callers that still carry markers; rulesOf is never called.
-func (v *Validator) ValidateMarked(doc any, load Loader, rules Rules, rulesOf func(Ref) Rules) error {
-	return v.Validate(doc, load)
 }
 
 func (v *Validator) validate(doc any, load Loader, budget int) (int, error) {
@@ -601,7 +586,7 @@ func checkStoredSchema(doc any, path string) error {
 	default:
 		return &SchemaError{Msg: fmt.Sprintf("%s is not a schema document", path)}
 	}
-	if err := CheckSchemaDocument(doc, path); err != nil {
+	if err := CheckSchemaDocument(doc); err != nil {
 		var re *RefError
 		if errors.As(err, &re) {
 			return &SchemaError{Msg: path + ": " + re.Msg}

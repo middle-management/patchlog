@@ -33,7 +33,7 @@ func newRefsEnv(t *testing.T) *refsEnv {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), OperatorKeys: ops, RetentionInterval: -1,
+	e, err := Open(Options{Path: pgtest.DB(t), BlobStore: fileBlobs(t), Origin: "https://cms.example", OperatorKeys: ops, RetentionInterval: -1,
 		Limits: lim, TailInterval: authTailEvery, Purger: discardPurger{}})
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +49,7 @@ func newRefsEnv(t *testing.T) *refsEnv {
 func (r *refsEnv) mint(priv ed25519.PrivateKey, root map[string]any) Credentials {
 	r.t.Helper()
 	root["exp"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	root["aud"] = "https://cms.example"
 	g, err := grant.Mint(root, priv)
 	if err != nil {
 		r.t.Fatal(err)

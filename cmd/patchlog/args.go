@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/middle-management/patchlog/internal/bundle"
 	"github.com/middle-management/patchlog/internal/core"
 )
 
@@ -75,19 +76,48 @@ type edgeArgs struct {
 	EdgePrefixHeader string `arg:"--edge-prefix-header" default:"X-Edge-Prefix" placeholder:"NAME" help:"request header carrying the prefix of the edge grant the edge verified (§9)"`
 }
 
-// encKeyArgs name the X25519 private key of the index and tree services.
+// encKeyArgs name the X-Wing private key of the index and tree services.
 type encKeyArgs struct {
-	EncKey     string `arg:"--enc-key" placeholder:"B64URL" help:"the service's X25519 private key (base64url), for sealed and e2e namespaces (Addendum E)"`
+	EncKey     string `arg:"--enc-key" placeholder:"B64URL" help:"the service's X-Wing private key (its 32-byte seed in base64url, or its private JWK as patchlog bundle keygen writes it), for sealed and e2e namespaces (Addendum E, §12.10)"`
 	EncKeyFile string `arg:"--enc-key-file" placeholder:"PATH" help:"file holding --enc-key"`
 }
 
-// keyringArgs name the admin keys whose e2e keyring entries a tool or
-// service opens, and those it trusts to distribute keys it seals under
-// (§E.3.2); and the encryption levels it expects of namespaces (§7.1).
+// keyringArgs name the signing keys of the keyring admins a tool or
+// service trusts to distribute e2e keys (§E.3.2); and the encryption
+// levels it expects of namespaces (§7.1).
 type keyringArgs struct {
-	KeyringSender []string `arg:"--keyring-sender,separate" placeholder:"PUB.JWK" help:"file with a keyring admin's X25519 public key (a JWK {kty, crv, x}, or base64url x): e2e keyring entries it wrapped are opened (§E.3.2), and, unless --trusted-sender is given, sealed under; repeatable"`
-	TrustedSender []string `arg:"--trusted-sender,separate" placeholder:"PUB.JWK" help:"as --keyring-sender, and trusted to distribute keys: once any is given, this tool seals (writes, prunes, re-encrypted merges, derived views) only under keys whose keyring entry is from one of these or from its own identity, while reads still open keys from every --keyring-sender (§E.3.2); never under a key without a sender; repeatable"`
+	TrustedSigner []string `arg:"--trusted-signer,separate" placeholder:"[NS=]PUB.JWK" help:"file with the public signing key of a keyring admin trusted to distribute keys for namespace NS at this deployment, or for every namespace of it without NS= (an Ed25519 or ML-DSA-65 JWK, as patchlog bundle keygen --alg prints it): this tool opens and seals (reads, writes, prunes, re-encrypted merges, derived views) only under keys whose e2e keyring entry is signed by one of these or by its own --admin-key (§E.3.2); repeatable"`
 	ExpectLevel   []string `arg:"--expect-level,separate" placeholder:"NS=LEVEL" help:"the encryption level namespace ns is known to have (at-rest, sealed or e2e). The tool holds it from its first request, so a server or cache that claims a lower one is refused, and with sealed or e2e a document served in the clear is too; a branch of ns is held at least at that level, so the tool reads a namespace's document once before trusting a first document in the clear from it (§7.1, Levels); without it a level is only held once learnt, in this process; repeatable"`
+}
+
+// credTransportArgs is --plain-http-origin, of every
+// command that sends a grant: the tools (toolArgs), search, schema
+// import, export, import and bundle verify, and the index, dav and streams
+// services. It is defined with the bundle commands, which take it too.
+type credTransportArgs = bundle.CredTransportArgs
+
+// audGraceArgs is serve's --accept-grants-without-aud-until: the
+// configured end of the transition for grants from before aud (§C.1),
+// which the engine clamps (core.Options.AcceptGrantsWithoutAudUntil).
+type audGraceArgs struct {
+	AcceptGrantsWithoutAudUntil string `arg:"--accept-grants-without-aud-until,env:PATCHLOG_ACCEPT_GRANTS_WITHOUT_AUD_UNTIL" placeholder:"TIME" help:"the end, an RFC 3339 time, of a transition for grants minted before v0.93 (spec §C.1 Grants from before aud): until then a bearer grant whose root block has no aud is accepted, each logged, if its key was in force when this deployment upgraded (first ran v0.93 or later, recorded once) with a maxTtl and its exp is no later than the upgrade plus that maxTtl. The end is clamped to the upgrade plus the longest maxTtl of the keys then in force (logged at startup); a deployment that held no data from an earlier draft when it upgraded accepts none. A present aud that isn't this deployment's is refused throughout; the index follows with --follow-aud-transition"`
+}
+
+// deadline parses --accept-grants-without-aud-until: zero without it. One
+// already past at now is logged as an error and ignored (zero).
+func (a audGraceArgs) deadline(now time.Time, logf func(string, ...any)) (time.Time, error) {
+	if a.AcceptGrantsWithoutAudUntil == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, a.AcceptGrantsWithoutAudUntil)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--accept-grants-without-aud-until %q: not an RFC 3339 time, e.g. 2027-01-31T00:00:00Z", a.AcceptGrantsWithoutAudUntil)
+	}
+	if !now.Before(t) {
+		logf("error: --accept-grants-without-aud-until %s is past: ignored, grants without aud are refused (§C.1)", t.UTC().Format(time.RFC3339))
+		return time.Time{}, nil
+	}
+	return t, nil
 }
 
 // toolArgs are the connection flags of the client tools (merge, rebase,
@@ -98,13 +128,15 @@ type toolArgs struct {
 	BearerFile  string `arg:"--bearer-file,env:PATCHLOG_BEARER_FILE" placeholder:"FILE" help:"file holding --bearer, so the grant is not in the process arguments or the shell history (exclusive with --bearer; a --bearer-file beats $PATCHLOG_BEARER, a --bearer beats $PATCHLOG_BEARER_FILE)"`
 	Author      string `arg:"--author,env:PATCHLOG_AUTHOR" placeholder:"NAME" help:"X-Author (development servers only)"`
 	JSON        bool   `arg:"--json" help:"print JSON"`
-	SignKey     string `arg:"--sign-key,env:PATCHLOG_SIGN_KEY" placeholder:"KID:SEED" help:"kid:seed (the seed 32 bytes in base64url): sign every step this tool writes with this key (§C.3.1). The kid must be listed in the signers of the grant (--bearer) the writes are sent under. Original signatures are never carried over"`
+	SignKey     string `arg:"--sign-key,env:PATCHLOG_SIGN_KEY" placeholder:"[ALG:]KID:SEED" help:"[alg:]kid:seed (the seed 32 bytes in base64url, alg Ed25519, the default, or ML-DSA-65, §12.10): sign every step this tool writes with this key (§C.3.1). The kid must be listed in the signers of the grant (--bearer) the writes are sent under. Original signatures are never carried over"`
 	SignKeyFile string `arg:"--sign-key-file,env:PATCHLOG_SIGN_KEY_FILE" placeholder:"FILE" help:"file holding --sign-key (exclusive with it, as --bearer-file is with --bearer)"`
 	Dev         bool   `arg:"--dev" help:"ignored, kept for scripts: whether the deployment runs with authentication disabled is read from GET / (§1, §7)"`
 	keyringArgs
+	credTransportArgs
 }
 
-// identityArgs is --identity, of merge and rebase.
+// identityArgs is --identity and --admin-key, of merge and rebase.
 type identityArgs struct {
-	Identity []string `arg:"--identity,separate" placeholder:"KEY.JWK" help:"file with an X25519 private key (a private JWK {kty, crv, x, d}, or base64url d) for e2e namespaces (Addendum E.3): the key the keyrings (and --bearer's enc) name, to read the branch and re-encrypt for the target (§F.8); repeatable when they name different keys"`
+	Identity []string `arg:"--identity,separate" placeholder:"KEY.JWK" help:"file with an X-Wing private key (a private JWK {kty, alg, pub, priv} as patchlog bundle keygen writes it, or its base64url seed) for e2e namespaces (Addendum E.3): the key the keyrings (and --bearer's enc) name, to read the branch and re-encrypt for the target (§F.8); repeatable when they name different keys"`
+	AdminKey string   `arg:"--admin-key,env:PATCHLOG_ADMIN_KEY" placeholder:"SIGNER.JWK" help:"e2e: file with a keyring admin's private signing key (Ed25519 or ML-DSA-65, as patchlog bundle keygen --alg writes it), which signs the entries of a successor's keyring (rebase, §F.8.1, §E.3.2), and is trusted to distribute keys"`
 }

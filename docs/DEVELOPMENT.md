@@ -34,7 +34,7 @@ internal/schemaimport external JSON Schemas into a namespace, refs pinned (schem
 internal/grant      grants, keys, roles and verification (Addendum C)
 internal/core       storage and semantics (gate, batches, branches, purge, prune); schema migrations in migrations/
 internal/dbmigrate  applies a package's schema migrations (mmmigrate), and checks them all
-internal/sqlitedsn  SQLite DSNs: a database path escaped, so the driver opens that file; the file earlier releases opened instead
+internal/sqlitedsn  SQLite DSNs: a database path escaped, so the driver opens that file
 internal/server     HTTP API
 internal/lifecycle  /_health and /_ready, phased graceful shutdown (serve, index, dav)
 internal/cdnpurge   HTTP cache-tag purges to a CDN (--purge-url)

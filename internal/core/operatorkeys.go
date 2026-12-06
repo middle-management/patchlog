@@ -158,7 +158,8 @@ func (e *Engine) firstEntryTime(ctx context.Context) (time.Time, error) {
 }
 
 // JWKS is the operator key history as a JWK Set (RFC 7517, §C.4): OKP
-// Ed25519 keys with kid, use "sig" and "patchlog": { from, until? }.
+// Ed25519 keys with kid, use "sig", alg "Ed25519" (§12.10) and
+// "patchlog": { from, until? }.
 func (e *Engine) JWKS(ctx context.Context) (map[string]any, error) {
 	hist, err := e.OperatorKeyHistory(ctx)
 	if err != nil {
@@ -171,7 +172,7 @@ func (e *Engine) JWKS(ctx context.Context) (map[string]any, error) {
 			period["until"] = p.Until.UTC().Format(time.RFC3339)
 		}
 		keys = append(keys, map[string]any{"kty": "OKP", "crv": "Ed25519", "x": base64.RawURLEncoding.EncodeToString(p.Pub),
-			"kid": p.Kid, "use": "sig", "patchlog": period})
+			"kid": p.Kid, "use": "sig", "alg": "Ed25519", "patchlog": period})
 	}
 	return map[string]any{"keys": keys}, nil
 }

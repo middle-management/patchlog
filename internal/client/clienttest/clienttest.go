@@ -85,6 +85,10 @@ type Options struct {
 	// EdgeGrants offers POST /edge-grants (§C.5.2), its cookies signed
 	// with a random key.
 	EdgeGrants bool
+	// AudTransitionEnd is the configured end of the transition for grants
+	// from before aud (core.Options.AcceptGrantsWithoutAudUntil, §C.1),
+	// which then needs Engine.RecordUpgrade.
+	AudTransitionEnd time.Time
 	// Path, if set, is the SQLite database file to open in place of an
 	// in-memory database (or Postgres, see pgtest), which has one
 	// connection: concurrent reads that reach the database queue on it.
@@ -123,7 +127,7 @@ func New(t testing.TB, opt Options) *Server {
 		path = pgtest.DB(t)
 	}
 	o := core.Options{Path: path, Origin: Origin, AuthDisabled: !opt.Auth, LongPollInterval: opt.LongPoll, Purger: nopPurger{}, KeyStore: opt.KeyStore,
-		Archiver: opt.Archiver, RetentionInterval: -1, Limits: opt.Limits}
+		Archiver: opt.Archiver, RetentionInterval: -1, Limits: opt.Limits, AcceptGrantsWithoutAudUntil: opt.AudTransitionEnd}
 	if opt.LogPageSize > 0 || opt.LogPageBytes > 0 {
 		o.Maximums = core.DefaultMaximums()
 		if opt.LogPageSize > 0 {
@@ -294,7 +298,8 @@ func (k Key) Entry(can ...string) map[string]any {
 }
 
 // Grant mints a root grant signed by k for sub on namespaces ns with verbs
-// can, valid for an hour from now; extra fields are merged into the block.
+// can, valid for an hour from now, for the test servers' deployment (aud
+// Origin, Mint); extra fields are merged into the block.
 func (k Key) Grant(t testing.TB, now time.Time, sub string, ns []string, can []string, extra ...map[string]any) string {
 	t.Helper()
 	root := map[string]any{"kid": k.Kid, "sub": sub, "ns": toAny(ns), "exp": now.Add(time.Hour).Format(time.RFC3339)}
@@ -309,9 +314,13 @@ func (k Key) Grant(t testing.TB, now time.Time, sub string, ns []string, can []s
 	return Mint(t, k.Priv, root)
 }
 
-// Mint signs a root block.
+// Mint signs a root block, for the test servers' deployment (aud Origin,
+// §C.1) unless it names another.
 func Mint(t testing.TB, priv ed25519.PrivateKey, root map[string]any) string {
 	t.Helper()
+	if _, ok := root["aud"]; !ok {
+		root["aud"] = Origin
+	}
 	g, err := grant.Mint(root, priv)
 	if err != nil {
 		t.Fatal(err)

@@ -84,7 +84,7 @@ func (t *tx) namespaceLister(cred Credentials) *Error {
 		// allow (authErr).
 		return err
 	}
-	t.e.bearers.put(cred.Bearer, g)
+	t.e.keepGrant(cred.Bearer, g)
 	for _, b := range g.Blocks {
 		if _, ok := b.Raw["roles"]; ok {
 			return forbidden("a grant that carries roles doesn't list namespaces: an operator grant has no effective role (§7.4)")

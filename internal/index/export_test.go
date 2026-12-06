@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 // SealedViews returns the stored sealed results, view → Cache-Tag (tests).
@@ -107,3 +108,10 @@ func (ix *Index) OnBeforeAnswer(f func()) { ix.testBeforeAnswer = f }
 // NewEdgeStore opens the service's edge grant state in db, as another
 // instance of the service on the same database would (tests).
 func NewEdgeStore(db *sql.DB) *edgeStore { return newEdgeStore(db) }
+
+// SetMinWait changes how long ?min= waits (§A.5).
+func (ix *Index) SetMinWait(d time.Duration) {
+	ix.mu.Lock()
+	ix.opt.MinWait = d
+	ix.mu.Unlock()
+}

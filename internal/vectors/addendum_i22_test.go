@@ -6,7 +6,7 @@ package vectors_test
 // production code and compared with the spec's value. They are in
 // testdata/addendum_i.json as docs/SPEC.md prints them (addendum_i15_test.go).
 // The whole-response half of C.2 left the spec with its premise; C.4
-// replaces it (v085_candidates_test.go).
+// replaces it (addendum_i26_test.go).
 
 import (
 	"bytes"
@@ -35,8 +35,10 @@ import (
 // v081NamespaceEventTag is the tag v0.81's candidate P.5 gave the
 // namespace event for ns_id₂ under the range form, pl
 // {"ns":"demo","range":[ns_id₁,ns_id₂]}, which v0.27.0 reproduced and
-// v0.82 no longer accepts (§E.2.2).
-const v081NamespaceEventTag = "yXiFzJA38ZWcmOAZrHWjWA"
+// v0.82 no longer accepts (§E.2.2): yXiFzJA38ZWcmOAZrHWjWA then, over
+// nsentry₂ naming I.4's grant id before v0.93; over v0.93's nsentry₂,
+// whose grant id is that of the root block with aud, the reference's.
+const v081NamespaceEventTag = "pN6ukg5xjKIcZAxoZp01Tw"
 
 // v82vecSSE answers GET path with the SSE events given, each "type", "id"
 // and data, and then ends the stream.
@@ -105,7 +107,7 @@ func TestI22SealedEvents(t *testing.T) {
 			t.Errorf("%s: pl %s, want %s", r.Payload, got, r.PL)
 		}
 		if want := map[string][]byte{"K_r": kr, "K_n": kn}[r.Key]; !bytes.Equal(want, c.key) {
-			t.Errorf("%s: the candidate's key is %s", r.Payload, r.Key)
+			t.Errorf("%s: the spec's key is %s", r.Payload, r.Key)
 		}
 		jwe, tag, padded := sealedTags(t, c.key, c.pl, []byte(c.pt))
 		jwes[i] = jwe
@@ -141,7 +143,7 @@ func TestI22SealedEvents(t *testing.T) {
 		return got, err
 	}
 	if got, err := nsEvents(p.NamespaceEvent); err != nil || len(got) != 1 || got[0].ID != nsID2 || got[0].Prev != nsID1 || got[0].Kind != "head" || got[0].Resource != "derby" || got[0].Target != idG {
-		t.Errorf("the candidate's namespace event: %+v %v, want nsentry₂", got, err)
+		t.Errorf("the spec's namespace event: %+v %v, want nsentry₂", got, err)
 	}
 	// v0.81's form: the same entry, and the range's own plaintext, under
 	// the range [ns_id₁, ns_id₂]. The first is v0.81's vector.
@@ -170,7 +172,7 @@ func TestI22SealedEvents(t *testing.T) {
 	for i, k := range []string{"purge", "prune"} {
 		ev, err := resEvents(k, jwes[i])
 		if err != nil || ev.Type != k || ev.ID != "" || !bytes.Equal(jsonv.Canonical(ev.Data), []byte(p.Plaintexts[k])) {
-			t.Errorf("the candidate's %s event: %+v %v", k, ev, err)
+			t.Errorf("the spec's %s event: %+v %v", k, ev, err)
 		}
 	}
 	if ev, err := resEvents("prune", jwes[0]); err == nil {
@@ -384,10 +386,10 @@ func TestI23ViewKey(t *testing.T) {
 				t.Errorf("%s as the service seals it (pad %v) opens to %s %v, want %s", c.what, pad, got, err, want)
 			}
 		}
-		// The reader opens the candidate's JWE at the URL fetched, and at
+		// The reader opens the spec's JWE at the URL fetched, and at
 		// no other spelling of it.
 		if got, err := c.open(c.want.JWE, v); err != nil || !bytes.Equal(got, pt) {
-			t.Errorf("%s: the candidate opens to %s %v, want %s", c.what, got, err, pt)
+			t.Errorf("%s: the spec's JWE opens to %s %v, want %s", c.what, got, err, pt)
 		}
 		path, _, _ := strings.Cut(view, "?")
 		altered := map[string]string{
@@ -418,7 +420,7 @@ func TestI23ViewKey(t *testing.T) {
 					t.Errorf("%s with pl.view with %s, under %s: %s %v, want a mismatch", c.what, what, keyed, got, err)
 				}
 			}
-			// And the candidate's JWE isn't that of the altered URL.
+			// And the spec's JWE isn't that of the altered URL.
 			if got, err := c.open(c.want.JWE, av); !errors.Is(err, seal.ErrMismatch) {
 				t.Errorf("%s read as the view with %s: %s %v, want a mismatch", c.what, what, got, err)
 			}
@@ -533,7 +535,7 @@ func TestI24BundlesRefused(t *testing.T) {
 
 	// Row 2: stored is another, validly signed authority block, whose
 	// grant_block string has the root's members with sub first.
-	stored := v82vecAuthority(t, token("The root block's string isn't canonical (`sub` first)"))
+	stored := v82vecAuthority(t, token("The root block's string isn't canonical (`sub` before `aud`)"))
 	old := i14Authority(t)
 	if strings.Count(ls[1], `"stored":"`+old+`"`) != 1 {
 		t.Fatal("§I.20's grant line doesn't carry I.14's authority block as stored")

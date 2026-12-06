@@ -22,6 +22,7 @@ import (
 	"github.com/middle-management/patchlog/internal/client/clienttest"
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 )
 
 // jsFunction returns the source of the top-level function name in js, from
@@ -350,7 +351,7 @@ func TestLogPageFromSnapshotWithNode(t *testing.T) {
 	}
 	jwk, priv, _ := seal.GenerateRecipient()
 	bearer := writer.Grant(t, s.Now(), "user:writer", []string{"e"}, []string{"read", "create", "append", "prune", "config"}, map[string]any{"enc": jwk})
-	w = s.Client(t, client.WithBearer(bearer)).E2E(priv)
+	w = s.Client(t, client.WithBearer(bearer)).E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	if _, err := w.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +487,7 @@ func testE2EFoldFromHorizonWithNode(t *testing.T, node string, size int) {
 	}
 	jwk, priv, _ := seal.GenerateRecipient()
 	bearer := writer.Grant(t, s.Now(), "user:writer", []string{"e"}, []string{"read", "create", "append", "prune", "config"}, map[string]any{"enc": jwk})
-	w := s.Client(t, client.WithBearer(bearer)).E2E(priv)
+	w := s.Client(t, client.WithBearer(bearer)).E2E(priv).WithAdmin(xwingtest.Admin(priv))
 	if _, err := w.InitKeyring(ctx, "e"); err != nil {
 		t.Fatal(err)
 	}

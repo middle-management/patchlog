@@ -3,7 +3,6 @@ package bundle_test
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -22,6 +21,7 @@ import (
 	"github.com/middle-management/patchlog/internal/keystore"
 	"github.com/middle-management/patchlog/internal/pgtest"
 	"github.com/middle-management/patchlog/internal/seal"
+	"github.com/middle-management/patchlog/internal/seal/xwingtest"
 	"github.com/middle-management/patchlog/internal/server"
 	"github.com/middle-management/patchlog/internal/sig"
 	"github.com/middle-management/patchlog/internal/testenv"
@@ -285,7 +285,7 @@ func sealedGrantsHandler(t *testing.T, grants map[string]*grant.Grant, grantFor 
 					io.WriteString(w, `{"code":"not_found"}`)
 					return
 				}
-				doc := map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": splitStored(g.Stored())}
+				doc := map[string]any{"id": g.ID().String(), "root": g.Blocks[0].Raw, "stored": b64u.EncodeToString(g.Stored())}
 				body, _ := json.Marshal(doc)
 				kn, err := seal.NamespaceKey(epochKey(m[1]), m[1])
 				if err != nil {
@@ -434,7 +434,7 @@ func TestE2ENamespaceGrantsExport(t *testing.T) {
 		"keys": []any{nsKey.Entry("create", "append", "delete", "read")}})
 	reader := identity(t)
 	k1 := seal.NewKey()
-	kr := must(seal.BuildKeyringV2(reader, "e", 1, k1, []*ecdh.PublicKey{reader.PublicKey()}))
+	kr := must(seal.BuildKeyringV2(xwingtest.Admin(reader), "e", 1, k1, []*seal.PublicKey{reader.PublicKey()}))
 	src.create("e", "keyring", kr.Value())
 	d0 := e2eWrite(t, src, k1, "e#1", "e", "d", "", client.GenesisPatches(map[string]any{"v": marker}))
 

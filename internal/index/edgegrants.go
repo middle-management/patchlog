@@ -548,8 +548,8 @@ var errNoSlot = errors.New("no exp left for an edge grant of its own")
 // to and including that one, are from before the exchange and end
 // nothing of it (cookieEnds, §7.9 view: "Once an entry after its
 // exchange changes one of them"). A namespace leaves pending as the
-// index applies the document named. Rows from before v0.86's second
-// migration have none, and are judged by every document.
+// index applies the document named. A row with none is judged by every
+// document.
 //
 // chain is the bases of a local branch the row's key was drawn through,
 // as a JSON array, "" for none: a document of one of them is judged for
@@ -1169,9 +1169,8 @@ func purgedKeysHold(recorded []viewKey) error {
 // entry. A position is recorded only where the origin says the index's
 // checkpoint is in its chain (ahead), so the follower meets it. So an index catching up on several config entries
 // ends no cookie minted meanwhile for what its key was before, and the
-// first change after the exchange ends it. A row without a position,
-// one from before positions were kept among them, is judged by every
-// document.
+// first change after the exchange ends it. A row without a position is
+// judged by every document.
 //
 // It also serves a sealed namespace that is then purged, whose document
 // is 410 and judges nothing any more: its 410 is for a request that
@@ -1898,7 +1897,7 @@ type purgedNS struct{ ns, head string }
 // refusal is 410 only where every namespace it names is purged and it
 // verifies in each (purgedOnly), naming the first; otherwise 403.
 func (ix *Index) exchangeGrant(ctx context.Context, token string, reached map[string]string, now time.Time) (*exchanged, *purgedNS, error) {
-	g, err := ix.checker.Decode(token)
+	g, err := ix.checker.Decode(ctx, token)
 	if err != nil {
 		var le *grantcheck.LimitError
 		var ae *grant.AuthError
@@ -1906,6 +1905,11 @@ func (ix *Index) exchangeGrant(ctx context.Context, token string, reached map[st
 			return nil, nil, err
 		}
 		return nil, nil, &grant.AuthError{Status: 401, Msg: "the grant can't be decoded"}
+	}
+	if !grantcheck.HasAud(g) {
+		// Its edge grant would have to expire by the deployment's end of
+		// the transition, which the index doesn't know (§C.1).
+		return nil, nil, &grant.AuthError{Status: 401, Msg: "a root block without aud is exchanged for no edge grant here (§C.1): send it in Authorization"}
 	}
 	ex := &exchanged{subjects: map[string][]string{}, filters: map[string]*markerRec{}}
 	var (

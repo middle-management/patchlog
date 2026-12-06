@@ -31,6 +31,7 @@ func (e *tenv) opGrant(root map[string]any) *grant.Grant {
 		}
 		m[k] = v
 	}
+	m["aud"] = "https://cms.example"
 	g, err := grant.Mint(m, e.opPriv)
 	if err != nil {
 		e.t.Fatal(err)

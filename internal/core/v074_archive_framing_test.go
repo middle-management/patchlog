@@ -53,7 +53,7 @@ func TestV074ArchiveEnvelopeFraming(t *testing.T) {
 	nl := bytes.IndexByte(good, '\n')
 	env, rest := good[:nl], good[nl+1:]
 	read := func(b []byte) ([]byte, error) {
-		r, err := e.ReadArchive(ctx, "enc", "a", bytes.NewReader(b))
+		r, err := e.ArchiveReader(ctx, "enc", "a")(bytes.NewReader(b))
 		if err != nil {
 			return nil, err
 		}

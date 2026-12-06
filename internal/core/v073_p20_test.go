@@ -11,9 +11,8 @@ import (
 
 // CIS-21 (§6.4.2, F-S3 default): rules written in a namespace document, in
 // rules, roles and key scopes, hold their schema fragments to the fragment
-// rules (422 invalid); a stored document compiles them as stored, and a
-// write that keeps such a rule unchanged, such as a freeze, isn't refused
-// for it.
+// rules (422 invalid), and so does a stored document, and a write that
+// keeps such a rule unchanged, such as a freeze ("Reading this spec").
 func TestV073P20NamespaceRuleFragments(t *testing.T) {
 	t.Parallel()
 	pub, _ := grant.GenerateKey()
@@ -31,25 +30,15 @@ func TestV073P20NamespaceRuleFragments(t *testing.T) {
 		} else if e := configErr(err); e.Status != 422 || e.Body["code"] != "invalid" {
 			t.Errorf("%s: %d %v", name, e.Status, e.Body)
 		}
-		if _, err := parseConfigIn(doc, DefaultLimits(), DefaultMaximums(), configMode{stored: true}); err != nil {
-			t.Errorf("%s: stored: %v", name, err)
+		if _, err := parseConfigIn(doc, DefaultLimits(), DefaultMaximums(), configMode{stored: true}); err == nil {
+			t.Errorf("%s: stored: accepted", name)
 		}
 		// A write keeping it: here a freeze.
 		frozen := v073Doc(s)
 		frozen["frozen"] = true
-		if _, err := parseConfigIn(frozen, DefaultLimits(), DefaultMaximums(), configMode{prev: doc}); err != nil {
-			t.Errorf("%s: a freeze keeping the rule: %v", name, err)
+		if _, err := parseConfigIn(frozen, DefaultLimits(), DefaultMaximums(), configMode{prev: doc}); err == nil {
+			t.Errorf("%s: a freeze keeping the rule: accepted", name)
 		}
-	}
-	// A kept rule moved between rules, roles and key scopes is still one
-	// the document held; a changed rule is written now.
-	moved := v073Doc(`{"roles": {"ed": {"can": ["read"], "rules": [` + frag + `]}}}`)
-	if _, err := parseConfigIn(moved, DefaultLimits(), DefaultMaximums(), configMode{prev: v073Doc(`{"rules": [` + frag + `]}`)}); err != nil {
-		t.Errorf("a kept rule moved into a role: %v", err)
-	}
-	changed := v073Doc(`{"rules": [{"op": "test", "path": "/doc/w", "schema": {"format": "semver"}}]}`)
-	if _, err := parseConfigIn(changed, DefaultLimits(), DefaultMaximums(), configMode{prev: v073Doc(`{"rules": [` + frag + `]}`)}); err == nil {
-		t.Error("a changed rule was compiled as stored")
 	}
 	// Each refused form of §6.4.2, and accepted ones.
 	for _, s := range []string{`{"$id": "x"}`, `{"$schema": "https://json-schema.org/draft/2020-12/schema"}`,
@@ -69,7 +58,7 @@ func TestV073P20NamespaceRuleFragments(t *testing.T) {
 
 // CIS-16, CIS-21 (§C.4, §6.6): a key entry a write sets holds its sub to
 // RE2 as §6.6 reads it and its attrs to the fragment rules (422 invalid
-// at the field); an entry the write keeps unchanged is kept.
+// at the field).
 func TestV073P20KeyEntryFields(t *testing.T) {
 	t.Parallel()
 	pub, _ := grant.GenerateKey()
@@ -81,30 +70,30 @@ func TestV073P20KeyEntryFields(t *testing.T) {
 	if _, err := parseConfigIn(lone, DefaultLimits(), DefaultMaximums(), configMode{stored: true}); err == nil || !strings.Contains(err.Error(), "sub") {
 		t.Errorf("a sub with \\ud800: %v", err)
 	}
-	// RE2 took these as written: a stored document keeps them, a write
-	// that sets them is refused at the field.
+	// RE2 took these subs as written: they don't parse, stored or not.
+	for _, f := range []string{`"sub": "user:\\x{D800}"`, `"sub": "[\\x{DC00}-\\x{DFFF}]"`} {
+		if _, err := parseConfigIn(v073Doc(entry(f)), DefaultLimits(), DefaultMaximums(), configMode{stored: true}); err == nil || !strings.Contains(err.Error(), "sub") {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	// A write that sets these attrs is refused at the field.
 	for _, x := range []struct{ field, ptr string }{
-		{`"sub": "user:\\x{D800}"`, "/keys/0/sub"},
-		{`"sub": "[\\x{DC00}-\\x{DFFF}]"`, "/keys/0/sub"},
 		{`"attrs": {"$id": "x"}`, "/keys/0/attrs"},
 		{`"attrs": {"properties": {"r": {"format": "semver"}}}`, "/keys/0/attrs"},
 	} {
 		doc := v073Doc(entry(x.field))
 		if _, err := parseConfigIn(doc, DefaultLimits(), DefaultMaximums(), configMode{}); err != nil {
-			t.Errorf("%s: stored keys parse: %v", x.field, err)
+			t.Errorf("%s: keys parse: %v", x.field, err)
 			continue
 		}
-		err := checkMembers(doc, nil)
+		err := checkMembers(doc)
 		var me *memberError
 		if !errors.As(err, &me) || me.pointer != x.ptr {
 			t.Errorf("%s: %v, want an error at %s", x.field, err, x.ptr)
 		}
-		if err := checkMembers(doc, doc); err != nil {
-			t.Errorf("%s: kept: %v", x.field, err)
-		}
 	}
 	doc := v073Doc(entry(`"sub": "user:\\u00e9.*", "attrs": {"properties": {"r": {"pattern": "^\\u00e9"}}}`))
-	if err := checkMembers(doc, nil); err != nil {
+	if err := checkMembers(doc); err != nil {
 		t.Fatal(err)
 	}
 	c, err := parseConfigIn(doc, DefaultLimits(), DefaultMaximums(), configMode{})

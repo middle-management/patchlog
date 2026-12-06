@@ -196,7 +196,7 @@
     },
     {
       "name": "grant rule, BMP escape",
-      "fn": "server: PUT /r/{ns}/{name} (grant.DecodeLimited, rules.CompileStrict)",
+      "fn": "server: PUT /r/{ns}/{name} (grant.DecodeLimited, rules.Compile)",
       "rule": "{\"op\":\"test\",\"path\":\"/resource\",\"schema\":{\"pattern\":\"^\\\\u0064erby$\",\"type\":\"string\"}}",
       "writes": [
         {
@@ -213,7 +213,7 @@
     },
     {
       "name": "grant rule, lone surrogate",
-      "fn": "server: PUT /r/{ns}/{name} (grant.DecodeLimited, rules.CompileStrict)",
+      "fn": "server: PUT /r/{ns}/{name} (grant.DecodeLimited, rules.Compile)",
       "rule": "{\"op\":\"test\",\"path\":\"/resource\",\"schema\":{\"pattern\":\"^\\\\udfff$\",\"type\":\"string\"}}",
       "writes": [
         {

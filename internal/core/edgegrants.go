@@ -277,7 +277,7 @@ func (t *tx) edgeGrantsOf(g *grant.Grant, cred Credentials, col *edgeCollect) (s
 	// it evaluates, whatever namespaces and names they are for (§6.6
 	// Validation work), its own whatever the request's other grants take.
 	defer t.ownReadScope()()
-	exp := grantExp(g)
+	exp := t.grantExp(g)
 	var bucket string
 	var refused *Error
 	issued := false
@@ -383,7 +383,7 @@ func (t *tx) edgeGrant(g *grant.Grant, ns string, cred Credentials) (*edgeIssue,
 		// (§7.9 Edge grants), a public one included, its rules judged
 		// as a filter there (§7.9 Where, v0.90).
 		if fs := t.filteredScope(n); fs != nil {
-			return t.filteredEdgeGrant(n, fs, a, grantExp(g))
+			return t.filteredEdgeGrant(n, fs, a, t.grantExp(g))
 		}
 	}
 	if !safe {
