@@ -110,7 +110,7 @@ func svcBearer(r *http.Request) string {
 //     CORS preflight, and would set cookies of its own grant in the
 //     reader's browser;
 //   - a body that isn't I-JSON, noncharacters included (§3.1,
-//     jsonv.ParseInput), or isn't of that shape, is 400 bad_input.
+//     jsonv.Parse), or isn't of that shape, is 400 bad_input.
 func svcBearers(r *http.Request, grantSize int) ([]string, *svcError) {
 	max := svcBodyMax(grantSize)
 	body, err := io.ReadAll(io.LimitReader(r.Body, int64(max)+1))
@@ -131,7 +131,7 @@ func svcBearers(r *http.Request, grantSize int) ([]string, *svcError) {
 	if !jsonv.MediaType(r.Header.Get("Content-Type"), "application/json") {
 		return nil, svcRefuse(http.StatusUnsupportedMediaType, "unsupported_type", "use application/json") // §12.1
 	}
-	v, err := jsonv.ParseInput(body)
+	v, err := jsonv.Parse(body)
 	if err != nil {
 		return nil, svcRefuse(http.StatusBadRequest, "bad_input", "malformed body: "+err.Error())
 	}

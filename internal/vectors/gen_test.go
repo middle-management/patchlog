@@ -252,8 +252,7 @@ func re2Server(t *testing.T) []any {
 
 // TestVectorNoncharacters: request bodies refuse the 66 noncharacters,
 // U+FDD0–U+FDEF and U+nFFFE/U+nFFFF in every plane, written raw or
-// escaped (a surrogate pair included), with 400; stored rows and other
-// deployments' bytes are read without that check (jsonv.Parse). U+FDCF,
+// escaped (a surrogate pair included), with 400 (jsonv.Parse). U+FDCF,
 // U+FDF0 and U+FFFD aren't noncharacters.
 func TestVectorNoncharacters(t *testing.T) {
 	t.Parallel()
@@ -268,13 +267,9 @@ func TestVectorNoncharacters(t *testing.T) {
 				lit = `"` + escape(r) + `"`
 			}
 			body := `[{"op":"add","path":"","value":{"t":` + lit + `}}]`
-			_, perr := jsonv.ParseInput([]byte(lit))
-			stored, serr := jsonv.Parse([]byte(lit))
-			if serr != nil {
-				t.Fatalf("U+%04X %s: jsonv.Parse: %v", r, form, serr)
-			}
+			stored, perr := jsonv.Parse([]byte(lit))
 			v := obj{{Key: "name", Value: fmt.Sprintf("U+%04X %s", r, form)},
-				{Key: "fn", Value: "jsonv.ParseInput; server: PUT /r/{ns}/{name}"},
+				{Key: "fn", Value: "jsonv.Parse; server: PUT /r/{ns}/{name}"},
 				{Key: "input", Value: lit}, {Key: "input_hex", Value: golden.Hex([]byte(lit))}}
 			if perr != nil {
 				v = append(v, golden.Member{Key: "input verdict", Value: "400"})
@@ -292,12 +287,12 @@ func TestVectorNoncharacters(t *testing.T) {
 				}
 			}
 			if (perr == nil) != (err == nil) {
-				t.Errorf("U+%04X %s: ParseInput %v, deployment %v", r, form, perr, err)
+				t.Errorf("U+%04X %s: Parse %v, deployment %v", r, form, perr, err)
 			}
 			// §3.1's verdict, whatever the stored file says: refused (400)
 			// iff r is a noncharacter.
 			if nonchar := r >= 0xFDD0 && r <= 0xFDEF || r&0xFFFE == 0xFFFE; nonchar != (perr != nil) {
-				t.Errorf("U+%04X %s: ParseInput %v, want refused %v", r, form, perr, nonchar)
+				t.Errorf("U+%04X %s: Parse %v, want refused %v", r, form, perr, nonchar)
 			} else if ae := (*client.APIError)(nil); nonchar && !(errors.As(err, &ae) && ae.Status == 400) {
 				t.Errorf("U+%04X %s: deployment %v, want 400", r, form, err)
 			}

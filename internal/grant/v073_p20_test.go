@@ -1,34 +1,34 @@
 package grant
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/rules"
 )
 
-// GR-2 (§3.1, §C.8): a bearer's grant_block strings are I-JSON input, so a
-// noncharacter, raw or escaped, makes the grant invalid (401). A stored
-// grant is read as it was stored.
+// GR-2 (§3.1, §C.8): grant_block strings are I-JSON, so a noncharacter,
+// raw or escaped, makes the grant invalid (401), and its stored form
+// doesn't parse; minting one is refused.
 func TestV073P20BlockNoncharacter(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	for _, sub := range []string{"user:\uFFFE", "user:\uFDD0", "user:\U0010FFFF", "user:\U0001FFFF"} {
-		g := mustMint(t, f, map[string]any{"sub": sub})
-		_, err := Decode(g.Encode(), 0)
+		if _, err := Mint(rootBlock(map[string]any{"sub": sub}), f.priv); err == nil {
+			t.Errorf("%q: minted", sub)
+		}
+		root := strings.Replace(p38RootBlock, "user:bob", sub, 1)
+		tok, c := p38Token(p38Data(root))
+		_, err := Decode(tok, 0)
 		wantStatus(t, err, 401)
-		// The stored form of such a grant still parses: it is read as
-		// stored, not as input.
-		if s, err := ParseStoredBlock(g.Stored()); err != nil || s.Blocks[0].Sub != sub {
-			t.Fatalf("%q: stored form: %v", sub, err)
+		if _, err := ParseStoredBlock(c.blocks[0].encode()); err == nil {
+			t.Errorf("%q: stored form parsed", sub)
 		}
 	}
 	// A narrowing block's string too.
-	n, err := mustMint(t, f, nil).Narrow(map[string]any{"via": "svc:\uFFFF"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = Decode(n.Encode(), 0)
+	tok, _ := p38Token(p38Data(p38RootBlock), p38Data(`{"via":"svc:\uFFFF"}`))
+	_, err := Decode(tok, 0)
 	wantStatus(t, err, 401)
 	// U+FFFD and other non-noncharacters are fine.
 	if _, err := Decode(mustMint(t, f, map[string]any{"sub": "user:\uFFFD\uFDCF\uFDF0"}).Encode(), 0); err != nil {

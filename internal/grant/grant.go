@@ -563,30 +563,25 @@ func decode(data []byte, needAud bool) (*Grant, error) {
 	if err != nil {
 		return nil, unauth("malformed grant: %v", err)
 	}
-	return decodeContainerIn(c, true, needAud)
+	return decodeContainerIn(c, needAud)
 }
 
 // decodeContainer reads the JSON blocks of a parsed stored container
 // (§C.8): decodeContainerIn as stored.
-func decodeContainer(c *container) (*Grant, error) { return decodeContainerIn(c, false, false) }
+func decodeContainer(c *container) (*Grant, error) { return decodeContainerIn(c, false) }
 
-// decodeContainerIn reads the JSON blocks of a parsed container (§C.8). A
-// bearer's grant_block strings are input, I-JSON without noncharacters
-// (§3.1, jsonv.ParseInput), so one holding a noncharacter is invalid
-// (401); a stored grant's are read as they were stored (jsonv.Parse).
-// needAud requires a root block's aud.
-func decodeContainerIn(c *container, bearer, needAud bool) (*Grant, error) {
+// decodeContainerIn reads the JSON blocks of a parsed container (§C.8):
+// I-JSON without noncharacters (§3.1, jsonv.Parse), so one holding a
+// noncharacter is invalid (401), a stored grant's too. needAud requires a
+// root block's aud.
+func decodeContainerIn(c *container, needAud bool) (*Grant, error) {
 	strs, symbols, err := c.blockStrings()
 	if err != nil {
 		return nil, unauth("malformed grant: %v", err)
 	}
-	parse := jsonv.Parse
-	if bearer {
-		parse = jsonv.ParseInput
-	}
 	g := &Grant{c: c, symbols: symbols}
 	for i, s := range strs {
-		v, err := parse([]byte(s))
+		v, err := jsonv.Parse([]byte(s))
 		if err != nil {
 			return nil, unauth("block %d is not I-JSON: %v", i, err)
 		}

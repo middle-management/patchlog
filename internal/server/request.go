@@ -61,7 +61,7 @@ type bodyLimit struct {
 var noLimit = bodyLimit{}
 
 // readJSON reads and strictly parses an I-JSON body (§3.1) of at most
-// bound bytes, noncharacters refused (jsonv.ParseInput). A longer one is
+// bound bytes, noncharacters refused (jsonv.Parse). A longer one is
 // 413 limit, naming lim, with measured the bytes read, a lower bound
 // (§6.6), or, for a body no limit covers, 400.
 func readJSON(r *http.Request, bound int, lim bodyLimit) (any, error) {
@@ -72,7 +72,7 @@ func readJSON(r *http.Request, bound int, lim bodyLimit) (any, error) {
 	if len(body) > bound {
 		return nil, tooLarge(len(body), lim)
 	}
-	v, err := jsonv.ParseInput(body)
+	v, err := jsonv.Parse(body)
 	if err != nil {
 		return nil, badInput(err.Error())
 	}

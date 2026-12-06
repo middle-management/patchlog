@@ -49,8 +49,8 @@ func TestV073P20RuleFragmentsOverHTTP(t *testing.T) {
 	expect(t, e.get("/r/sec/a", good), 302)
 	expectCode(t, e.get("/r/sec/b", good), 404, "not_found") // a refused read
 
-	// GR-2: a noncharacter in a block makes the grant invalid.
-	expectCode(t, e.get("/r/sec/a", e.grant(f.issuer, "user:bob\uFFFE", []string{"sec"}, []string{"read"})), 401, "unauthenticated")
+	// GR-2: a noncharacter in a block makes the grant invalid; one can't
+	// even be minted (internal/grant's TestV073P20BlockNoncharacter).
 }
 
 // CIS-16 (§C.4): a key's sub with \u matches the whole root sub as the

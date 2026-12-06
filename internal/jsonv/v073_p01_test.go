@@ -27,9 +27,8 @@ func escaped(r rune) string {
 	return fmt.Sprintf(`\u%04X\u%04X`, hi, lo)
 }
 
-// §3.1: request bodies refuse noncharacters, raw or escaped, in values and
-// keys; stored data still parses with Parse.
-func TestParseInputNoncharacters(t *testing.T) {
+// §3.1: Parse refuses noncharacters, raw or escaped, in values and keys.
+func TestParseNoncharacters(t *testing.T) {
 	nc := nonchars()
 	if len(nc) != 66 {
 		t.Fatalf("%d noncharacters, want 66", len(nc))
@@ -44,17 +43,14 @@ func TestParseInputNoncharacters(t *testing.T) {
 			`{"a":["x` + escaped(r) + `y"]}`,
 			`{"` + string(r) + `":1}`,
 		} {
-			if _, err := ParseInput([]byte(body)); err == nil {
-				t.Errorf("ParseInput(%q) accepted U+%04X", body, r)
-			}
-			if _, err := Parse([]byte(body)); err != nil {
-				t.Errorf("Parse(%q): %v", body, err)
+			if _, err := Parse([]byte(body)); err == nil {
+				t.Errorf("Parse(%q) accepted U+%04X", body, r)
 			}
 		}
 	}
 	// The surrogate-pair escape of U+1FFFE, written as JSON text.
-	if _, err := ParseInput([]byte(`"\ud83f\udffe"`)); err == nil {
-		t.Error(`ParseInput accepted "\ud83f\udffe" (U+1FFFE)`)
+	if _, err := Parse([]byte(`"\ud83f\udffe"`)); err == nil {
+		t.Error(`Parse accepted "\ud83f\udffe" (U+1FFFE)`)
 	}
 	// Their neighbours are characters.
 	for _, r := range []rune{0xFDCF, 0xFDF0, 0xFFFD, 0x1FFFD, 0x10FFFD, 0x10000, 'a'} {
@@ -62,18 +58,18 @@ func TestParseInputNoncharacters(t *testing.T) {
 			t.Errorf("Noncharacter(U+%04X) = true", r)
 		}
 		for _, body := range []string{`"` + string(r) + `"`, `"` + escaped(r) + `"`} {
-			if _, err := ParseInput([]byte(body)); err != nil {
-				t.Errorf("ParseInput(%q): %v", body, err)
+			if _, err := Parse([]byte(body)); err != nil {
+				t.Errorf("Parse(%q): %v", body, err)
 			}
 		}
 	}
 	if Noncharacter(-1) || Noncharacter(0x110000|0xFFFE) {
 		t.Error("Noncharacter outside the code space")
 	}
-	// Everything Parse refuses, ParseInput refuses too.
+	// And what else I-JSON forbids.
 	for _, s := range []string{`{"a":1,"a":2}`, `"\ud800"`, "\"\xff\"", `1e400`, `9007199254740992`, ``} {
-		if _, err := ParseInput([]byte(s)); err == nil {
-			t.Errorf("ParseInput(%q) accepted", s)
+		if _, err := Parse([]byte(s)); err == nil {
+			t.Errorf("Parse(%q) accepted", s)
 		}
 	}
 }

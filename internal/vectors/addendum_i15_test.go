@@ -206,7 +206,7 @@ func TestI15PlanDigests(t *testing.T) {
 	}
 }
 
-// I.16 (TOOLS §H.1): file renderings, through jsonv.ParseInput (a write's
+// I.16 (TOOLS §H.1): file renderings, through jsonv.Parse (a write's
 // parser) and files.Rendering, each by its length and sha-256, as the spec
 // gives them; the exponents through jsonv.FormatNumber, and in the last
 // rendering's own bytes.
@@ -218,7 +218,7 @@ func TestI16Renderings(t *testing.T) {
 	}
 	var last []byte
 	for _, r := range p.Renderings {
-		doc, err := jsonv.ParseInput([]byte(r.Doc))
+		doc, err := jsonv.Parse([]byte(r.Doc))
 		if err != nil {
 			t.Errorf("%s: %v", r.Doc, err)
 			continue
@@ -273,7 +273,7 @@ func TestI18Hostnames(t *testing.T) {
 	for _, r := range rows {
 		for _, inst := range r.Instances {
 			n++
-			v, err := jsonv.ParseInput([]byte(inst))
+			v, err := jsonv.Parse([]byte(inst))
 			if err != nil {
 				t.Fatal(err)
 			}
