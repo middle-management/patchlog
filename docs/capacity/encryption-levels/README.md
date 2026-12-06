@@ -201,7 +201,7 @@ the file database's).
   against SQLite's 0.7 ms with one client. Commits are grouped, so creates/s grow with clients,
   10× from 1 to 64 for plaintext, past SQLite's single writer from 16 clients on. The levels
   part more there: at 64 clients at-rest is 31% below plaintext, sealed 57% and e2e 49%, against
-  8%, 26% and 20% on SQLite.
+  7%, 27% and 19% on SQLite.
 - **Plaintext and at-rest reads are the same as on SQLite,** served from memory: about 43,000/s
   at 64 clients.
 - **Sealed and e2e reads cost more than on SQLite,** each reaching the database over a
