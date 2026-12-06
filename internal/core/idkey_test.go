@@ -426,7 +426,7 @@ func testIDKeyUpgrade(t *testing.T, before int) {
 		lim := DefaultLimits()
 		fast := Rate{1e9, 1e9}
 		lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-		return Options{Path: p, BlobDir: t.TempDir(), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}}
+		return Options{Path: p, BlobStore: fileBlobs(t), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}}
 	}
 	o := opts(path)
 	o.migrations = migrationsUpTo(t, before)

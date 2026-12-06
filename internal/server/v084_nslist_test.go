@@ -12,6 +12,7 @@ import (
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/grant"
 	"github.com/middle-management/patchlog/internal/jsonv"
+	"github.com/middle-management/patchlog/internal/testenv"
 )
 
 // v0.84 §7.4 GET /ns?after={name}: the deployment's namespaces, for
@@ -570,7 +571,7 @@ func TestV084NamespacesRows(t *testing.T) {
 	// The same from another server on the database, which has none of the
 	// namespace documents in its configuration cache: the two ways base
 	// and frozen are read agree.
-	stored.BlobDir = t.TempDir()
+	stored.BlobStore = testenv.FileBlobs(t)
 	cold, err := core.Open(stored)
 	if err != nil {
 		t.Fatal(err)

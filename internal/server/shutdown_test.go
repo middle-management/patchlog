@@ -16,6 +16,7 @@ import (
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/lifecycle"
 	"github.com/middle-management/patchlog/internal/pgtest"
+	"github.com/middle-management/patchlog/internal/testenv"
 	"github.com/middle-management/patchlog/internal/verify"
 )
 
@@ -55,7 +56,7 @@ func newShutdownEnv(t *testing.T, lopt lifecycle.Options) *sdEnv {
 		BeforeCommit: hook.run, LongPollInterval: 10 * time.Minute}
 	withFileDB(t)(&o)
 	if pgtest.Enabled() {
-		o.BlobDir = t.TempDir()
+		o.BlobStore = testenv.FileBlobs(t)
 	}
 	e, err := core.Open(o)
 	if err != nil {

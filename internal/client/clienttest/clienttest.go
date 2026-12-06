@@ -122,7 +122,7 @@ func New(t testing.TB, opt Options) *Server {
 	if path == "" {
 		path = pgtest.DB(t)
 	}
-	o := core.Options{Path: path, BlobDir: t.TempDir(), Origin: Origin, AuthDisabled: !opt.Auth, LongPollInterval: opt.LongPoll, Purger: nopPurger{}, KeyStore: opt.KeyStore,
+	o := core.Options{Path: path, Origin: Origin, AuthDisabled: !opt.Auth, LongPollInterval: opt.LongPoll, Purger: nopPurger{}, KeyStore: opt.KeyStore,
 		Archiver: opt.Archiver, RetentionInterval: -1, Limits: opt.Limits}
 	if opt.LogPageSize > 0 || opt.LogPageBytes > 0 {
 		o.Maximums = core.DefaultMaximums()
@@ -133,6 +133,7 @@ func New(t testing.TB, opt Options) *Server {
 			o.Maximums.LogPageBytes = opt.LogPageBytes
 		}
 	}
+	testenv.Blobs(t, &o)
 	testenv.Apply(&o)
 	s := &Server{auth: opt.Auth}
 	if !opt.RealClock {

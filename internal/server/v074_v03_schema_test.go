@@ -5,6 +5,7 @@ import (
 
 	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/schema"
+	"github.com/middle-management/patchlog/internal/testenv"
 )
 
 // schemaErrorAt reports whether r is a 422 invalid whose errors include
@@ -62,8 +63,8 @@ func TestV074V03IDNHostnameWrite(t *testing.T) {
 // invalid host name is 422 with an error at its pointer.
 func TestV074V03LegacyMarkerCompilesCurrent(t *testing.T) {
 	t.Parallel()
-	path, blobs := v073DB(t), t.TempDir()
-	at := func(o *core.Options) { o.Path, o.BlobDir = path, blobs }
+	path, blobs := v073DB(t), testenv.FileBlobs(t)
+	at := func(o *core.Options) { o.Path, o.BlobStore = path, blobs }
 	e := newEnv(t, at)
 	e.mkNS("schemas", map[string]any{})
 	e.mkNS("main", map[string]any{})

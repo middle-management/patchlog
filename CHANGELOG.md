@@ -12,6 +12,13 @@ How to write an entry (each version's section becomes its GitHub release notes):
 
 ## Unreleased
 
+### Storage
+
+- Blob bytes can live in S3 or an S3-compatible store: `serve --blob-store s3://bucket/prefix?region=…[&endpoint=…]`
+  (or `PATCHLOG_BLOB_STORE`), so instances sharing a database need no shared volume. Credentials
+  and the default region come from the usual AWS configuration ([Blob storage](docs/GUIDE.md#blob-storage)).
+  `--blob-store file:///DIR` is `--blob-dir DIR`, which keeps working; `archive restore` takes both.
+
 ### Fixes
 
 - The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant

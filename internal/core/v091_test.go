@@ -349,7 +349,7 @@ func TestV091PurgedNamespacesTrimmedOnUpgrade(t *testing.T) {
 		lim := DefaultLimits()
 		fast := Rate{1e9, 1e9}
 		lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-		return Options{Path: path, BlobDir: blobs, AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}, KeyStore: ks}
+		return Options{Path: path, BlobStore: dirBlobs(t, blobs), AuthDisabled: true, RetentionInterval: -1, BlobSweepInterval: -1, Limits: lim, Purger: discardPurger{}, KeyStore: ks}
 	}
 	ctx := context.Background()
 	o := opts()
