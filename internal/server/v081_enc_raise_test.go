@@ -2,8 +2,6 @@ package server
 
 import (
 	"testing"
-
-	"github.com/middle-management/patchlog/internal/core"
 )
 
 // v0.78 (Addendum E Levels, Changing it; scenario 29): a namespace is
@@ -44,18 +42,3 @@ func TestV081RaiseToE2ERefused(t *testing.T) {
 	e.mkNS("e", e2eDoc(map[string]any{"read": "grant"}))
 	expect(t, e.patchNS("plain", ops(op("add", "/encryption", map[string]any{"level": "sealed"})), ""), 201)
 }
-
-// LegacyE2ERaiseForTests lets the raise through, recording only the
-// configuration, as a pre-v0.78 source did: the fixture of remote tests
-// that follow a source's raise.
-func TestV081LegacyE2ERaiseHook(t *testing.T) {
-	t.Parallel()
-	e := newSealedEnv(t, withLegacyE2ERaise)
-	e.mkNS("m", sealedDoc(map[string]any{"read": "grant"}))
-	expect(t, e.patchNS("m", ops(op("replace", "/encryption", map[string]any{"level": "e2e", "epoch": 2.0})), ""), 201)
-	if levelOf(e.configOf("m")) != "e2e" {
-		t.Fatal("not raised")
-	}
-}
-
-func withLegacyE2ERaise(o *core.Options) { o.LegacyE2ERaiseForTests = true }

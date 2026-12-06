@@ -187,7 +187,7 @@ func TestNSLogQueriesUseIndexes(t *testing.T) {
 	}
 	for _, c := range []struct{ q, index string }{
 		{`SELECT seq, id, prev_seq, body FROM ns_log WHERE ns = 1 AND seq > 0 AND seq <= 100 ORDER BY seq LIMIT 10`, "ns_log_ns_seq"},
-		{`SELECT ` + nsLogColsBy[1] + ` FROM ` + nsLogFrom + ` WHERE l.ns = 1 AND l.seq > 0 AND l.seq <= 100 ORDER BY l.seq LIMIT 10`, "ns_log_ns_seq"},
+		{`SELECT ` + nsLogColsSQL + ` FROM ` + nsLogFrom + ` WHERE l.ns = 1 AND l.seq > 0 AND l.seq <= 100 ORDER BY l.seq LIMIT 10`, "ns_log_ns_seq"},
 		{`SELECT first_seq FROM ns_config WHERE seq = 1 AND ns = 1`, "INTEGER PRIMARY KEY"},
 		{`SELECT f.first_seq FROM ns_grants f WHERE f.grant_ref = (SELECT ref FROM grants WHERE id = x'00') AND f.ns = 1`, "PRIMARY KEY (grant_ref=? AND ns=?)"},
 	} {

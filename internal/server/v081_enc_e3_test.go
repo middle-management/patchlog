@@ -84,11 +84,10 @@ func TestV081E3NotOfferedAfterReadCheck(t *testing.T) {
 // E2E-5, scenario 64 (§E.3.1, §7.1): at a tombstone horizon T with parent
 // P, the snapshot is P's document, bound to P: one bound to T is 422.
 // /rev/{P} serves it, /rev/{T} is a plain 410, and a later live revision
-// is 404 not_offered with horizon T and last P. A stored snapshot bound
-// to T, as before v0.81, is never served: /rev/{P} is 410 pruned.
+// is 404 not_offered with horizon T and last P.
 func TestV081E3TombstoneHorizonSnapshot(t *testing.T) {
 	t.Parallel()
-	e, path := newE3Env(t)
+	e, _ := newE3Env(t)
 	e.mkNS("e", e2eDoc(map[string]any{"read": "public"}))
 	k := seal.NewKey()
 	p0 := e.e3Write(k, "e", "d", "", addRoot(map[string]any{"n": 0.0}))
@@ -115,21 +114,6 @@ func TestV081E3TombstoneHorizonSnapshot(t *testing.T) {
 	}
 	expectCode(t, e.get("/r/e/d/rev/"+p0), 410, "pruned")
 
-	// A legacy row, bound to the tombstone.
-	db, pg := v0261DB(t, path)
-	ph := "?"
-	if pg {
-		ph = "$1"
-	}
-	if _, err := db.Exec(`UPDATE e2e_snapshots SET jwe = `+ph, atT); err != nil {
-		t.Fatal(err)
-	}
-	e.e.FlushCaches()
-	r = e.get("/r/e/d/rev/" + p)
-	expectCode(t, r, 410, "pruned")
-	if r.Str("horizon") != tomb || string(r.Body) == atT {
-		t.Fatalf("/rev/{P} with a legacy snapshot: %s", r.Body)
-	}
 }
 
 // E2E-3 (§7.1, CONFORMANCE HTTP-17): at E3 a blob's epoch URL is 404

@@ -71,7 +71,6 @@ package core
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"fmt"
 	"strconv"
@@ -97,9 +96,8 @@ func (t *tx) e2eContent(n *nsRow, name string) bool { return name != KeyringName
 // e2eConfigWritten records the start of an e2e namespace's epoch: its
 // creation (or a branch's) and every write that increments the epoch. The
 // new epoch is the rotation a revocation made due, if any (§E.2.4). A
-// namespace is e2e from its creation (Addendum E Levels); a raise, which
-// only Options.LegacyE2ERaiseForTests lets through, is recorded as
-// nothing more, and leaves no rotation due.
+// namespace is e2e from its creation (Addendum E Levels): no write raises
+// one to it (checkNoE2ERaise).
 func (t *tx) e2eConfigWritten(n *nsRow, old, cfg *Config) {
 	if cfg.level != levelE2E {
 		return
@@ -108,11 +106,6 @@ func (t *tx) e2eConfigWritten(n *nsRow, old, cfg *Config) {
 		return
 	}
 	_, err := t.Exec(`INSERT INTO e2e_epochs (ns, epoch, created) VALUES (?,?,?) ON CONFLICT DO NOTHING`, n.id, cfg.Epoch, t.now.UnixMilli())
-	t.must(err)
-	if old == nil || old.level == levelE2E {
-		return
-	}
-	_, err = t.Exec(`DELETE FROM rotations_due WHERE ns = ?`, n.id)
 	t.must(err)
 }
 
@@ -600,12 +593,9 @@ func (t *tx) kidName(b *nsRow) string {
 // recipient enc, of the given epochs, as /keys relays them (§E.2.3): the
 // entries whose to is enc's thumbprint, with from, alg and sig as stored.
 // Each entry's kid names the keyring's owner, checked when it was
-// written. Only a keyring of the §E.3.2 form, its $nonce of §C.7's form
-// as a write checks it (seal.CheckKeyringV2), is relayed: one stored in a
-// form before v0.93 (unsigned entries wrapped with X25519) relays
-// nothing, failing closed until a key holder writes a new keyring, and
-// one with a $nonce written before v0.76 until a key holder's next
-// keyring write, which carries a fresh one (legacyE2EWarnings).
+// written. Only a keyring of the §E.3.2 form, as a write checks it
+// (seal.CheckKeyringV2), is relayed; one an earlier draft wrote keeps the
+// database from opening (earlierdraft.go).
 func keyringEntries(d any, enc *seal.PublicKey, epochs []int) []map[string]any {
 	want := make(map[int]bool, len(epochs))
 	for _, e := range epochs {
@@ -720,32 +710,4 @@ func (t *tx) pruneBlobsE2E(res, hseq int64, kept []ids.ID) {
 		t.must(err)
 		t.gcBytes(b.owner, b.hash)
 	}
-}
-
-// cleanStaleSnapshots deletes, at Open, the E3 snapshots a version before
-// v0.82 left behind a moved horizon (§7.1: a stored snapshot is served
-// until a purge or a later prune moves the horizon): every row of a
-// resource with a horizon that isn't stored at it, as a prune at a lower
-// horizon after an archive restore left the earlier one; and, for a
-// resource without a horizon that has more than one, all of them, since
-// none says which the last prune stored (readers fold from the restored
-// log). The one snapshot a restore keeps stays. It runs
-// after the legacy-e2e gate, the migrations and that gate's purges, and
-// is idempotent. It returns the number of rows deleted.
-func (e *Engine) cleanStaleSnapshots(ctx context.Context) (int64, error) {
-	var n int64
-	err := e.update(ctx, func(t *tx) error {
-		n = 0
-		for _, q := range []string{
-			`DELETE FROM e2e_snapshots WHERE EXISTS (SELECT 1 FROM resources r WHERE r.res = e2e_snapshots.res AND r.horizon_seq IS NOT NULL AND r.horizon_seq <> e2e_snapshots.seq)`,
-			`DELETE FROM e2e_snapshots WHERE res IN (SELECT s.res FROM e2e_snapshots s JOIN resources r ON r.res = s.res WHERE r.horizon_seq IS NULL GROUP BY s.res HAVING COUNT(*) > 1)`,
-		} {
-			r, err := t.Exec(q)
-			t.must(err)
-			k, _ := r.RowsAffected()
-			n += k
-		}
-		return nil
-	})
-	return n, err
 }

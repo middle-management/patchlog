@@ -2,13 +2,7 @@ package core
 
 import (
 	"context"
-	"database/sql"
-	"strings"
 	"testing"
-
-	"github.com/middle-management/patchlog/internal/dbmigrate"
-	"github.com/middle-management/patchlog/internal/pgtest"
-	"github.com/middle-management/patchlog/internal/sqlitedsn"
 )
 
 // Security review of v0.26.0, as v0.91 answers it: a covered purged
@@ -88,79 +82,5 @@ func TestV0261FilteredPurgedHeadsDifferential(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-// v0.26.1 review: migration 015's DELETE, run over seeded rows: it
-// deletes the rows of a purged resource and of a purged shadow namespace,
-// and keeps those of a live resource and of a tombstoned one. Since v0.81
-// a database at migration 014 is seeded directly, and 015 runs on it as
-// an upgrade from v0.26.0 would run it (the table goes in 016).
-func TestV0261Migration015Delete(t *testing.T) {
-	t.Parallel()
-	l := newV081Legacy(t)
-	o := l.opts()
-	o.migrations = migrationsUpTo(t, 14)
-	e, err := Open(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, ns := range []string{"s", "q"} {
-		mkNS(t, e, ns, map[string]any{})
-		for _, name := range []string{"live", "tomb", "gone"} {
-			if _, err := put(e, ns, name, "", 1); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if err := e.update(context.Background(), func(t *tx) error {
-		for _, ns := range []string{"s", "q"} {
-			n := t.nsByName(ns)
-			for _, name := range []string{"live", "tomb", "gone"} {
-				_, err := t.Exec(`INSERT INTO remote_pending_sealings (shadow, name, kind, ref, epoch, rev_seq, kid, pl, want, answer, horizon, updated)
-					VALUES (?,?,'doc','r',1,1,?,'{}',?,'refused',NULL,0)`, n.id, name, ns+"#1", []byte("w"))
-				t.must(err)
-			}
-			_, err := t.Exec(`UPDATE resources SET state = 1 WHERE ns = ? AND name = 'tomb'`, n.id)
-			t.must(err)
-			_, err = t.Exec(`UPDATE resources SET state = 2 WHERE ns = ? AND name = 'gone'`, n.id)
-			t.must(err)
-		}
-		_, err := t.Exec(`UPDATE namespaces SET purged = 1 WHERE name = 'q'`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	e.Close()
-	// Migration 015 as an upgrade from v0.26.0 runs it, on the database
-	// itself: an engine of this version refuses to open with those rows
-	// (legacy_e2e.go).
-	driver, dsn := "sqlite", sqlitedsn.DSN(l.path, "_pragma=busy_timeout(10000)")
-	if pgtest.Enabled() {
-		driver, dsn = "pgx", pgtest.DSN(l.path)
-	}
-	db, err := sql.Open(driver, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := dbmigrate.Migrate(context.Background(), db, migrationsUpTo(t, 15), "patchlog"); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := db.Query(`SELECT n.name, p.name FROM remote_pending_sealings p JOIN namespaces n ON n.ns = p.shadow ORDER BY 1, 2`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var got []string
-	for rows.Next() {
-		var a, b string
-		if err := rows.Scan(&a, &b); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, a+"/"+b)
-	}
-	if strings.Join(got, ",") != "s/live,s/tomb" {
-		t.Fatalf("rows left: %s", strings.Join(got, ","))
 	}
 }

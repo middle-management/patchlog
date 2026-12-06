@@ -79,15 +79,16 @@ type cli struct {
 	Schema  *schemaCmd  `arg:"subcommand:schema" group:"Branches, releases and bundles" help:"import external JSON Schemas into a namespace"`
 	E2E     *e2eCmd     `arg:"subcommand:e2e" group:"Branches, releases and bundles" help:"administer e2e keyrings, inspect encrypted namespaces' keys (Addendum E)"`
 
-	Keygen     *keygenCmd     `arg:"subcommand:keygen" group:"Keys and operations" help:"print a new Ed25519 key pair for minting grants"`
-	Grant      *grantCmd      `arg:"subcommand:grant" group:"Keys and operations" help:"mint, narrow, seal, inspect, check or show a grant (Biscuit v3, §C.8)"`
-	Profile    *profileCmd    `arg:"subcommand:profile" group:"Keys and operations" help:"list or show the connection profiles of the config file (--profile NAME)"`
-	Archive    *archiveCmd    `arg:"subcommand:archive" group:"Keys and operations" help:"restore pruned history from its archives (§8.6)"`
-	Whoami     *whoamiCmd     `arg:"subcommand:whoami" group:"Keys and operations" help:"print who the deployment takes you to be, and with a namespace what your grant can do there"`
-	Health     *healthCmd     `arg:"subcommand:health" group:"Keys and operations" help:"check a health endpoint (exit 0 on 200), for container healthchecks"`
-	Verify     *verifyCmd     `arg:"subcommand:verify" group:"Keys and operations" help:"check a namespace's hash chain and its resources' logs (§G.2)"`
-	Completion *completionCmd `arg:"subcommand:completion" group:"Keys and operations" help:"print a shell completion script (bash, zsh, fish)"`
-	VersionCmd *versionCmd    `arg:"subcommand:version" group:"Keys and operations" help:"print the version"`
+	Keygen       *keygenCmd       `arg:"subcommand:keygen" group:"Keys and operations" help:"print a new Ed25519 key pair for minting grants"`
+	Grant        *grantCmd        `arg:"subcommand:grant" group:"Keys and operations" help:"mint, narrow, seal, inspect, check or show a grant (Biscuit v3, §C.8)"`
+	Profile      *profileCmd      `arg:"subcommand:profile" group:"Keys and operations" help:"list or show the connection profiles of the config file (--profile NAME)"`
+	Archive      *archiveCmd      `arg:"subcommand:archive" group:"Keys and operations" help:"restore pruned history from its archives (§8.6)"`
+	Whoami       *whoamiCmd       `arg:"subcommand:whoami" group:"Keys and operations" help:"print who the deployment takes you to be, and with a namespace what your grant can do there"`
+	Health       *healthCmd       `arg:"subcommand:health" group:"Keys and operations" help:"check a health endpoint (exit 0 on 200), for container healthchecks"`
+	CheckUpgrade *checkUpgradeCmd `arg:"subcommand:check-upgrade" group:"Keys and operations" help:"list what this version won't read in a database, opening it read-only (exit 1 if anything)"`
+	Verify       *verifyCmd       `arg:"subcommand:verify" group:"Keys and operations" help:"check a namespace's hash chain and its resources' logs (§G.2)"`
+	Completion   *completionCmd   `arg:"subcommand:completion" group:"Keys and operations" help:"print a shell completion script (bash, zsh, fish)"`
+	VersionCmd   *versionCmd      `arg:"subcommand:version" group:"Keys and operations" help:"print the version"`
 }
 
 // writeRootHelp writes patchlog's own help: the commands by their group
@@ -272,7 +273,6 @@ type serveCmd struct {
 	MasterKeyCreate    bool          `arg:"--master-key-create" help:"create the --master-key file with a new random key if it doesn't exist"`
 	RotateEpochs       time.Duration `arg:"--rotate-epochs" default:"0s" placeholder:"DURATION" help:"rotate every sealed namespace's epoch once it is this old, e.g. 24h (Addendum E.2; 0 disables)"`
 	RotateOnRevoke     bool          `arg:"--rotate-on-revoke" help:"rotate a sealed namespace's epoch right after a config write that revokes a grant or removes or changes a key (§E.2.4)"`
-	PurgeRaisedE2E     bool          `arg:"--purge-raised-e2e" help:"purge at start, destroying their keys, the namespaces an earlier version raised to e2e by a config write, which this version refuses to start with (Addendum E Levels; to keep a copy, export them with the v0.26.1 tools first)"`
 	GroupCommit        int           `arg:"--group-commit" default:"32" placeholder:"N" help:"Postgres: at most this many concurrent resource writes and batches of one namespace committed in one transaction (group commit, D.8); 1 or less commits every write on its own"`
 	GroupCommitWait    time.Duration `arg:"--group-commit-wait" default:"200us" placeholder:"DURATION" help:"Postgres: at most how long a group waits for writes of its namespace still being checked (0: no wait)"`
 	LocalRateBuckets   bool          `arg:"--local-rate-buckets" help:"Postgres: keep the rate-limit buckets (§6.6) in this instance's memory rather than in the database, saving a round trip per write; only for a deployment of one instance, since instances sharing a database must share their buckets"`
@@ -434,7 +434,7 @@ func (a *serveCmd) run(string) {
 	}
 	opt := core.Options{Path: a.DB, Origin: a.Origin, AuthDisabled: a.Dev, AcceptGrantsWithoutAudUntil: noAudUntil, OperatorKeys: keys, OperatorKeyHistory: history, JWKSURI: a.JWKSURI,
 		Limits: limits, Maximums: max, GrantCacheEntries: a.GrantCache, DocCacheBytes: sizeOr(a.DocCacheSize, 0), ReadCacheBytes: sizeOr(a.ReadCacheSize, 0), Archiver: arch, RetentionInterval: retention, KeyStore: ks,
-		RotateEpochs: a.RotateEpochs, RotateOnRevoke: a.RotateOnRevoke, PurgeRaisedE2E: a.PurgeRaisedE2E, GroupCommit: a.GroupCommit, GroupCommitWait: a.GroupCommitWait, LocalRateBuckets: a.LocalRateBuckets, StoreCompression: a.StoreCompression}
+		RotateEpochs: a.RotateEpochs, RotateOnRevoke: a.RotateOnRevoke, GroupCommit: a.GroupCommit, GroupCommitWait: a.GroupCommitWait, LocalRateBuckets: a.LocalRateBuckets, StoreCompression: a.StoreCompression}
 	if err := a.blobArgs.apply(&opt); err != nil {
 		log.Fatal(err)
 	}

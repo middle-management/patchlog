@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"math"
 	"sort"
 	"strings"
@@ -271,7 +272,7 @@ func (p *purgePlan) covers(t *tx, ns *nsRow) bool {
 		return true
 	}
 	// A namespace that isn't purged has no purged base: a namespace is
-	// purged only once its branches are (PurgeNamespace, purgeRaisedE2E),
+	// purged only once its branches are (PurgeNamespace, purgeUnreadable),
 	// and none is made in a purged one.
 	if ns.purged || p.root.purged {
 		return false
@@ -1179,7 +1180,12 @@ func (e *Engine) PurgeNamespace(ctx context.Context, req Request, ifMatch string
 		if n.purged {
 			return t.purgedNS(n) // before every check (§8.5)
 		}
-		cfg := t.config(n.configSeq)
+		cfg, cerr := t.configErr(n.configSeq)
+		if cerr != nil {
+			var err error
+			out, err = t.purgeUnreadable(n, req, ifMatch, force, cerr)
+			return err
+		}
 		a, operator, aerr := t.purger(n, cfg, req, force)
 		if aerr != nil {
 			return aerr
@@ -1247,9 +1253,47 @@ func (e *Engine) PurgeNamespace(ctx context.Context, req Request, ifMatch string
 	return out, err
 }
 
-// purgeNSNow purges namespace n, its checks passed (PurgeNamespace), or
-// at Open (purgeRaisedE2E), as author: its content, sealed bytes and epoch
-// keys go, a purge-ns entry is appended, and then everything of n but its
+// purgeUnreadable purges namespace n, whose stored document this version
+// can't read (cerr: an earlier draft wrote it), for an operator's forced
+// purge (§6.1, §C.4): nothing of the document can judge the request, nor
+// can it be frozen first, so a grant chained to a deployment operator key
+// with ?force=1 purges it, at its head (If-Match) and with no dependents,
+// as any purge. Any other request is the 500 the document gives.
+func (t *tx) purgeUnreadable(n *nsRow, req Request, ifMatch string, force bool, cerr error) (string, error) {
+	if !force || len(t.operatorKeys()) == 0 {
+		return "", cerr
+	}
+	t.reqCreds = req.anyCreds()
+	a, err := t.authenticate(n.name, nil, nil, req.Cred, t.operatorKeys())
+	if err != nil {
+		return "", cerr
+	}
+	if ifMatch == "" {
+		return "", apiErr(428, "precondition_required")
+	}
+	if head := t.nsLogID(n.headSeq.Int64); ifMatch != head.String() {
+		return "", apiErr(412, "stale", "head", head.String())
+	}
+	t.unreadable = true
+	deps := t.branchDependents(n)
+	if first, ok := deps(); ok {
+		return "", t.dependentsRefusal(func() (*nsRow, bool) {
+			if first != nil {
+				b := first
+				first = nil
+				return b, true
+			}
+			return deps()
+		}, "")
+	}
+	gone := func(ns *nsRow, _ string) bool { return ns.id == n.id }
+	forced := len(t.brokenReferences(refChange{exclude: gone, removed: gone})) > 0
+	log.Printf("purging namespace %s, whose stored document an earlier draft wrote (%v), on an operator's forced purge", n.name, cerr)
+	return t.purgeNSNow(n, forced, t.actorID(a)), nil
+}
+
+// purgeNSNow purges namespace n, its checks passed (PurgeNamespace,
+// purgeUnreadable), as author: its content, sealed bytes and epoch keys go, a purge-ns entry is appended, and then everything of n but its
 // name and that entry's id (trimPurgedNS). It returns the entry's ns_id.
 func (t *tx) purgeNSNow(n *nsRow, forced bool, author int64) string {
 	t.deleteArchives(`res IN (SELECT res FROM resources WHERE ns = ?)`, n.id)

@@ -2,13 +2,10 @@ package server
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/middle-management/patchlog/internal/archive"
-	"github.com/middle-management/patchlog/internal/core"
 	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/seal"
 )
@@ -198,89 +195,4 @@ func TestV082BranchReadsBaseSnapshot(t *testing.T) {
 		}
 	}
 	v82encNotOffered(t, e, "the base's head", "e", d4, d3, "")
-}
-
-// E2E-5, stored data (stored.md): snapshots a version before v0.82 left
-// behind a moved horizon are deleted at Open and never served: a row above
-// the current horizon, and both rows of a resource without a horizon that
-// has two. The one snapshot at the horizon, and the one a restore kept,
-// stay.
-func TestV082OpenCleansStaleSnapshots(t *testing.T) {
-	t.Parallel()
-	var path string
-	ks, dir := newKeyStore(t), t.TempDir()
-	opts := []envOpt{withKeyStore(ks), withEncTuning, withArchive(t, dir), withoutRetentionLoop}
-	e := newEnv(t, append(opts, withFileDB(t), func(o *core.Options) { path = o.Path })...)
-	k := seal.NewKey()
-	type res struct{ d1, d2, d3, s2, s3 string }
-	mk := func(ns string) res {
-		e.mkNS(ns, e2eDoc(map[string]any{"read": "public"}))
-		var r res
-		r.d1 = e.e3Write(k, ns, "d", "", addRoot(map[string]any{"n": 1.0}))
-		r.d2 = e.e3Write(k, ns, "d", r.d1, ops(op("replace", "/n", 2.0)))
-		r.d3 = e.e3Write(k, ns, "d", r.d2, ops(op("replace", "/n", 3.0)))
-		e.e3Write(k, ns, "d", r.d3, ops(op("replace", "/n", 4.0)))
-		r.s2, r.s3 = v82encSnap(t, k, ns, r.d2, 2), v82encSnap(t, k, ns, r.d3, 3)
-		return r
-	}
-	// stale: pruned at d2, with a row left above it at d3, as v0.27.0
-	// left one after a restore and a lower prune. two: no horizon, two
-	// rows. kept: a restore's one row. cur: pruned, one row.
-	stale, two, kept, cur := mk("stale"), mk("two"), mk("kept"), mk("cur")
-	e.clock.Advance(10 * time.Minute)
-	for ns, r := range map[string]res{"stale": stale, "two": two, "kept": kept, "cur": cur} {
-		expect(t, e.prune(ns, "d", map[string]any{"horizon": r.d2, "snapshot": r.s2}, "admin"), 200)
-	}
-	for _, ns := range []string{"two", "kept"} {
-		reps, err := archive.Restore(context.Background(), e.e, archive.RestoreOptions{NS: ns})
-		if err != nil || len(reps) != 1 || !reps[0].Cleared {
-			t.Fatalf("restore %s: %+v %v", ns, reps, err)
-		}
-	}
-	db, pg := v0261DB(t, path)
-	ph := func(q string) string {
-		for i := 1; pg && strings.Contains(q, "?"); i++ {
-			q = strings.Replace(q, "?", "$"+strconv.Itoa(i), 1)
-		}
-		return q
-	}
-	for ns, r := range map[string]res{"stale": stale, "two": two} {
-		if _, err := db.Exec(ph(`INSERT INTO e2e_snapshots (seq, res, jwe) SELECT v.seq, v.res, ? FROM revisions v JOIN resources r ON r.res = v.res JOIN namespaces n ON n.ns = r.ns WHERE n.name = ? AND v.id = ?`),
-			r.s3, ns, v82encIDBytes(t, r.d3)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n := v0261Count(t, db, pg, `SELECT COUNT(*) FROM e2e_snapshots`); n != 6 {
-		t.Fatalf("%d snapshot rows before the upgrade, want 6", n)
-	}
-	e.e.FlushCaches()
-	// As v0.27.0 served it: the stale row at d3.
-	if r := e.get("/r/stale/d/rev/" + stale.d3); r.Code != 200 || string(r.Body) != stale.s3 {
-		t.Fatalf("the fixture's stale row isn't served: %d %s", r.Code, r.Body)
-	}
-
-	// The upgrade: a second engine opens the database.
-	e2 := newEnv(t, append(opts, withPath(path))...)
-	if n := v0261Count(t, db, pg, `SELECT COUNT(*) FROM e2e_snapshots`); n != 3 {
-		t.Fatalf("%d snapshot rows after Open, want 3", n)
-	}
-	v82encNotOffered(t, e2, "the stale row's revision", "stale", stale.d3, stale.d2, "")
-	for what, c := range map[string]struct{ ns, id, snap string }{
-		"the horizon of the resource that had a stale row": {"stale", stale.d2, stale.s2},
-		"a restore's one snapshot":                         {"kept", kept.d2, kept.s2},
-		"a current horizon":                                {"cur", cur.d2, cur.s2},
-	} {
-		if r := e2.get("/r/" + c.ns + "/d/rev/" + c.id); r.Code != 200 || string(r.Body) != c.snap {
-			t.Fatalf("%s: %d %s", what, r.Code, r.Body)
-		}
-	}
-	// Two rows and no horizon: neither is served; readers fold the
-	// restored log.
-	v82encNotOffered(t, e2, "two rows, d2", "two", two.d2, "", "")
-	v82encNotOffered(t, e2, "two rows, d3", "two", two.d3, "", "")
-	// Idempotent: a third Open deletes nothing.
-	newEnv(t, append(opts, withPath(path))...)
-	if n := v0261Count(t, db, pg, `SELECT COUNT(*) FROM e2e_snapshots`); n != 3 {
-		t.Fatalf("%d snapshot rows after a second Open, want 3", n)
-	}
 }

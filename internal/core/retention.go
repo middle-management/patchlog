@@ -231,7 +231,15 @@ func (e *Engine) ApplyRetention(ctx context.Context) (*RetentionReport, error) {
 		for _, n := range all {
 			// At E3 the server can't compute the snapshot a prune needs:
 			// a key-holding janitor applies retention (§8.6).
-			if c := t.config(n.configSeq); len(c.Retention) == 0 || c.level == levelE2E {
+			c, err := t.configErr(n.configSeq)
+			if err != nil {
+				// A document an earlier draft wrote: skipped, logged once.
+				if _, logged := t.e.retentionSkipped.LoadOrStore("unreadable:"+n.name, true); !logged {
+					log.Printf("retention: skipping namespace %s: %v", n.name, err)
+				}
+				continue
+			}
+			if len(c.Retention) == 0 || c.level == levelE2E {
 				continue
 			}
 			rs, err := t.Query(`SELECT name FROM resources WHERE ns = ? AND state != ? AND head_seq IS NOT NULL ORDER BY name`, n.id, statePurged)

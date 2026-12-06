@@ -166,7 +166,7 @@ func (t *tx) lookupResource(name, res string, want *ids.ID, full bool) *nsRow {
 	} else {
 		dest = append(dest, &xseq)
 	}
-	q := lookupSQL[b2i(t.e.refs)][b2i(full)][b2i(t.e.pg)]
+	q := lookupSQL[b2i(full)][b2i(t.e.pg)]
 	var row *sql.Row
 	if full {
 		row = t.QueryRow(q, res, idKey, idArg, name)
@@ -215,9 +215,9 @@ func b2i(b bool) int {
 // id (x, its seq or its row), the last three possibly NULL. That revision
 // is at most one row, as revByID's QueryRow: LATERAL on Postgres, a scalar
 // subquery in SQLite (which has no LATERAL).
-var lookupSQL = [2][2][2]string{lookupSQLOf(false), lookupSQLOf(true)}
+var lookupSQL = lookupSQLOf()
 
-func lookupSQLOf(refs bool) (q [2][2]string) {
+func lookupSQLOf() (q [2][2]string) {
 	cols := func(alias, list string) string {
 		var out []string
 		for _, c := range strings.Split(list, ",") {
@@ -225,7 +225,7 @@ func lookupSQLOf(refs bool) (q [2][2]string) {
 		}
 		return strings.Join(out, ", ")
 	}
-	common := cols("n", nsCols) + ", " + cols("r", resCols) + ", " + revColsOf(refs, "h")
+	common := cols("n", nsCols) + ", " + cols("r", resCols) + ", " + revColsOf("h")
 	from := ` FROM namespaces n
 		LEFT JOIN resources r ON r.ns = n.ns AND r.name = ?
 		LEFT JOIN revisions h ON h.seq = r.head_seq`
@@ -236,9 +236,9 @@ func lookupSQLOf(refs bool) (q [2][2]string) {
 		q[0][pg] = `SELECT ` + common + `, (` + byID(pg == 1) + `)` + from + ` WHERE n.name = ?`
 	}
 	q[1][1] = `SELECT ` + common + `, ` + cols("x", revNames) + from + `
-		LEFT JOIN LATERAL (SELECT ` + revColsOf(refs, "revisions") + ` FROM revisions WHERE res = r.res AND ` + idIsSQL(true, "id") + ` LIMIT 1) x ON true
+		LEFT JOIN LATERAL (SELECT ` + revColsOf("revisions") + ` FROM revisions WHERE res = r.res AND ` + idIsSQL(true, "id") + ` LIMIT 1) x ON true
 		WHERE n.name = ?`
-	q[1][0] = `SELECT ` + common + `, ` + revColsOf(refs, "x") + from + `
+	q[1][0] = `SELECT ` + common + `, ` + revColsOf("x") + from + `
 		LEFT JOIN revisions x ON x.seq = (` + byID(false) + `)
 		WHERE n.name = ?`
 	return q
@@ -452,12 +452,12 @@ type revRow struct {
 // grant_id), and revCols as selected from revisions unaliased.
 const revNames = `seq, res, id, parent_seq, first, kind, patches, author, via, grant_id, signature, created, gesture, undoes, size, digest`
 
-func revColsOf(refs bool, a string) string {
+func revColsOf(a string) string {
 	var out []string
 	for _, c := range strings.Split(revNames, ",") {
 		c = strings.TrimSpace(c)
 		if c == "grant_id" {
-			out = append(out, grantIDOf(refs, a)+` AS grant_id`)
+			out = append(out, grantIDOf(a)+` AS grant_id`)
 			continue
 		}
 		out = append(out, a+"."+c)
@@ -465,9 +465,9 @@ func revColsOf(refs bool, a string) string {
 	return strings.Join(out, ", ")
 }
 
-var revColsBy = [2]string{revColsOf(false, "revisions"), revColsOf(true, "revisions")}
+var revColsSQL = revColsOf("revisions")
 
-func (t *tx) revCols() string { return revColsBy[b2i(t.e.refs)] }
+func (t *tx) revCols() string { return revColsSQL }
 
 func scanRev(row interface{ Scan(...any) error }) (*revRow, error) {
 	r := &revRow{}
@@ -871,9 +871,7 @@ type LogEntry struct {
 
 func (e LogEntry) value() map[string]any {
 	// A genesis's parent is "" (§7.1), in clear pages, events and the
-	// sealed entry alike (§E.2.2). Stored sealings of genesis entries
-	// from before v0.81, without it, are served as stored; readers take
-	// an absent parent as "".
+	// sealed entry alike (§E.2.2).
 	m := map[string]any{"id": e.ID, "parent": e.Parent, "kind": e.Kind, "author": e.Author, "created": e.Created}
 	if e.Kind == "rev" && e.Patches != nil {
 		m["patches"] = e.Patches

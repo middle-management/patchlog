@@ -26,7 +26,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"maps"
 	"net/http"
@@ -239,19 +238,6 @@ type Options struct {
 	SealBound    int64
 	SealRotateAt int64
 	SealBlock    int64
-	// PurgeRaisedE2E purges, at Open, the namespaces a pre-v0.78
-	// deployment raised to e2e, which Open otherwise refuses to serve
-	// (legacy_e2e.go): they then answer 410 purged.
-	PurgeRaisedE2E bool
-	// LegacyE2ERaiseForTests lets a config write raise a namespace to e2e
-	// and only records the new configuration, as a pre-v0.78 source did
-	// (tests of the legacy-e2e gate). Never set in production:
-	// a namespace is end-to-end from its creation or never (Addendum E
-	// Levels).
-	LegacyE2ERaiseForTests bool
-	// migrations, if not nil, replaces the embedded migrations (tests of
-	// a database an earlier version left).
-	migrations fs.FS
 }
 
 // Purger purges CDN cache tags.
@@ -263,13 +249,6 @@ func (logPurger) PurgeTags(tags []string) { log.Printf("cdn purge %v", tags) }
 
 // Engine is the patch-log service.
 type Engine struct {
-	// refs: the schema numbers grants (grants.ref) and has ns_log and
-	// revisions name them by number (entrybody.go); false only on a
-	// database migrated up to an earlier migration, in tests.
-	refs bool
-	// firsts: the schema has ns_grants and ns_config.first_seq in place
-	// of ns_log_by_grant and ns_log_ns_config (entrybody.go).
-	firsts bool
 	// seals are the sealing counts this instance took (sealcount.go).
 	seals     sealCounter
 	db        *sql.DB
@@ -478,23 +457,16 @@ func Open(opt Options) (*Engine, error) {
 	if err := checkStoreCompression(&opt); err != nil {
 		return nil, err
 	}
-	// Before migrating: a database holding namespaces raised to e2e
-	// under an earlier version is refused, or with PurgeRaisedE2E they are
-	// recorded for purging once migrated (legacy_e2e.go).
-	var legacy *legacyE2E
-	db, pg, err := openDB(opt.Path, opt.migrations, func(db *sql.DB, pg bool) error {
-		l, err := checkLegacyE2E(db, pg)
+	// Before migrating: a database holding encrypted data an earlier
+	// draft wrote, which this version can't read, is refused, unchanged
+	// (earlierdraft.go).
+	db, pg, err := openDB(opt.Path, func(db *sql.DB, pg bool) error {
+		found, err := earlierDraftData(db, pg)
 		if err != nil {
-			return fmt.Errorf("checking for namespaces raised to e2e: %w", err)
+			return fmt.Errorf("checking for encrypted data an earlier draft wrote: %w", err)
 		}
-		if !l.empty() && !opt.PurgeRaisedE2E {
-			return errLegacyE2E(l)
-		}
-		legacy = l
-		// Durable before 016 drops the marker tables: a start failing
-		// before the purges leaves the record, and the next refuses.
-		if err := recordLegacyE2E(db, pg, l); err != nil {
-			return fmt.Errorf("recording namespaces raised to e2e for purging: %w", err)
+		if len(found) > 0 {
+			return earlierDraftError(found)
 		}
 		return nil
 	})
@@ -523,19 +495,6 @@ func Open(opt Options) (*Engine, error) {
 		stop:       make(chan struct{}),
 		started:    opt.Now().UTC(),
 	}
-	// Grant references by number and derived entries (entrybody.go) need
-	// the columns migration 031 (SQLite), 033 (Postgres) adds: a test may
-	// open an engine on a database migrated only up to an earlier one.
-	if rows, err := db.Query(`SELECT grant_ref FROM ns_log WHERE 1 = 0`); err == nil {
-		rows.Close()
-		e.refs = true
-	}
-	// ns_grants and ns_config.first_seq (entrybody.go) are migration
-	// 032's (SQLite), 034's (Postgres).
-	if rows, err := db.Query(`SELECT first_seq FROM ns_grants WHERE 1 = 0`); err == nil {
-		rows.Close()
-		e.firsts = true
-	}
 	e.refsCache.MaxEntries = 65536
 	e.viewHeld.MaxEntries = 65536
 	e.rc.maxBytes = opt.ReadCacheBytes
@@ -549,32 +508,16 @@ func Open(opt Options) (*Engine, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := e.purgeRaisedE2E(context.Background(), legacy); err != nil {
+	if err := e.markBlobSealings(); err != nil {
 		e.comp.close()
 		db.Close()
-		return nil, fmt.Errorf("purging namespaces raised to e2e (--purge-raised-e2e): %w", err)
+		return nil, fmt.Errorf("marking the database as opened by this version: %w", err)
 	}
-	// After the gate, the migrations and the gate's purges: E3 snapshots
-	// an earlier version left behind a moved horizon are never served
-	// (§7.1). (Not on a schema of an earlier version that tests open.)
-	if opt.migrations == nil {
-		n, err := e.cleanStaleSnapshots(context.Background())
-		if err != nil {
-			e.comp.close()
-			db.Close()
-			return nil, fmt.Errorf("deleting end-to-end snapshots behind a moved horizon (§7.1): %w", err)
-		}
-		if n > 0 {
-			log.Printf("deleted %d end-to-end prune snapshot(s) stored behind a horizon a later prune moved (§7.1): their revisions answer 410 pruned or 404 not_offered; purge cached answers of the namespaces concerned", n)
-		}
-	}
-	// (Not on a schema of an earlier version that tests open.)
-	if err := e.seedSealCountsAt016(context.Background()); err != nil {
+	if err := e.fillGrantRoots(context.Background()); err != nil {
 		e.comp.close()
 		db.Close()
-		return nil, fmt.Errorf("seeding the sealing counts (§E.2.1): %w", err)
+		return nil, fmt.Errorf("storing the root sub and kid of grants stored without them: %w", err)
 	}
-	e.warnLegacyE2E(context.Background(), legacy)
 	if pg && !opt.LocalRateBuckets {
 		// The buckets of every instance on the database (ratebuckets.go).
 		if e.rate.store, err = openBucketStore(opt.Path); err != nil {
@@ -772,11 +715,14 @@ func limitKeyErr(status int, key, msg string) *Error {
 // tx is one database transaction with the engine's helpers.
 type tx struct {
 	*sql.Tx
-	ctx    context.Context
-	e      *Engine
-	now    time.Time
-	write  bool
-	notify map[string]bool // namespaces whose logs changed
+	ctx   context.Context
+	e     *Engine
+	now   time.Time
+	write bool
+	// unreadable: the transaction purges a namespace whose stored
+	// document this version can't read (configErr, purgeUnreadable).
+	unreadable bool
+	notify     map[string]bool // namespaces whose logs changed
 	// wake are, per namespace in notify, the resources its new entries
 	// name (wakeFor), or nil when one of them concerns the whole
 	// namespace: the live readers to wake after commit.
@@ -1447,23 +1393,75 @@ func (t *tx) nsByIDLocked(id int64, mode lockMode) *nsRow {
 
 // config returns the parsed namespace document of an ns_config row.
 func (t *tx) config(seq int64) *Config {
+	c, err := t.configErr(seq)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+// configErr is config, or the error of a stored namespace document this
+// version's parser refuses, such as one an earlier draft wrote with a rule
+// it no longer takes (*unreadableConfigError). In a transaction that
+// purges such a namespace (tx.unreadable), it stands in what a purge
+// needs (unreadableConfig).
+func (t *tx) configErr(seq int64) (*Config, error) {
 	t.e.cfgMu.Lock()
 	c, ok := t.e.cfgCache[seq]
 	t.e.cfgMu.Unlock()
 	if ok {
-		return c
+		return c, nil
 	}
 	var doc string
 	t.must(t.QueryRow(`SELECT doc FROM ns_config WHERE seq = ?`, seq).Scan(&doc))
-	c, err := t.e.parseStoredConfig(jsonv.MustParse([]byte(doc)))
+	parsed := jsonv.MustParse([]byte(doc))
+	c, err := t.e.parseStoredConfig(parsed)
 	if err != nil {
-		panic(fmt.Errorf("stored namespace document %d is invalid: %w", seq, err))
+		if t.unreadable {
+			return t.e.unreadableConfig(parsed), nil
+		}
+		return nil, &unreadableConfigError{seq: seq, err: err}
 	}
 	if t.cacheable() {
 		t.e.cfgMu.Lock()
 		t.e.cfgCache[seq] = c
 		t.e.cfgMu.Unlock()
 	}
+	return c, nil
+}
+
+// unreadableConfigError is a stored namespace document this version's
+// parser refuses: one an earlier draft wrote (Reading this spec: drafts
+// promise no compatibility). Its namespace answers 500, but to an
+// operator's forced purge (PurgeNamespace), and retention skips it.
+type unreadableConfigError struct {
+	seq int64
+	err error
+}
+
+func (e *unreadableConfigError) Error() string {
+	return fmt.Sprintf("stored namespace document %d is invalid: %v; an earlier draft wrote it, and this version can't read it: export the namespace with that version, or purge it with an operator's forced purge (?force=1)", e.seq, e.err)
+}
+
+func (e *unreadableConfigError) Unwrap() error { return e.err }
+
+// unreadableConfig stands in for a stored namespace document this
+// version's parser refuses, in the transaction of its namespace's forced
+// purge: its encryption and base alone, so the purge destroys the keys
+// and sealed bytes there are, and nothing of the document judges it.
+func (e *Engine) unreadableConfig(doc any) *Config {
+	m, _ := doc.(map[string]any)
+	keep := map[string]any{}
+	for _, k := range []string{"encryption", "base"} {
+		if v, ok := m[k]; ok {
+			keep[k] = v
+		}
+	}
+	c, err := e.parseStoredConfig(keep)
+	if err != nil {
+		c, _ = e.parseStoredConfig(map[string]any{})
+	}
+	c.Doc = m
 	return c
 }
 
@@ -1534,13 +1532,8 @@ func (t *tx) appendNSMeta(n *nsRow, entry, meta map[string]any, res *int64, targ
 	if g := t.grants[author]; g != nil && t.serverWrites == 0 {
 		// Encrypted if the configuration in force after the entry
 		// encrypts at rest: a namespace's first entry has none before it.
-		var id []byte
-		id, grantRef = t.storeGrant(g, t.config(configSeq).level >= levelAtRest)
-		if t.e.refs {
-			grantCol = "grant_ref"
-		} else {
-			grantRef = id
-		}
+		_, grantRef = t.storeGrant(g, t.config(configSeq).level >= levelAtRest)
+		grantCol = "grant_ref"
 		via = grantVia(g)
 	}
 	noAuth := t.noAuth(author)
@@ -1927,5 +1920,12 @@ func (c *docCache) flush() {
 }
 
 // FlushCaches drops in-memory document caches, so reads fold from storage
-// (tests, and after restoring archived history).
-func (e *Engine) FlushCaches() { e.docs.flush(); e.schemaDocs.flush() }
+// (tests, and after restoring archived history), and parsed namespace
+// documents.
+func (e *Engine) FlushCaches() {
+	e.docs.flush()
+	e.schemaDocs.flush()
+	e.cfgMu.Lock()
+	e.cfgCache = map[int64]*Config{}
+	e.cfgMu.Unlock()
+}
