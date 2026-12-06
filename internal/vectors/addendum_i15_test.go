@@ -256,7 +256,7 @@ func TestI18Hostnames(t *testing.T) {
 		t.Fatalf("%d rows in addendum_i.json, want 4", len(rows))
 	}
 	compile := func(format string) *jsv.Schema {
-		s, err := jsv.Compile(map[string]any{"format": format}, "", schema.V073.Options())
+		s, err := jsv.Compile(map[string]any{"format": format}, "", schema.Options())
 		if err != nil {
 			t.Fatal(err)
 		}

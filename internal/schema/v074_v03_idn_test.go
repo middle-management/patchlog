@@ -76,7 +76,7 @@ func TestV074V03IDNHostnameValidate(t *testing.T) {
 	} {
 		doc := j(x.doc)
 		doc.(map[string]any)["$schema"] = path
-		err := v.ValidateRules(doc, st.load, V073)
+		err := v.Validate(doc, st.load)
 		if x.pointer == "" {
 			if err != nil {
 				t.Errorf("%s: %v", x.doc, err)

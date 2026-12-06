@@ -13,56 +13,6 @@ import (
 	"golang.org/x/net/idna"
 )
 
-// Rules marks the rules a schema revision was written under. Since v0.74
-// every schema compiles under this version, whenever it was stored
-// (§6.1, §6.2 step 5): the marker a revision row carries, and the
-// RulesHeader it is served with, are metadata that select nothing in a
-// schema's compile (Validator). Rules still configures a rule's schema
-// fragment (ConfigureFragment), which internal/rules compiles under the
-// marker of the namespace document it is stored in.
-type Rules uint8
-
-const (
-	// Legacy is how v0.55 compiled every schema: the library's formats
-	// asserted, semver and period included, idn-email and idn-hostname
-	// not, and other names ignored. A pattern \uXXXX translation refuses
-	// but RE2 took as written still compiles. Revisions stored before
-	// markers were kept, and those whose marker the caller doesn't know,
-	// carry it; only a stored rule fragment still compiles under it.
-	Legacy Rules = iota
-	// V073 asserts exactly the format set of draft 2020-12 (§6.2 step 5),
-	// idn-email and idn-hostname by RFC 5890 without UTS 46 mapping, and
-	// reads patterns as §6.6 says. Every schema compiles under it.
-	V073
-)
-
-// current is the rules every schema compiles under (§6.1, §6.2 step 5).
-const current = V073
-
-func (r Rules) String() string {
-	if r == V073 {
-		return "v0.73"
-	}
-	return "legacy"
-}
-
-// RulesHeader is the response header a revision read of a schema
-// document served in the clear carries, naming its marker (Rules.String):
-// an addition, kept as metadata. Since v0.74 it selects nothing: every
-// schema compiles under this version (§6.1).
-const RulesHeader = "X-Schema-Rules"
-
-// ParseRules reads a marker as Rules.String writes it.
-func ParseRules(s string) (Rules, bool) {
-	switch s {
-	case "v0.73":
-		return V073, true
-	case "legacy":
-		return Legacy, true
-	}
-	return Legacy, false
-}
-
 // formats2020 is the format set draft 2020-12 defines. A schema naming
 // any other is invalid, as an unknown keyword is (§6.2 step 5, §6.5),
 // whenever it was stored (§6.1).
@@ -89,128 +39,33 @@ var idnFormats = map[string]func(string) bool{
 	"idn-hostname": func(s string) bool { return validateIDNHostname(s) == nil },
 }
 
-// legacyFormats are the two formats v0.55 asserted that draft 2020-12
-// doesn't define, which a rule fragment stored then is still read with
-// (Legacy); they are annotations under V073.
-var legacyFormats = map[string]func(string) bool{
-	"semver": validSemver,
-	"period": validPeriod,
-}
-
-// Options are the validator options that compile schemas as r says: draft
-// 2020-12, format assertions on, the formats r asserts, and patterns read
-// as §6.6 says. Every schema compiles as V073 says (§6.1); a caller
-// compiling one itself, as the annotation walks do, takes V073's. Rule
-// schema fragments (§6.4.2) compile by FragmentOptions. The caller sets
-// Load.
-func (r Rules) Options() jsv.Options {
+// Options are the validator options every schema compiles with (§6.1,
+// §6.2 step 5): draft 2020-12, format assertions on, exactly its format
+// set, idn-email and idn-hostname by RFC 5890 without UTS 46 mapping, and
+// patterns read as §6.6 says (CompileRegexp). A rule's schema fragment
+// (§6.4.2) compiles with them too. The caller sets Load.
+func Options() jsv.Options {
 	o := jsv.Options{
 		AssertFormat: true,
 		Formats:      map[string]func(string) bool{},
 		Regexp: func(s string) (jsv.Matcher, error) {
-			re, err := r.CompileRegexp(s)
+			re, err := CompileRegexp(s)
 			if err != nil {
 				return nil, err
 			}
 			return re, nil
 		},
 	}
-	fs := idnFormats
-	if r != V073 {
-		fs = legacyFormats
-	}
-	for name, f := range fs {
+	for name, f := range idnFormats {
 		o.Formats[name] = f
 	}
 	return o
 }
 
-// FragmentOptions is Options for a rule's schema fragment, which is
-// applied with format assertions as at step 5 of §6.2 whenever it was
-// written (§6.4.2): §6.1's "compiled as that version did" is a schema
-// document's. Under Legacy, a fragment stored before, idn-email and
-// idn-hostname are asserted too, as under V073, and semver and period as
-// v0.55 asserted them. So a fragment written now evaluates alike under
-// either marker.
-func (r Rules) FragmentOptions() jsv.Options {
-	o := r.Options()
-	if r == Legacy {
-		for name, f := range idnFormats {
-			o.Formats[name] = f
-		}
-	}
-	return o
-}
-
-// validSemver reads a semantic version (semver.org's grammar).
-func validSemver(s string) bool {
-	if i := strings.IndexByte(s, '+'); i >= 0 {
-		for _, id := range strings.Split(s[i+1:], ".") {
-			if id == "" || strings.Trim(id, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
-				return false
-			}
-		}
-		s = s[:i]
-	}
-	if i := strings.IndexByte(s, '-'); i >= 0 {
-		for _, id := range strings.Split(s[i+1:], ".") {
-			if id == "" || strings.Trim(id, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
-				return false
-			}
-			if len(id) > 1 && id[0] == '0' && strings.Trim(id, "0123456789") == "" {
-				return false
-			}
-		}
-		s = s[:i]
-	}
-	core := strings.Split(s, ".")
-	if len(core) != 3 {
-		return false
-	}
-	for _, n := range core {
-		if n == "" || len(n) > 1 && n[0] == '0' || strings.Trim(n, "0123456789") != "" {
-			return false
-		}
-	}
-	return true
-}
-
-// validPeriod reads an ISO 8601 period as RFC 3339 Appendix A writes it:
-// two date-times, or a date-time and a duration either way round.
-func validPeriod(s string) bool {
-	start, end, ok := strings.Cut(s, "/")
-	if !ok {
-		return false
-	}
-	is := func(format, v string) bool { return jsv.Format(format)(v) }
-	if strings.HasPrefix(start, "P") {
-		return is("duration", start) && is("date-time", end)
-	}
-	if !is("date-time", start) {
-		return false
-	}
-	if strings.HasPrefix(end, "P") {
-		return is("duration", end)
-	}
-	return is("date-time", end)
-}
-
 // CompileRegexp compiles a schema's pattern s as §6.6 reads it: RE2, with
 // \uXXXX read as \x{XXXX} (pattern.Translate), a lone surrogate, or one
-// written \x{…}, refused. Every schema's patterns compile so (§6.1), by
-// V073; under Legacy, for a rule fragment stored before
-// (ConfigureFragment), a pattern the translation refuses but RE2 took as
-// written, such as one with \x{D800}, compiles as it did; no pattern RE2
-// took had a \u escape, so the translation changes none of them.
-func (r Rules) CompileRegexp(s string) (*regexp.Regexp, error) {
-	re, err := pattern.Compile(s)
-	if err != nil && r == Legacy {
-		if old, oerr := regexp.Compile(s); oerr == nil {
-			return old, nil
-		}
-	}
-	return re, err
-}
+// written \x{…}, refused.
+func CompileRegexp(s string) (*regexp.Regexp, error) { return pattern.Compile(s) }
 
 // idnHost checks host names as RFC 5890 defines them, without UTS 46
 // mapping (§6.2 step 5): IDNA2008's registration rules (RFC 5891 §4),

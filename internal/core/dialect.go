@@ -123,7 +123,7 @@ func (e *Engine) idIs(col string) string { return idIsSQL(e.pg, col) }
 // the lookup takes a key index whatever the statistics, which otherwise
 // tip it to an index on the whole id. A revision of one resource is found
 // by revisions_res_id8 (res, key) or revisions_id8 (key), across resources
-// (copyRows, docRules) by revisions_id8: as selective, and a write inserts
+// (copyRows) by revisions_id8: as selective, and a write inserts
 // into both (TestIDKeyPlans). On Postgres the planner takes either.
 func idIsSQL(pg bool, col string) string {
 	if pg {

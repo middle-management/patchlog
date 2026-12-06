@@ -222,12 +222,12 @@ func (r *runner) cliffPreloadPG(conn *sql.Conn, s cliffState, N int64, t0 time.T
 	for a := int64(1); a <= N; a += cliffChunk {
 		b := min(a+cliffChunk-1, N)
 		tx := must(conn.BeginTx(r.ctx, nil))
-		must(tx.Exec(`INSERT INTO revisions (seq, res, id, parent_seq, first, kind, patches, author, via, grant_id, signature, schema_ref, created, gesture, undoes, size, digest, rules, grant_ref)
+		must(tx.Exec(`INSERT INTO revisions (seq, res, id, parent_seq, first, kind, patches, author, via, grant_id, signature, schema_ref, created, gesture, undoes, size, digest, grant_ref)
 			SELECT $1 + k, ($2::bigint[])[(k - 1) % $4 + 1],
 				substr(sha256(int8send(k) || '\x02'::bytea), 1, 20),
 				CASE WHEN k <= $4 THEN ($3::bigint[])[(k - 1) % $4 + 1] ELSE $1 + k - $4 END,
 				0, t.kind, NULL, t.author, t.via, t.grant_id, t.signature, t.schema_ref, t.created + k, t.gesture, t.undoes, t.size,
-				sha256(int8send(k) || '\x03'::bytea), t.rules, t.grant_ref
+				sha256(int8send(k) || '\x03'::bytea), t.grant_ref
 			FROM generate_series($5::bigint, $6::bigint) k, (SELECT * FROM revisions WHERE seq = $7) t`,
 			s.revBase, resArr, headArr, R, a, b, s.revTmpl))
 		must(tx.Exec(`INSERT INTO ns_log (seq, ns, id, prev_seq, kind, res, target_seq, body, config_seq, author, created, grant_id, no_auth, gestures, via, grant_ref)
@@ -258,8 +258,8 @@ func (r *runner) cliffPreloadSQLite(conn *sql.Conn, s cliffState, N int64, t0 ti
 	for a := int64(1); a <= N; a += cliffChunk {
 		b := min(a+cliffChunk-1, N)
 		tx := must(conn.BeginTx(r.ctx, nil))
-		rev := must(tx.Prepare(`INSERT INTO revisions (seq, res, id, parent_seq, first, kind, patches, author, via, grant_id, signature, schema_ref, created, gesture, undoes, size, digest, rules, grant_ref)
-			SELECT ?, ?, ?, ?, 0, kind, NULL, author, via, grant_id, signature, schema_ref, created + ?, gesture, undoes, size, ?, rules, grant_ref FROM revisions WHERE seq = ?`))
+		rev := must(tx.Prepare(`INSERT INTO revisions (seq, res, id, parent_seq, first, kind, patches, author, via, grant_id, signature, schema_ref, created, gesture, undoes, size, digest, grant_ref)
+			SELECT ?, ?, ?, ?, 0, kind, NULL, author, via, grant_id, signature, schema_ref, created + ?, gesture, undoes, size, ?, grant_ref FROM revisions WHERE seq = ?`))
 		lg := must(tx.Prepare(`INSERT INTO ns_log (seq, ns, id, prev_seq, kind, res, target_seq, body, config_seq, author, created, grant_id, no_auth, gestures, grant_ref)
 			SELECT ?, ns, ?, ?, kind, ?, ?, body, config_seq, author, created, grant_id, no_auth, gestures, grant_ref FROM ns_log WHERE seq = ?`))
 		hh := must(tx.Prepare(`INSERT INTO head_history (res, ns_seq, target_seq) VALUES (?, ?, ?)`))

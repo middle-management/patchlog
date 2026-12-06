@@ -52,6 +52,6 @@ func TestV077XconfHostnameVectors(t *testing.T) {
 // v077xFormat validates v against {"format": f} compiled as V073 does.
 func v077xFormat(t *testing.T, f string, v any) error {
 	t.Helper()
-	sch := compileOpts(t, V073.Options(), map[string]any{"format": f})
+	sch := compileOpts(t, Options(), map[string]any{"format": f})
 	return sch.Validate(v)
 }

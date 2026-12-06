@@ -217,7 +217,7 @@ func re2Server(t *testing.T) []any {
 		rule := map[string]any{"op": "test", "path": "/resource", "schema": map[string]any{"type": "string", "pattern": c.re}}
 		g := k.Grant(t, s.Now(), "user:bob", []string{"re2"}, []string{"read", "create"}, exp, map[string]any{"rules": []any{rule}})
 		bob := s.Client(t, client.WithBearer(g))
-		v := obj{{Key: "name", Value: c.name}, {Key: "fn", Value: "server: PUT /r/{ns}/{name} (grant.DecodeLimited, rules.CompileStrict)"},
+		v := obj{{Key: "name", Value: c.name}, {Key: "fn", Value: "server: PUT /r/{ns}/{name} (grant.DecodeLimited, rules.Compile)"},
 			{Key: "rule", Value: string(jsonv.Canonical(rule))}}
 		var ws []any
 		for _, name := range []string{"derby", "cup"} {

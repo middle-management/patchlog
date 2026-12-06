@@ -494,7 +494,7 @@ func (g *Grant) ruleForms() int {
 }
 
 // compileRules compiles every rule of g's blocks as written now
-// (rules.CompileStrict, §6.4.2): a grant that carries one that doesn't
+// (rules.Compile, §6.4.2): a grant that carries one that doesn't
 // compile, such as one of an unknown form, with a pattern RE2 doesn't
 // accept (§6.6), or with a schema fragment that breaks §6.4.2's rules for
 // fragments, is invalid (401), on every request that doesn't ignore it,
@@ -527,7 +527,7 @@ func compileRule(v any) (*rules.Rule, error) {
 	if ok {
 		return r, nil
 	}
-	r, err := rules.CompileStrict(v)
+	r, err := rules.Compile(v)
 	if err != nil {
 		return nil, err
 	}

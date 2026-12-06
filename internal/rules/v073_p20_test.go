@@ -230,8 +230,8 @@ func TestV073P20EvalTriKnown(t *testing.T) {
 // ban, §6.5 and §6.6 as a schema document is, with no $schema in any
 // subschema and same-document $ref and $dynamicRef only; CIS-15: asserted
 // with draft 2020-12's format set, and no other format; CIS-16: patterns
-// are RE2 with \uXXXX read as \x{XXXX}. A fragment stored before compiles
-// as it did (Compile).
+// are RE2 with \uXXXX read as \x{XXXX}, whenever the fragment was
+// written.
 func TestV073P20SchemaFragments(t *testing.T) {
 	t.Parallel()
 	rule := func(schema string) any {
@@ -259,11 +259,11 @@ func TestV073P20SchemaFragments(t *testing.T) {
 		`{"patternProperties":{"\\udfff":{}}}`,
 		`{"pattern":"(?=a)"}`,
 	} {
-		if _, err := CompileStrict(rule(s)); err == nil {
-			t.Errorf("CompileStrict accepted %s", s)
+		if _, err := Compile(rule(s)); err == nil {
+			t.Errorf("Compile accepted %s", s)
 		}
-		if _, err := CompileListStrict([]any{rule(s)}, nil); err == nil {
-			t.Errorf("CompileListStrict accepted %s", s)
+		if _, err := CompileList([]any{rule(s)}); err == nil {
+			t.Errorf("CompileList accepted %s", s)
 		}
 	}
 	// Accepted, and as §6.6 and the format set say.
@@ -282,9 +282,9 @@ func TestV073P20SchemaFragments(t *testing.T) {
 		{`{"$defs":{"n":{"$anchor":"num","type":"integer"}},"$ref":"#num"}`, `3`, `"3"`},
 		{`{"x-index":{"text":true},"type":"string"}`, `"s"`, `1`},
 	} {
-		r, err := CompileStrict(rule(x.schema))
+		r, err := Compile(rule(x.schema))
 		if err != nil {
-			t.Errorf("CompileStrict(%s): %v", x.schema, err)
+			t.Errorf("Compile(%s): %v", x.schema, err)
 			continue
 		}
 		if !r.Eval(env(`{"a":` + x.yes + `}`)) {
@@ -295,63 +295,17 @@ func TestV073P20SchemaFragments(t *testing.T) {
 		}
 	}
 
-	// As stored: what v0.55 accepted still compiles, and validates as it
-	// did (semver asserted by the library), but for draft 2020-12's
-	// formats, which §6.4.2 asserts whenever a fragment was written
-	// (idn-email, which v0.55 ignored); \u patterns, which RE2 refused,
-	// now compile too.
-	for _, x := range []struct {
-		schema, yes, no string
-	}{
-		{`{"$id":"x","type":"string"}`, `"s"`, `1`},
-		{`{"foo":1,"type":"string"}`, `"s"`, `1`},
-		{`{"properties":{"b":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"string"}}}`, `{"b":"s"}`, `{"b":1}`},
-		{`{"format":"semver"}`, `"1.2.3"`, `"one"`},
-		{`{"format":"nope","type":"string"}`, `"s"`, `1`},
-		{`{"format":"idn-email","type":"string"}`, `"jörg@exämple.se"`, `"not an email"`},
-		{`{"format":"idn-hostname","properties":{"b":{"$schema":"https://json-schema.org/draft/2020-12/schema","format":"semver"}}}`, `"exämple.se"`, `"-bad-.se"`},
-		{`{"pattern":"^\\u00e9$"}`, `"é"`, `"e"`},
-		{`{"pattern":"^\\x{D800}?a$"}`, `"a"`, `"b"`},
-	} {
-		r, err := Compile(rule(x.schema))
-		if err != nil {
-			t.Errorf("Compile(%s): %v", x.schema, err)
-			continue
-		}
-		if !r.Eval(env(`{"a":`+x.yes+`}`)) || r.Eval(env(`{"a":`+x.no+`}`)) {
-			t.Errorf("as stored %s: %s should pass and %s fail", x.schema, x.yes, x.no)
-		}
-		rs, err := CompileList([]any{rule(x.schema)})
-		if err != nil || len(rs) != 1 {
-			t.Errorf("CompileList(%s): %v", x.schema, err)
-		}
-	}
-	// A rule kept unchanged from a stored document compiles as stored;
-	// any other in the list is held to the fragment rules.
-	old := rule(`{"format":"semver"}`)
-	kept := func(r any) bool { return jsonv.Equal(r, old) }
-	if _, err := CompileListStrict([]any{rule(`{"type":"string"}`), old}, kept); err != nil {
-		t.Errorf("a kept rule: %v", err)
-	}
-	if _, err := CompileListStrict([]any{old, rule(`{"format":"period"}`)}, kept); err == nil {
-		t.Error("a new rule beside a kept one was accepted")
-	}
-	// Nested forms are held too, and a kept rule is kept whole.
+	// Nested forms are held too.
 	nested := jsonv.MustParse([]byte(`{"if":[{"op":"test","path":"/action","value":"create"}],"then":[{"not":{"op":"test","path":"/doc","schema":{"$id":"x"}}}]}`))
-	if _, err := CompileStrict(nested); err == nil {
+	if _, err := Compile(nested); err == nil {
 		t.Error("a nested fragment escaped the rules")
-	}
-	if _, err := CompileListStrict([]any{nested}, func(r any) bool { return jsonv.Equal(r, nested) }); err != nil {
-		t.Errorf("a kept nested rule: %v", err)
 	}
 }
 
 // CIS-15 (§6.4.2): a rule's schema is applied with format assertions as
-// at step 5 of §6.2, whichever way the rule compiles. A rule written now
-// is accepted by CompileStrict, but evaluated as it is compiled from
-// where it is kept: a grant's rules and a key scope's attrs through
-// Compile, a namespace document's through CompileList (its stored
-// parse). Each asserts what CompileStrict's does.
+// at step 5 of §6.2, whichever way the rule compiles: a grant's rules and
+// a key scope's attrs through Compile, a namespace document's through
+// CompileList.
 func TestV073P20FragmentFormatsEvaluated(t *testing.T) {
 	t.Parallel()
 	for _, x := range []struct {
@@ -364,10 +318,6 @@ func TestV073P20FragmentFormatsEvaluated(t *testing.T) {
 		{`{"pattern":"^\\u00e9$","format":"idn-hostname"}`, `"é"`, `"e"`},
 	} {
 		v := jsonv.MustParse([]byte(`{"op":"test","path":"/a","schema":` + x.schema + `}`))
-		strict, err := CompileStrict(v)
-		if err != nil {
-			t.Fatalf("CompileStrict(%s): %v", x.schema, err)
-		}
 		stored, err := Compile(v)
 		if err != nil {
 			t.Fatalf("Compile(%s): %v", x.schema, err)
@@ -376,7 +326,7 @@ func TestV073P20FragmentFormatsEvaluated(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CompileList(%s): %v", x.schema, err)
 		}
-		for name, r := range map[string]*Rule{"CompileStrict": strict, "Compile": stored, "CompileList": list[0]} {
+		for name, r := range map[string]*Rule{"Compile": stored, "CompileList": list[0]} {
 			if !r.Eval(env(`{"a":` + x.yes + `}`)) {
 				t.Errorf("%s(%s): %s fails", name, x.schema, x.yes)
 			}

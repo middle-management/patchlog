@@ -180,16 +180,10 @@ type e2eSchemas struct {
 	m      map[string]any  // schema revision path -> document, in its own namespace
 	drafts map[string]any  // schema revision path -> document drafted in a branch (§6.1)
 	branch map[string]bool // namespace -> is a branch
-	// rules and draftRules are the markers the server served m's and
-	// drafts' revisions with (Doc.Rules), metadata only since v0.74: every
-	// revision compiles under this version's rules, as the core compiles
-	// it (§6.1).
-	rules, draftRules map[string]schema.Rules
 }
 
 func newE2ESchemas() *e2eSchemas {
-	return &e2eSchemas{v: schema.NewValidator(), m: map[string]any{}, drafts: map[string]any{}, branch: map[string]bool{},
-		rules: map[string]schema.Rules{}, draftRules: map[string]schema.Rules{}}
+	return &e2eSchemas{v: schema.NewValidator(), m: map[string]any{}, drafts: map[string]any{}, branch: map[string]bool{}}
 }
 
 // E2E returns an e2e view of c. recipient is the private key whose public
@@ -958,7 +952,7 @@ func (x *E2E) prepareWrite(ctx context.Context, ns, name, base string, patches a
 		return fail(fmt.Errorf("client: e2e write %s/%s: %w", ns, name, err))
 	}
 	if !x.noValidate {
-		if msg, err := x.validate(ctx, ns, nd, false); err != nil {
+		if msg, err := x.validate(ctx, ns, nd); err != nil {
 			return nil, err
 		} else if msg != "" {
 			return nil, fmt.Errorf("client: e2e write %s/%s: the document doesn't validate against its $schema: %s", ns, name, msg)
@@ -1829,7 +1823,7 @@ func (x *E2E) Validate(ctx context.Context, doc any) (string, error) {
 	if x.noValidate {
 		return "", nil
 	}
-	return x.validate(ctx, "", doc, false)
+	return x.validate(ctx, "", doc)
 }
 
 // ValidateIn is Validate for a document written to namespace target,
@@ -1840,7 +1834,7 @@ func (x *E2E) ValidateIn(ctx context.Context, target string, doc any) (string, e
 	if x.noValidate {
 		return "", nil
 	}
-	return x.validate(ctx, target, doc, false)
+	return x.validate(ctx, target, doc)
 }
 
 // foldStart fetches the document a fold starts from at since, from
@@ -2078,7 +2072,7 @@ func (x *E2E) fold(ctx context.Context, ns, name, id, since string, arr []any) (
 			}
 			continue
 		}
-		msg, err = x.validate(ctx, ns, nd, true)
+		msg, err = x.validate(ctx, ns, nd)
 		if err != nil {
 			return nil, err
 		}
@@ -2123,12 +2117,10 @@ func (e *errSchemaLoad) Unwrap() error { return e.err }
 // error when a schema couldn't be fetched. A typed document validates
 // against the revision it names, each revision of whose $ref closure
 // compiles under this version's rules, as the core validates it: every
-// schema compiles under this version, whatever version stored it (§6.1,
-// v0.74). The markers servers send (Doc.Rules) and stored, which a fold
-// passes for a revision it re-validates, are still handed to the
-// validator but select nothing, so a stored revision only an earlier
-// version accepted, or one typed by such a schema, is flagged.
-func (x *E2E) validate(ctx context.Context, target string, doc any, stored bool) (string, error) {
+// schema compiles under this version, whatever version stored it (§6.1),
+// so a stored revision only an earlier version accepted, or one typed by
+// such a schema, is flagged.
+func (x *E2E) validate(ctx context.Context, target string, doc any) (string, error) {
 	m, ok := doc.(map[string]any)
 	if !ok {
 		return "", nil
@@ -2173,24 +2165,12 @@ func (x *E2E) validate(ctx context.Context, target string, doc any, stored bool)
 		}
 		x.schemas.mu.Lock()
 		if r.NS == ref.NS {
-			x.schemas.m[ref.Path()], x.schemas.rules[ref.Path()] = r.Doc.Value, r.Doc.Rules
+			x.schemas.m[ref.Path()] = r.Doc.Value
 		} else {
-			x.schemas.drafts[ref.Path()], x.schemas.draftRules[ref.Path()] = r.Doc.Value, r.Doc.Rules
+			x.schemas.drafts[ref.Path()] = r.Doc.Value
 		}
 		x.schemas.mu.Unlock()
 		return r.Doc.Value, nil
-	}
-	// The marker of a revision load returned, which it fetched first.
-	rulesOf := func(ref schema.Ref) schema.Rules {
-		x.schemas.mu.Lock()
-		defer x.schemas.mu.Unlock()
-		if r, ok := x.schemas.rules[ref.Path()]; ok {
-			return r
-		}
-		if r, ok := x.schemas.draftRules[ref.Path()]; ok && drafts {
-			return r
-		}
-		return schema.Legacy
 	}
 	// The validator keeps compiled schemas, so whether each revision of the
 	// closure resolves for this target is checked first.
@@ -2217,11 +2197,7 @@ func (x *E2E) validate(ctx context.Context, target string, doc any, stored bool)
 			}
 		}
 	}
-	rules := schema.V073 // a schema document written now
-	if stored {
-		rules = schema.Legacy
-	}
-	err := x.schemas.v.ValidateMarked(doc, load, rules, rulesOf)
+	err := x.schemas.v.Validate(doc, load)
 	if err == nil {
 		return "", nil
 	}

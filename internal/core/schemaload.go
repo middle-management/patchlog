@@ -1,8 +1,6 @@
 package core
 
 import (
-	"bytes"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -16,41 +14,11 @@ import (
 	"github.com/middle-management/patchlog/internal/schema"
 )
 
-// Schema rules markers: metadata only since v0.74.
-//
-// Every schema compiles under this version, whatever version stored it
-// (§6.1, SPEC-CHANGELOG v0.74 Core), so the markers below select nothing:
-// schema.Validator.ValidateMarked ignores them, a schema document is
-// checked in write mode, and each revision of a closure compiles under
-// current rules, a stored revision only an earlier version accepted being
-// an invalid schema (a write pinning it is 422 invalid). They are still
-// recorded and served, unchanged, so a database keeps
-// the same rows either side of the upgrade:
-//
-// Each revision row records, in revisions.rules, the rules its document was
-// written under (schema.Rules): V073 for those written now, Legacy for a
-// copy of a revision stored under the earlier rules. Rows from before the
-// column are NULL, read as Legacy. The marker never changes, and isn't
-// part of the revision id.
-//
-// A schema revision read in the clear carries its marker in
-// schema.RulesHeader (Rev.SchemaRules).
-//
-// A revision whose document is a schema document and whose id other rows
-// already have is a content-addressed copy of them (§3.3): a fast-forward
-// merge, a same-deployment import or a branch's replay of its base's
-// revision. It inherits their marker, Legacy if any is. Only rows the
-// write may take content from count: in the namespace written and its
-// local bases, and in a batch's local source, read unrestricted, and its
-// bases (copiesIn), so the marker reveals nothing about namespaces the
-// writer can't read.
-
-// validateStep is step 5 for one step (§6.1, §6.2): it fixes the rules
-// marker of the revision the step writes (docRules), which step 7 stores,
-// and validates the resulting document under this version's rules (§6.1):
-// a schema document in write mode, any other against the schema revision
-// it names, each revision of its closure compiled under current rules;
-// the markers select nothing (ValidateMarked).
+// validateStep is step 5 for one step (§6.1, §6.2): it validates the
+// resulting document under this version's rules (§6.1): a schema document
+// as one written now, any other against the schema revision it names,
+// each revision of its closure compiled under current rules, whatever
+// version stored it.
 //
 // A patch to a document this engine has itself validated against the same
 // schema revision is validated only where it can have changed the verdict
@@ -58,8 +26,6 @@ import (
 //
 // The validation draws on m, the step's meter (writeMeter).
 func (t *tx) validateStep(step *stepState, sc *schemaCtx, pending map[string]any, m *writeMeter) (string, *Error) {
-	rules := t.docRules(step.id, step.doc, sc)
-	step.legacy = rules == schema.Legacy
 	changed, partial := t.e.changedPaths(step)
 	typed, err := t.validateDoc(step.doc, len(step.docCanon), changed, partial, sc, pending, m)
 	if err == nil {
@@ -184,126 +150,6 @@ func (e *Engine) changedPaths(step *stepState) ([]string, bool) {
 	return out, true
 }
 
-// rulesColumn is the revisions.rules value of the revision a step writes,
-// its schema rules marker (validateStep).
-func (s *stepState) rulesColumn() int {
-	if s.legacy {
-		return int(schema.Legacy)
-	}
-	return int(schema.V073)
-}
-
-// docRules is the rules marker of a revision with id and document doc
-// written now: V073, unless doc is a schema document and rows the write may
-// copy from already have id (copiesIn), whose marker it inherits, Legacy if
-// any of them is. Other documents' markers select nothing.
-func (t *tx) docRules(id ids.ID, doc any, sc *schemaCtx) schema.Rules {
-	if !schema.IsSchemaDoc(doc) {
-		return schema.V073
-	}
-	if r, ok := sc.copied[id]; ok {
-		return r
-	}
-	nss := sc.copiesIn(t)
-	var n int
-	var least sql.NullInt64
-	k, b := t.e.idArgs(id[:])
-	t.must(t.QueryRow(docRulesSQL(t.e), k, b, t.e.arrayArg(nss)).Scan(&n, &least))
-	rules := schema.V073
-	if n > 0 && least.Int64 == int64(schema.Legacy) {
-		rules = schema.Legacy
-	}
-	if sc.copied == nil {
-		sc.copied = map[ids.ID]schema.Rules{}
-	}
-	sc.copied[id] = rules
-	return rules
-}
-
-// docRulesSQL is docRules' query: the revisions with an id, found by its
-// key across resources (revisions_id8) and then whole, each joined to its
-// resource by its primary key and kept if in one of the namespaces of an
-// array argument, never driven from those namespaces' resources (as
-// copyRowsSQL).
-func docRulesSQL(e *Engine) string {
-	if e.pg {
-		return `SELECT COUNT(*), MIN(COALESCE(r.rules, 0)) FROM revisions r,
-		LATERAL (SELECT ns FROM resources WHERE res = r.res OFFSET 0) s
-		WHERE ` + e.idIs("r.id") + ` AND r.kind = 0 AND ` + e.inArray("s.ns", "bigint")
-	}
-	return `SELECT COUNT(*), MIN(COALESCE(r.rules, 0)) FROM revisions r CROSS JOIN resources s
-		WHERE ` + e.idIs("r.id") + ` AND r.kind = 0 AND s.res = r.res AND ` + e.inArray("+s.ns", "bigint")
-}
-
-// rowRules is the rules marker revision row seq was stored with: NULL
-// (written before markers) is
-// Legacy. A row's marker never
-// changes, whoever resolves it: the transaction keeps it (t.schemas, by
-// seq), read ahead with the heads of a batch's pinned schemas
-// (prefetchRules).
-func (t *tx) rowRules(seq int64) schema.Rules {
-	if l, ok := t.schemas[schemaKey{seq: seq}]; ok {
-		return l.rules
-	}
-	var r sql.NullInt64
-	t.must(t.QueryRow(`SELECT rules FROM revisions WHERE seq = ?`, seq).Scan(&r))
-	return t.knowRules(seq, r)
-}
-
-// schemaRulesHeader is Rev.SchemaRules for revision row r served with
-// document b: its marker if b is a schema document, "" otherwise.
-func (t *tx) schemaRulesHeader(r *revRow, b []byte) string {
-	if !bytes.Contains(b, schemaDialectMember) {
-		return ""
-	}
-	doc, err := jsonv.Parse(b)
-	if err != nil || !schema.IsSchemaDoc(doc) {
-		return ""
-	}
-	return t.rowRules(r.seq).String()
-}
-
-// schemaDialectMember is how a schema document's $schema reads in its
-// canonical bytes (§3.1), which every schema document holds.
-var schemaDialectMember = []byte(`"$schema":"` + schema.Dialect2020 + `"`)
-
-// knowRules keeps the marker of row seq, stored as r, for the transaction.
-func (t *tx) knowRules(seq int64, r sql.NullInt64) schema.Rules {
-	rules := schema.Legacy
-	if r.Valid && r.Int64 == int64(schema.V073) {
-		rules = schema.V073
-	}
-	if t.schemas == nil {
-		t.schemas = map[schemaKey]schemaLoaded{}
-	}
-	t.schemas[schemaKey{seq: seq}] = schemaLoaded{rules: rules}
-	return rules
-}
-
-// prefetchRules reads the rules markers of the revision rows seqs in one
-// statement (rowRules), but those the transaction knows.
-func (t *tx) prefetchRules(seqs []int64) {
-	var want []int64
-	for _, s := range seqs {
-		if _, ok := t.schemas[schemaKey{seq: s}]; !ok {
-			want = append(want, s)
-		}
-	}
-	if len(want) == 0 {
-		return
-	}
-	rows, err := t.Query(`SELECT seq, rules FROM revisions WHERE `+t.e.inArray("seq", "bigint"), t.e.arrayArg(want))
-	t.must(err)
-	defer rows.Close()
-	for rows.Next() {
-		var seq int64
-		var r sql.NullInt64
-		t.must(rows.Scan(&seq, &r))
-		t.knowRules(seq, r)
-	}
-	t.must(rows.Err())
-}
-
 // validateDoc is step 5: resolve $schema and validate (§6.1). With
 // partial, the document is one changed at changed from one known valid
 // against the same schema revision (changedPaths), and is validated there.
@@ -350,8 +196,7 @@ func (t *tx) validateDoc(doc any, size int, changed []string, partial bool, sc *
 		}
 	}
 	// Each revision of the closure compiles under this version's rules,
-	// whatever its marker (§6.1), so neither rules nor the markers of the
-	// closure select anything.
+	// whatever version stored it (§6.1).
 	// The validation may take what the write's meter has left: the rules
 	// of its step 1 drew on it already, and those of step 6 draw on the
 	// rest (§6.6 Validation work). A budget of 0 is no limit to the
@@ -502,8 +347,7 @@ func (t *tx) loadSchema(ref schema.Ref, sc *schemaCtx, pending map[string]any) (
 }
 
 // schemaKey and schemaLoaded are a transaction's resolved schema paths,
-// per writer (loadSchema); and, by seq alone, the rules markers of
-// revision rows, which are the row's whoever resolves it (rowRules).
+// per writer (loadSchema).
 type schemaKey struct {
 	sc   *schemaCtx
 	path string
@@ -513,11 +357,8 @@ type schemaKey struct {
 type schemaLoaded struct {
 	doc any
 	err error
-	// seq is the row doc was read from, whose rules marker doc compiles
-	// under (schemaRules); 0 if none. rules is a row's marker, in an
-	// entry by seq.
-	seq   int64
-	rules schema.Rules
+	// seq is the row doc was read from; 0 if none.
+	seq int64
 	// refs is schema.Refs(doc), once hasRefs (schemaRefs).
 	refs    []schema.Ref
 	hasRefs bool
@@ -722,7 +563,6 @@ func (t *tx) prefetchSchemas(refs []schema.Ref) {
 		t.must(rows.Err())
 		rows.Close()
 	}
-	var heads []int64
 	for _, name := range nsNames {
 		n := t.schemaNS(name) // as loadSchemaIn reads it (writeDeps)
 		// loadSchemaIn reads no resource of a namespace that is unknown,
@@ -731,17 +571,8 @@ func (t *tx) prefetchSchemas(refs []schema.Ref) {
 		if n == nil || n.purged || n.isBranch() || t.isE2E(n) {
 			continue
 		}
-		names := sortedKeys(byNS[name])
-		t.prefetchHeads(n, names, nil)
-		for _, nm := range names {
-			if r := t.memo.res[resKey{n.id, nm}]; r != nil && r.headSeq.Valid {
-				heads = append(heads, r.headSeq.Int64)
-			}
-		}
+		t.prefetchHeads(n, sortedKeys(byNS[name]), nil)
 	}
-	// The heads' rules markers (schemaRules), metadata only since v0.74
-	// (§6.1).
-	t.prefetchRules(heads)
 }
 
 // schemaRevRow finds revision ref.Rev of resource ref.Name in n: nil if

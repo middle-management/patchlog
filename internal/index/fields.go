@@ -232,12 +232,12 @@ func hasKind(v any, kind string) bool {
 // doesn't compile, which matches no name), as the core reads it when it
 // validates: \uXXXX is a code point and a lone surrogate is refused
 // (§6.6), whenever the schema was stored, since every schema compiles
-// under this version (schema.V073, §6.1).
+// under this version (schema.CompileRegexp, §6.1).
 func (w *markWalk) regexp(pat string) *regexp.Regexp {
 	if re, ok := w.res[pat]; ok {
 		return re
 	}
-	re, err := schema.V073.CompileRegexp(pat)
+	re, err := schema.CompileRegexp(pat)
 	if err != nil {
 		re = nil
 	}

@@ -327,39 +327,8 @@ type schemaCtx struct {
 	// any that verifies for a candidate branch reads drafts there.
 	creds []Credentials
 	// source is a batch's local source the writer reads unrestricted
-	// (checkSource), whose revisions a write may copy (copiesIn); nil if
-	// none.
+	// (checkSource); nil if none.
 	source *batchSource
-	// copied are the rules markers docRules fixed, by revision id; copies
-	// the namespaces a copy inherits a marker from (copiesIn), once known.
-	copied map[ids.ID]schema.Rules
-	copies []int64
-}
-
-// copiesIn lists the namespaces whose revisions a write may copy by id,
-// inheriting their rules marker (docRules): the namespace written and its
-// bases, which it reads through, and a batch's local source, read
-// unrestricted, and its bases.
-func (sc *schemaCtx) copiesIn(t *tx) []int64 {
-	if sc.copies != nil {
-		return sc.copies
-	}
-	sc.copies = []int64{}
-	add := func(n *nsRow) {
-		for x := linkOf(n); ; x = t.link(x.base.Int64) {
-			sc.copies = append(sc.copies, x.id)
-			if !x.isBranch() {
-				return
-			}
-		}
-	}
-	if sc.target != nil {
-		add(sc.target)
-	}
-	if sc.source != nil && sc.source.n != nil {
-		add(sc.source.n)
-	}
-	return sc.copies
 }
 
 // loadDraft looks a schema revision up among the candidates serving the
