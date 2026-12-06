@@ -428,8 +428,8 @@ stay open (4, 5, 6), rewritten above and marked "was v0.90 Open n". Carried, as 
   "a deployment that can't rebuild the follow state may discard the batches' content instead".
   The reference does neither for batches recorded before its importer column: Reference gap 2.
 - **13** (an undefined member an earlier draft stored): §7.4 Versions: "A config write may still
-  keep unchanged one that an earlier draft stored (Reading this spec)"; HTTP-35. As the reference
-  does.
+  keep unchanged one that an earlier draft stored (Reading this spec)"; HTTP-35. A MAY: the
+  reference checks every member a config write holds, and refuses such a member.
 - **Storage 1** (a batch whose local `source` names a purged namespace): §7.5: "A local
   `source.ns` that is purged is `410` (`purged`, with `ns` and `head`, §8.5) for any caller, at
   step 4 of §6.2"; HTTP-47, Protection scenario 42. The reference answers so, and has trimmed
@@ -1310,10 +1310,10 @@ went against it, the reference changed, in the area named:
   mapping, R-LDH only as an A-label (35 above); copies check `400`, `428`, `422`, then the
   source; sealed bundles reject non-canonical line headers, and archive lines are padded where
   `pad` is set (I.15's rejection vectors are still to come); a snapshot `kid`'s op is the
-  branch's own by its `pl.ns`; data written under earlier drafts gets nothing promised, so stored
-  rule fragments, stored Biscuit version 0 forms, the legacy keyring, resent stored content,
-  `via` on older entries and revocation ids from before v0.71 keep the reference's handling (34,
-  45 and 48 above).
+  branch's own by its `pl.ns`; data written under earlier drafts gets nothing promised: stored
+  rule fragments, stored Biscuit version 0 forms and the legacy keyring are refused; resent
+  stored content and `via` on older entries keep the reference's handling, and so do revocation
+  ids from before v0.71, which still revoke (34, 45 and 48 above).
 - **Merges, the janitor and gateways** (v0.74 27, 28, 29 in part, 30, 31 in part, 35): a batch
   counts against `merged` and `superseded` only through its items (changed: `internal/janitor/janitor.go`
   `countingItem`; 33 above); "what this check needs" is what the purge stopped serving;

@@ -1582,9 +1582,8 @@ patchlog janitor --ns matches                     # purge merged/superseded/aban
   `RebaseResult.DroppedReaders` lists by thumbprint the readers of the old branch's newest epoch
   the successor's keyring lacks, and with `--switch` the rebase stops before replaying
   (`merge.ErrReadersDropped`), the old branch still in use, until it is run again with them
-  named (§F.8.1, §E.3.2). A keyring not in the §E.3.2 form, such as one in the format before
-  v0.63, the branch's own or read through from its base, is an error naming the namespace
-  (v0.81; the v0.26.1 client's `migrate-keyring` wraps it again before upgrading). With `--switch` a
+  named (§F.8.1, §E.3.2). A keyring not in the §E.3.2 form, the branch's own or read through
+  from its base, is an error naming the namespace. With `--switch` a
   first replay that leaves a resource unmerged (below) stops before the switch too
   (`merge.ErrLeftOut`, `RebaseResult.LeftOut`), unless `RebaseOptions.LeaveOut`, since the
   frozen old branch would be the only place holding that change (§F.5, v0.76). Since v0.77 the
@@ -2199,12 +2198,9 @@ curl -X PATCH $B/ns/vault -H "$P" -H 'If-None-Match: *' -H "Authorization: Beare
   serves as the branch's document, so this guards a first contact with an honest or
   misconfigured server or cache; against a hostile one, give `--expect-level` for the branch
   itself. Keyring writes (`InitKeyring`, `AddReader`, `RotateEpoch`, and the playground's) carry a
-  fresh `$nonce` where the keyring read has one, so the next one mends a keyring whose `$nonce`
-  predates v0.76, which `/keys` doesn't relay meanwhile (v0.81). A keyring in the format before
-  v0.63 is no longer relayed or read, and keys wrapped
-  under the info before v0.63 no longer open (v0.81): a key holder wraps it again with the
-  v0.26.1 client's `patchlog e2e migrate-keyring` before upgrading, as this version has no such
-  command.
+  fresh `$nonce` where the keyring read has one, never a copy. A keyring not in the §E.3.2 form,
+  its `$nonce` of §C.7's fresh form included, is neither relayed nor read, and no client operation
+  replaces it.
 - **`POST /ns/{ns}/keys`** relays only wrapped keys: it needs a verified grant with `read`
   whose root block carries `enc` (else `422`; verified grants without `read`, and grants whose
   rules refuse every read, `403`, v0.74). A grant limited to some resources gets its own entries too, without reading the
@@ -2359,9 +2355,7 @@ the core only through its public API, and keeps nothing but memory caches.
 - What the server keeps is per user (§H.7) and never shared with another: in a gateway, a user is
   the root `sub` with the key that verified the grant, as `GET /ns/{ns}/principal` names it by
   thumbprint (`key`, the same in every namespace; v0.73), never the token, so after a key
-  rotation the person is a new user (a core before v0.56, which names no key, gives the root
-  `sub` and `kid` with the namespace whose key verified it, since a kid names a key of one
-  namespace's document): every token of one person, minted again
+  rotation the person is a new user: every token of one person, minted again
   or attenuated offline, is the same user, whose own delete is theirs, not someone else's, and
   whose records and guards carry over (under a core that names no key, a token attenuated to
   leave out the namespace that verified the others is verified in another, and is another user;
@@ -3278,12 +3272,8 @@ patchlog import --ns secret -i s.plb --identity me.jwk --atomic
   target is refused only below the bundle's lowest epoch, or past the epoch of a sealed line it
   lacks, and moving it up needs `config` with a `*` key (§G.5.1). Diverged e2e documents can only
   be skipped: comparing or rewriting them needs a client with the keys (§F.8). A bundle whose
-  keyring history holds a revision in the format before v0.63, or a keyring line that isn't a
-  keyring document, is refused at step 1, before anything is written, with the reason
-  (§G.5.1, §E.3.2, v0.73): such history can't be imported at all, since migrating the keyring at
-  the source leaves its earlier revisions as they were, so e2e backups of a namespace whose
-  keyring was ever stored before v0.63 can't be restored by bundle import; only a client holding
-  the keys can carry the content over, sealed again with new ids. An import's incoming writes
+  keyring history holds a revision that isn't a keyring document of §E.3.2 is refused at step 1,
+  before anything is written, with the reason (§G.5.1, §E.3.2). An import's incoming writes
   count the `from` of each `copy` when looking for conflicts, as a merge does for a branch.
 
 ### Importing external schemas (§6.1)
@@ -3492,10 +3482,10 @@ patchlog e2e keys vault                                         # what /keys giv
 ```
 
 Keys and keyrings made before v0.93 (X25519 identities, keyrings of unsigned entries) are no
-longer read: make X-Wing identities for the readers and a signing key for the admin, put the
-new `enc` in the readers' grants, and have a key holder with a `*` key write a new keyring
-(`patchlog e2e rotate NS READER.pub.jwk… --yes`). What was sealed under the old epochs stays
-readable only to whoever kept its epoch keys.
+longer read, and no command reads, rotates or replaces such a keyring: as "Upgrading to v0.93"
+in the spec has it, that end-to-end content is lost unless its keys were first exported with an
+earlier version. Make X-Wing identities for the readers and a signing key for the admin, and keep
+new content in a new e2e namespace (`patchlog e2e init`).
 
 **Grants.** `patchlog grant inspect TOKEN` decodes a grant offline (its blocks, scopes, expiry;
 signatures aren't checked); `grant check NS TOKEN` verifies it as the namespace would, as of its

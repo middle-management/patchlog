@@ -50,6 +50,27 @@ How to write an entry (each version's section becomes its GitHub release notes):
   and the default region come from the usual AWS configuration ([Blob storage](docs/GUIDE.md#blob-storage)).
   `--blob-store file:///DIR` is `--blob-dir DIR`, which keeps working; `archive restore` takes both.
 
+### Removed
+
+- `X-Schema-Rules`, the schema rules marker of a revision read (Go: `client.Doc.Rules`,
+  `Doc.RulesKnown`, `Client.SchemaRules`); every schema compiles under this version.
+- `schema import --declare-schema` (for servers before spec v0.36).
+- `patchlog e2e migrate-keyring`'s removal message: it is an unknown command.
+- `e2e rotate --yes` replacing a keyring written before v0.93, and Go `RotateEpoch` doing so.
+- A config write keeping a member, revocation or key entry an earlier draft stored unchanged:
+  every member is checked.
+- `OTEL_*_EXPORTER=logging` (OpenTelemetry's old name for `console`).
+- Sealed payloads with a `zip` header (refused as malformed); `/keys` entries' `resource` and
+  `suite`, which servers before v0.63 sent; a keyring `$nonce` not of the fresh form.
+- The client's reading of `/heads` as `{ items }` and of `/principal` roles as names; the dav
+  gateway's handling of cores before v0.56, whose `/principal` named no `key` or `operator`.
+- `grant show --json` gives `stored` as one string (Go `client.GrantDoc.Stored`).
+- Refusing a SQLite path whose database a release before v0.21, which didn't escape `#`, `?` or
+  `%` in paths, kept under another name.
+- Go: `core.Engine.ReadArchive`, `OpenArchive`, `ReadSealedBlob`, `IsPostgres`,
+  `Credentials.Viewed`, `client.Client.UnfilteredOnly`, `grant.ParseStored`, `seal.SealUncompressed`,
+  `seal.IsPadded`, `sqlitedsn.Legacy`, `CheckLegacy`.
+
 ### Fixes
 
 - The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant
@@ -70,10 +91,18 @@ How to write an entry (each version's section becomes its GitHub release notes):
   `--accept-grants-without-aud-until` (use `index --follow-aud-transition`).
 - **Encryption keys:** make new X-Wing identities (`bundle keygen`) for grants' `enc` and for
   readers; X25519 key files are refused.
-- **E2E namespaces:** make an admin signing key, give readers `--trusted-signer`, and replace each
-  keyring with `e2e rotate NS readers… --yes`. Export old epoch keys with the old binary first if
-  you need old content.
+- **E2E namespaces:** a keyring written before this version is neither read nor replaced, and its
+  content is lost: export old epoch keys with the old binary first if you need it, then make an
+  admin signing key, give readers `--trusted-signer`, and keep new content in a new e2e namespace.
 - **Sealed bundles and encrypted archives written before this version can't be read.**
+- **Data from earlier drafts is refused, not read as it was:** a stored schema revision or rule
+  fragment only an earlier version accepted (a `semver` format, a pattern only raw RE2 took) makes
+  documents typed by it, and the namespace document holding it, invalid (`422`; a stored
+  namespace document that doesn't parse is a `500`); grants stored as whole chains (before v0.73)
+  or signed over Biscuit's version 0 payload (before v0.74) are not read; archives in the PLAR
+  format (before v0.73) don't open; a key's `sub` pattern only raw RE2 took no longer loads; JSON
+  holding a Unicode noncharacter is refused wherever it is read, stored rows and other
+  deployments' answers included. The `revisions.rules` column is dropped by a migration.
 
 ## v0.39.0
 
