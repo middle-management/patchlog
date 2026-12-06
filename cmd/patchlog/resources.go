@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/middle-management/patchlog/internal/client"
+	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/jsonv"
 	"github.com/middle-management/patchlog/internal/schema"
 )
@@ -698,6 +699,15 @@ func (a *nsPurgeCmd) run(string) { runClient(a) }
 func (a *nsPurgeCmd) exec(ctx context.Context, out, errw io.Writer) error {
 	c := a.writer()
 	h, err := c.NSHead(ctx, a.NS)
+	if ae, ok := client.AsAPIError(err); ok && ae.Status == 500 && a.Force && a.Yes {
+		// A namespace whose stored document an earlier draft wrote
+		// answers 500 to reads, but yields to an operator's forced
+		// purge, whose 412 names its head.
+		_, perr := c.PurgeNamespaceForce(ctx, a.NS, ids.ID{}.String(), true)
+		if pe, ok := client.AsAPIError(perr); ok && pe.Status == 412 && pe.Head() != "" {
+			h, err = &client.NSHead{ID: pe.Head()}, nil
+		}
+	}
 	if err != nil {
 		return err
 	}

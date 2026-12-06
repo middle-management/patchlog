@@ -533,6 +533,28 @@ batch sources and bundles carry: `scheme://host[:port]` in lowercase ASCII, an I
 A-label, without a default port, path or trailing slash. `serve` refuses any other form at
 startup.
 
+### Checking before an upgrade
+
+```sh
+./patchlog check-upgrade --db prod.db      # or a Postgres URL; exit 1 if it names anything
+```
+
+`check-upgrade` opens the database for reading only (SQLite read-only, Postgres in read-only
+transactions; no migration runs) and lists what this version won't read:
+
+- **Encrypted data an earlier draft wrote**: namespaces raised to e2e before v0.78, sealings
+  under an earlier draft's keys (before v0.81 and v0.89, blob sealings before v0.89), e2e keyrings
+  written before the deployment first ran v0.93, prune snapshots of earlier drafts. `serve`
+  refuses to start on such a database, before migrating anything and naming the namespaces;
+  export them with the version that wrote them, which can still open it, and purge them there
+  (spec, Upgrading to v0.93). An unencrypted database has none and upgrades as before.
+- **Documents this version's parser refuses**: a namespace document an earlier draft wrote (the
+  namespace answers `500`), and schema revisions documents are typed by that no longer compile.
+  An operator's forced purge (`patchlog ns purge NS --force --yes` with an operator grant, no freeze
+  needed) removes such a namespace; retention skips it, logging it once. With migrations
+  pending, the documents are checked only once a start of this version has migrated the
+  database, and the report says so.
+
 ### Postgres (D.8)
 
 SQLite is the default. Give `--db` a Postgres URL instead of a file (or set `PATCHLOG_DB`, which
@@ -817,9 +839,9 @@ startup.
   and `X-Real-IP` never count. A range must hold no address that relays plain traffic from outside
   it (a NAT gateway, a node port, a proxy listening outside it): a proxy whose own address is in a
   range makes everything it forwards count as from inside. With a range given, `--origin` may be
-  an `http` origin on any host (canonical: lowercase, no default port, no path), for a deployment
-  every client reaches from within the network, its host a name no other deployment uses (`aud`
-  tells deployments apart by origin alone). Ranges are parsed strictly (`10.0.0.0/8`, `fd00::/8`; a
+  an `http` origin (canonical: lowercase, no default port, no path), for a deployment every client
+  reaches from within the network, its host a name, never an IP address, that no other deployment
+  uses (`aud` tells deployments apart by origin alone; v0.95). Ranges are parsed strictly (`10.0.0.0/8`, `fd00::/8`; a
   bare address is a `/32` or `/128`); one with host bits set or that isn't an address exits at
   startup. Only `serve` drops plain-http credentials (the index and dav services keep them, and
   dav and streams refuse a plain-http listener without `--insecure`), so it is the only server
@@ -830,13 +852,18 @@ startup.
   and streams services. It sends the grant (and cookies) over plain http to that origin alone,
   and only through a connection whose peer address is in its ranges: the client dials it
   directly (no proxy) and drops a connection to an address outside them, so a name that resolves
-  elsewhere gets nothing. That origin's operator keys are read over it too; a `jwks_uri` outside
-  it still needs https or loopback. There is no option for every host. In Go,
+  elsewhere gets nothing; `HTTP_PROXY` is never used for it, and a redirect is followed with the
+  grant only within that origin (v0.95). That origin's operator keys are read over it too; a
+  `jwks_uri` outside it still needs https or loopback. There is no option for every host. In Go,
   `client.WithPlainHTTPOrigin(origin, ranges...)` (a client given `WithHTTPClient` sends to
-  loopback or https only); in TypeScript, `new PatchlogClient({ …, plainHttpOrigins: [{ origin,
-  ranges }] })`, which checks every address the host resolves to (Node's or Bun's `dns.lookup`,
-  or a `lookup` option) and, where it can't resolve names (a browser), sends only to an IP
-  address in the ranges.
+  loopback or https only; an `http.Client` of your own sending through
+  `PlainHTTPOrigins().RoundTripper` takes `CheckRedirect` from it too); in TypeScript,
+  `new PatchlogClient({ …, plainHttpOrigins: [{ origin, ranges }] })`. In Node and Bun such
+  requests go through `node:http`, not `fetch`: the client resolves the host once (`dns.lookup`,
+  or a `lookup` option), checks every address it gives, and connects to the first, so no later
+  resolution can send the grant elsewhere. Given its own `fetch`, or in a browser, where the
+  connection can't be pinned, it sends only to a host that is an IP address in the ranges
+  (`baseUrl: "http://10.244.1.7:8080"`, grants still minted for the canonical origin).
 
 In Kubernetes, with the core at `http://patchlog:8080` and a pod network of `10.244.0.0/16`
 protected by the mesh or the CNI's encryption:
@@ -858,7 +885,9 @@ another pod using the TypeScript client passes `plainHttpOrigins: [{ origin:
 core: a NetworkPolicy that admits only them, or a mesh that authenticates them, is what stands in
 for TLS here. A mesh that hands requests to the core over loopback (a sidecar) needs none of this.
 Origins the core records, such as an import's `source.origin`, are https or loopback only
-(§3.5), so a bundle exported from an `http` origin like this one can't be imported elsewhere.
+(§3.5), so a bundle exported from an `http` origin like this one can't be imported elsewhere, and
+no other deployment follows its purges (`--follow-purges-from` refuses it): its history stays
+inside the network (v0.95).
 
 ### HTTP/2
 
@@ -2111,12 +2140,12 @@ curl -X PATCH $B/ns/vault -H "$P" -H 'If-None-Match: *' -H "Authorization: Beare
   created, ordinarily, as a branch of an e2e base (which must be e2e). A config write raising a namespace to `e2e` is `422 invalid` (raises to
   at-rest and sealed are unchanged), and levels are never lowered. `…/blob/{bid}/e/{e}` is `404
   not_offered` at E3, and grant answers there are `private`.
-- **Namespaces an earlier version raised to e2e** (v0.73 to v0.77 allowed it) held content from
-  before the raise that this version has no read path for. A server whose database holds one
-  refuses to start, naming each: export them with the
-  v0.26.1 tools to keep a copy and purge them, or start once with `--purge-raised-e2e`, which
-  purges them and their local branches, destroying their keys, so they answer `410 purged`
-  (v0.81; see CHANGELOG, v0.27.0, Upgrading).
+- **Encrypted data an earlier draft wrote** (namespaces raised to e2e before v0.78, sealings
+  under an earlier draft's keys, keyrings from before v0.93, earlier drafts' prune snapshots) has
+  no read path in this version. A server whose database holds any refuses to start before it
+  migrates anything, naming each namespace: export them with the version that wrote them, which
+  can still open the database, and purge them there (spec, Upgrading to v0.93). See
+  [Checking before an upgrade](#checking-before-an-upgrade).
 - **Writes.** A create, append or restore carries exactly `[{"op":"sealed","value":"<JWE>"}]`
   (or `[]` for a restore), else `422 invalid`. The JWE (`seal.SealPatchSet`: `alg dir`, `enc
   A256GCM`) binds `kid: "{ns}#{e}"` and `pl: { ns, name, parent }` (`parent` `""` for genesis, the
@@ -3711,7 +3740,9 @@ signature scheme in `internal/grant` (no Biscuit library dependency):
     as an error and ignored.
   - Services follow the deployment's end, none of their own: `index --follow-aud-transition`
     accepts such a grant exactly while the core does, asking it (`GET /ns/{ns}/principal` with
-    the grant) for each, and exchanges no edge grant for one; the dav gateway passes such a
+    the grant) each time, for every namespace a query draws on, before any other answer: `401`
+    wherever the core refuses (never `403`, nor a purged namespace's `410`), `503` where it
+    doesn't answer (v0.95). It exchanges no edge grant for one; the dav gateway passes such a
     grant to the core, which decides. `grant check` and the other tools don't accept one.
   `patchlog grant inspect` shows a grant without `aud`, to find the ones to mint again.
 - The authority block carries the root block and each appended block one narrowing block. Every

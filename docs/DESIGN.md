@@ -40,7 +40,8 @@
   [Files and sync clients](GUIDE.md#files-and-sync-clients-71-74-78-81)),
   `resources.keep`, `heads.seq`, `deks`
   (wrapped data keys of encryption at rest, Addendum E.1), `epoch_keys`, `rev_epochs` and
-  `sealed` (sealed namespaces, Addendum E.2; `kver`, the key a row is under, since v0.81),
+  `sealed` (sealed namespaces, Addendum E.2; `kver`, the key a row is under: a row of an
+  earlier draft's `kver` keeps the database from opening, `internal/core/earlierdraft.go`),
   and `seal_counts` (sealings per key under the message bound, §E.2.1, v0.81). The remote
   branch tables are dropped by core migration 026 (027 on Postgres), v0.87.
 - **Documents are cached by revision id**, since an id determines its document everywhere

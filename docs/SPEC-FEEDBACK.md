@@ -1,106 +1,88 @@
 # Reference-implementation notes for the spec writer
 
-`docs/SPEC.md` mirrors the canonical specification, now at **v0.94**, with `docs/SERVICES.md` and
+`docs/SPEC.md` mirrors the canonical specification, now at **v0.95**, with `docs/SERVICES.md` and
 `docs/TOOLS.md`, split from it in v0.80. This file collects what the reference does that the text
-doesn't yet describe. Open notes come in one list, from implementing v0.94; cite them as
-"v0.94 Open n". v0.94 answered the v0.93 list ("v0.93 Open n", 22 notes): what it settled is
-under "Settled in v0.94", and what it left open is carried in the new list, marked "was v0.93
-Open n". v0.93 answered the v0.92 list (Settled in v0.93, 10 notes), v0.92 the v0.91 list
-(Settled in v0.92, 10 notes) and the six storage-bounds questions left, v0.91 the v0.90 list
-(Settled in v0.91, 13 notes), v0.90 the v0.89 list (Settled in v0.90, 17 notes), v0.88 the v0.87
-list (Settled in v0.88, 59 notes and three reference gaps), v0.87 the v0.86 list (Settled in
-v0.87), v0.86 the v0.85 list (Settled in v0.86) and the four questions of the branch-limit report
-(docs/capacity/branches/report.md), v0.85 the v0.82 list (Settled in v0.85), v0.82 the v0.81 list
-(Settled in v0.82), the v0.77 list was answered in v0.78 to v0.81 (Settled in v0.81), and earlier
-lists before it.
+doesn't yet describe. Open notes come in one list, from implementing v0.95; cite them as
+"v0.95 Open n". v0.95 answered the v0.94 list ("v0.94 Open n", 8 notes): all of it is settled,
+under "Settled in v0.95". v0.94 answered the v0.93 list (Settled in v0.94, 22 notes), v0.93 the
+v0.92 list (Settled in v0.93, 10 notes), v0.92 the v0.91 list (Settled in v0.92, 10 notes) and the
+six storage-bounds questions left, v0.91 the v0.90 list (Settled in v0.91, 13 notes), v0.90 the
+v0.89 list (Settled in v0.90, 17 notes), v0.88 the v0.87 list (Settled in v0.88, 59 notes and
+three reference gaps), v0.87 the v0.86 list (Settled in v0.87), v0.86 the v0.85 list (Settled in
+v0.86) and the four questions of the branch-limit report (docs/capacity/branches/report.md), v0.85
+the v0.82 list (Settled in v0.85), v0.82 the v0.81 list (Settled in v0.82), the v0.77 list was
+answered in v0.78 to v0.81 (Settled in v0.81), and earlier lists before it.
 
-## Open from v0.94
+## Open from v0.95
 
-From implementing v0.94 (branch `spec-v094`). Numbered afresh; cite these as "v0.94 Open n". Each
+From implementing v0.95 (branch `spec-v095`). Numbered afresh; cite these as "v0.95 Open n". Each
 entry gives the section, what the reference does now (the conservative reading where it had a
-choice) and the question. Notes from v0.93 that v0.94 leaves open are carried, marked "was v0.93
-Open n". Where the reference does less than the text says, that is under Reference gaps, after
-the list. Sections are SPEC.md's unless TOOLS.md is named; Addendum A and §E.2.6 are in
-SERVICES.md.
+choice) and the question. v0.95 left none of the v0.94 notes open. Where the reference does less
+than the text says, that is under Reference gaps, after the list. Sections are SPEC.md's unless
+TOOLS.md is named; Addendum A and §E.2.6 are in SERVICES.md.
 
-8 are open: 5 from this version's work and 3 carried.
+6 are open, all from this version's work.
 
-1. **When "the upgrade" was** (§C.1 Grants from before `aud`: "Its upgrade time is when it first
-   ran v0.93 or later, recorded once"; "A deployment that accepted grants under an earlier
-   draft"). The reference records it once, in a migration (`upgrades`, SQLite 036, Postgres 038),
-   at the first start of a build that has it, with whether the database then held a namespace;
-   a database created at that build accepts no grant without `aud` (`TestAudTransition`). A
-   deployment that ran a v0.93 build without the record (this branch before v0.94) gets a later
-   upgrade time than it had, by however long it ran v0.93, and so a later bound. *Question:* is
-   recording at the first start that keeps a record acceptable, or must a deployment that can't
-   tell when it first ran v0.93 accept no grant without `aud`? And is "held a namespace" the
-   right test for "accepted grants under an earlier draft"?
+1. **Which namespaces an answer "draws on"** (§C.1 Grants from before `aud`: "for every namespace
+   the answer draws on (as `GET /ns/{ns}/principal`)", Grant scope scenario 135). The index asks
+   for the namespace a query names, and for `/_refs` for every namespace it has reached that the
+   grant names; it asks for no base of a branch (the deployment's answer at the branch already
+   counts the bases' keys as the branch's), nor for a namespace the grant doesn't name (left out
+   of `/_refs`, as Coverage says, and if that leaves none, `401`). A refusal at any namespace it
+   asks for is `401` for the whole answer, never an answer leaving that namespace out
+   (`TestAudTransitionAskedFirst`). *Question:* are a branch's bases among the namespaces an
+   answer draws on, and may `/_refs` leave out a namespace the deployment refuses, as it does one
+   the grant can't read, rather than answer `401`?
 
-2. **The keys in force at the upgrade** (§C.1 "the longest `maxTtl` its keys then in force had",
-   "only for a grant whose key was then in force with a `maxTtl`"; Grant scope scenario 133 "a
-   key added after `T`, a mirrored namespace's included"). The reference takes the namespace
-   documents in force at the upgrade time (each namespace's latest `ns_config` row created by
-   then) and accepts a grant whose verifying key, the same `kid` and `pub`, is in the document of
-   its namespace or, failing that, of a base, in force then with a `maxTtl`; the bound of the end
-   is the longest such `maxTtl` across every namespace. Operator keys have no `maxTtl` (§C.4), so
-   operator grants never qualify. A branch created after the upgrade has no document of its own
-   then, so only its bases' keys count. *Question:* are a base's keys "its keys then in force" for
-   a branch, and is the bound deployment-wide (the longest of all namespaces) as the reference
-   reads "the longest `maxTtl` its keys then in force had", rather than per namespace?
+2. **Public namespaces and the ask** (§C.1 "before any other answer that depends on the grant";
+   §7 "a read that ignores the grant gets none of its shape errors"). The index doesn't ask for a
+   public namespace whose reads ignore the grant: a query of one with a grant without `aud`
+   answers as without a grant, whatever the deployment would say of it. *Question:* intended, as
+   the answer doesn't depend on the grant, or must the service ask wherever such a grant is sent?
 
-3. **How services follow the end** (§C.1 "Its services follow the same end, none of their own";
-   "An edge grant exchanged for one expires by then"). Nothing tells a service the deployment's
-   end or upgrade time. The reference's index, with `--follow-aud-transition`
-   (`grantcheck.WithAudTransition`), verifies a grant without `aud` locally and then asks the
-   core whether it accepts it (`GET /ns/{ns}/principal` with the grant), on every such
-   verification, and exchanges no edge grant for one, as it can't make the cookie expire by an end
-   it doesn't know (`TestAudTransitionFollowed`). The dav gateway passes such a grant to the core,
-   which decides. Without the option the index refuses one at decoding, as before. With it, the
-   index decodes such a grant, so where the core answers `401` at decoding (outside its
-   transition) the index can answer first by what follows the decode: `403` for a grant that
-   doesn't name the namespace, a purged namespace's `410`, before it asks the core. *Question:*
-   is asking the deployment the intended way to follow it, or should the deployment publish its
-   end (in `GET /`, say) for services to apply themselves?
+3. **What a redirected or failed ask answers** (§C.1 "at the canonical origin it is configured to
+   serve and following no redirect ... one that gets no answer `503`", scenario 135 "An index
+   whose ask is redirected ... follows none"). The reference takes any answer but `200` below
+   `500`, a `3xx` included, as the deployment refusing (`401`), and a `5xx` or a transport error
+   as no answer (`503`, `unavailable`, `Retry-After: 1`). *Question:* is a redirect a refusal
+   (`401`) or no answer (`503`)? And is a `5xx`, such as the deployment's own `unavailable`, no
+   answer?
 
-4. **The client's address check where it can't see the peer** (§7 Transport "and only at an
-   address in those ranges", TOOLS §11, Grant scope scenario 127). The Go client enforces it at
-   the connection: a request to a configured origin goes through a transport that dials
-   directly (no proxy) and keeps a connection only when its peer address is in the ranges
-   (`client.PlainHTTPOrigins`, `TestPlainHTTPOrigin`, `TestPlainHTTPOriginTool`). The TypeScript
-   client's `fetch` doesn't expose the peer: it resolves the host itself (Node's or Bun's
-   `dns.lookup`, or a `lookup` option) and sends only when every address is in the ranges, which
-   another resolution at connect time could contradict; in a browser, which can't resolve, it
-   sends only to an IP-address host in the ranges. *Question:* is a check before the request
-   acceptable where the runtime hides the connection, or should such clients take IP addresses
-   only?
+4. **Clients that can pin neither the peer nor the resolution** (§7 Transport "where neither is
+   possible (a browser), only a host that is an IP address in the ranges", TOOLS §11,
+   scenario 136). The TypeScript client pins in Node and Bun by sending such requests through
+   `node:http`, connected to the address it resolved once and checked, with `Host` naming the
+   origin's host (`plainHttpOrigins`). Given a caller's own `fetch`, it can pin nothing, so it
+   treats it as a browser: IP-address hosts only, whatever `lookup` gives. In a browser, the head
+   pointers it reads by letting `fetch` follow a `302` rely on the Fetch standard dropping
+   `Authorization` on a redirect to another origin. *Question:* is a caller's `fetch` rightly a
+   browser here, and is the browser's own cross-origin rule enough for "a redirect carries it only
+   to the same origin"?
 
-5. **Recorded origins and http deployments** (§3.5 "`https` or on loopback (one recorded before
-   v0.93 is kept as recorded)", §7 Transport, §C.3). A deployment may now have an `http`
-   canonical origin in a declared network, but an origin a deployment records is `https` or on
-   loopback, so another deployment can't import its bundle with `source.origin` (the reference's
-   `import` refuses it before writing, and a batch naming it is `400`,
-   `TestV073BatchSourceShape`), nor follow its purges by that origin. *Question:* intended, so
-   that such a deployment's history stays inside its network, or should an origin of a declared
-   network the importer shares be recordable?
+5. **Earlier drafts' encrypted data at start** (Reading this spec: Upgrading to v0.93, §E.2.2
+   Stored once). The reference no longer converts or skips sealed and end-to-end data earlier
+   drafts wrote (sealings of an old `kver`, blob sealings before v0.89, namespaces raised to e2e
+   before v0.78, keyrings from before v0.93, earlier drafts' prune snapshots): a database holding
+   any is refused at start, before any migration, naming the namespaces, so the earlier version
+   can still open it to export them (`internal/core/earlierdraft.go`,
+   `TestEarlierDraftEncryptedRefused`); `patchlog check-upgrade` lists it read-only. A keyring
+   counts as from before v0.93 when its head revision was written before the recorded upgrade
+   time (or the database never recorded one). *Question:* is refusing to start a conforming way
+   to apply the earlier-drafts rule, given it keeps the whole deployment down until those
+   namespaces are exported and purged with the earlier version?
 
-6. **The FIPS 203 check at `/keys` only** (was v0.93 Open 6; §E.2.3). Unchanged in v0.94. The
-   reference does the check at `/keys` and in every client wrap, and nowhere else: such a grant
-   still reads and writes. *Question:* is the narrower reach intended, so that decoding a grant
-   needn't run the check?
-
-7. **Rows that SQLite may number again** (was v0.93 Open 16, v0.92 Open 5; §5, §8.5; not
-   observable). Unchanged in v0.94. Recorded for implementers rather than as a question: §5 could
-   note that a namespace purge frees numbers a deployment may give again.
-
-8. **Archive restores and `ns:{ns}`** (the restore half of v0.93 Open 20; §8.3 CDN, §8.6). v0.94
-   settles "served" as "a request admitted under its prefix", which the reference records. An
-   archive restore still clears `ns:{ns}` once a view is recorded, though §8.6 has "archive
-   restores ... needn't clear them". *Question:* is a restore's clearing harmless, or to be
-   dropped?
+6. **Purging a namespace whose document can't be read** (§8.5 "not frozen (step 2.4)", Reading
+   this spec on earlier drafts). A namespace document an earlier draft wrote that this version's
+   parser refuses can't be judged, written or frozen, so every request to it is `500`. The
+   reference lets an operator's forced purge (`?force=1`, a grant chained to an operator key, at
+   its head) purge it without the freeze, nothing of the document judging it; retention skips it,
+   logging it once (`TestUnreadableNamespaceDocument`). *Question:* should §8.5 say how such a
+   namespace leaves, or is a forced purge without the freeze within "drafts promise no
+   compatibility"?
 
 ## Reference gaps
 
-Where the reference does less than v0.94 says, or computes something the text defines otherwise.
+Where the reference does less than v0.95 says, or computes something the text defines otherwise.
 They are not questions, so the count above leaves them out; each is the implementation's to
 close.
 
@@ -119,7 +101,6 @@ close.
    nothing. Rebuilding would judge each stored grant under the namespace document in force at
    its entry; discarding the batches' content, the text's other choice, isn't offered either.
 
-
 3. **Transport outside `serve`** (§7 Transport, HTTP-85; was v0.93 Open 1). Origins, edges and
    services treat a credential that reaches them over plain http, other than over loopback, a
    Unix-domain socket or their own declared network, as absent. The reference does so in `serve`
@@ -134,21 +115,62 @@ close.
    documents. v0.94's "compared exactly" makes a new namespace document with another spelling
    `422` (`invalid`); documents already written with `"ed25519"` would have to stay readable.
 
-5. **Converting an earlier draft's sealed rows** (§E.2.2 Stored once, Reading this spec, Encryption
-   scenario 95; was v0.93 Open 18). v0.94 allows converting a row an earlier draft sealed "if the
-   resource's cache tags are purged before the converted bytes are served, and a conditional read
-   naming the row's `ETag` gets the converted bytes (`200`), never `304`". The reference re-seals
-   such a row on its next read (`storedRes`, `storedNS` in `internal/core/sealed.go`) under the
-   epoch its `kid` names, so the same `ETag`, but purges no tag first and answers a conditional
-   read naming that `ETag` `304` like any other. Closing it needs a tag purge before the converted
-   bytes are served and a record of converted rows that keeps their `ETag` from `304` (or
-   discarding such rows instead, as the earlier-drafts rule also allows).
-
-6. **`serve`'s service proxies and declared networks** (§7 Transport, TOOLS §11). `serve --index`
-   and the playground's tree proxy forward `Authorization` only over https or to loopback
+5. **`serve`'s service proxies and declared networks** (§7 Transport "an origin's proxy to its
+   services included", TOOLS §11). `serve --index` and the playground's tree proxy forward `Authorization` only over https or to loopback
    (`internal/server/serviceproxy.go`); they take no `--plain-http-origin`, so a core proxying to
    an index over plain http in its declared network forwards no grant, and private searches through
    it read as without one.
+
+## Settled in v0.95
+
+v0.95 answers the 8 notes open from v0.94. Its change log names the answers ("Grants from before
+`aud`", "Declared-network clients", "Notes"); "n" below means v0.94 Open n. All 8 are settled by
+the reference's reading. The reference's change for note 18 of v0.93 (Reference gap 5 of v0.94,
+converting an earlier draft's sealed rows) is gone with the conversion: the reference now refuses
+such data at start (v0.95 Open 5), so that gap is closed; gap 6 is now gap 5.
+
+- **1** (when "the upgrade" was): §C.1 "recording it at the first start of a build that keeps the
+  record will do, but an earlier time its operator knows SHOULD be recorded instead. One that held
+  no namespace then accepted no grants under an earlier draft, and accepts none without `aud`".
+  The reference's migration (`upgrades`) does exactly this; `RecordUpgrade` is how an operator
+  records an earlier known time. No change.
+- **2** (the keys in force): §C.1 "The end, one per deployment"; "its key, the same `kid` and
+  `pub`, was then in force, with a `maxTtl`, in the namespace it is checked against, a branch's
+  bases' keys counting as its own"; Grant scope scenario 134. The reference's reading; no change.
+  New test: `TestAudTransitionKeysThen` (a branch created after the upgrade, a key rebound or its
+  `maxTtl` raised since, a namespace created after it, an operator grant).
+- **3** (how services follow the end): §C.1 "A service accepts such a grant only on its
+  deployment's word, asked with it each time, for every namespace the answer draws on ..., before
+  any other answer that depends on the grant: it answers `401` where the deployment does, never
+  `403`, `410` or another answer there. One that doesn't ask answers `401` ..., and one that gets
+  no answer `503` ... A service exchanges no edge grant for one"; scenario 135. Changed:
+  `internal/grantcheck/grantcheck.go` (`Checker.Ask`, `NoAud`, `NoAnswerError`; `Verify` asks
+  before its `403`s), `internal/index/http.go` (`askAud` before a purged namespace's `410`,
+  `503` for no answer), `internal/index/refsall.go` (`/_refs` asks for every namespace it draws on
+  through the grant; `401` where it would have been `403` or `410`). Test:
+  `TestAudTransitionAskedFirst`. The new questions are v0.95 Open 1 to 3.
+- **4** (the client's address check): §7 Transport "That address is the one the connection uses,
+  connected directly, never through a forward proxy: its peer, or one it resolved and pinned the
+  connection to; a redirect carries the credential only to that origin, checked again"; TOOLS §11;
+  scenario 136. Changed: `clients/typescript/patchlog.ts` (requests to `plainHttpOrigins` go
+  through `node:http` to the address checked; a caller's `fetch` or a browser, IP-address hosts
+  only), `internal/client/transport.go` (`PlainHTTPOrigins.CheckRedirect`, used by `query`, dav's
+  index client and the grant export: net/http keeps `Authorization` on a redirect to a subdomain
+  or another port). Tests: the TypeScript "pinned" test, `TestPlainHTTPOriginConnection`. v0.95
+  Open 4 asks about a caller's `fetch`.
+- **5** (recorded origins and http deployments): §3.5 "an `http` origin of a declared network
+  isn't recordable, so that deployment's history stays inside its network"; scenario 137. The
+  reference refused it already. Changed: `cmd/patchlog/purgefollow.go` (`--follow-purges-from`
+  takes only origins a deployment records), `cmd/patchlog/transport.go` (an http `--origin` of a
+  declared network names a host, never an IP address, as §7 now says).
+- **6** (the FIPS 203 check at `/keys` only): §C.1 "Decoding or verifying a grant elsewhere needn't
+  run that check". No change.
+- **7** (rows SQLite may number again): §8.5 Shared storage "Numbers it frees ... may be given
+  again only once nothing kept refers to them, an instance's cache included". The reference
+  flushes its caches keyed by such numbers after a namespace purge (`Engine.trims`), and keeps
+  removed grants' numbers from being given again (`ref_floors`). No change.
+- **8** (archive restores and `ns:{ns}`): §8.3 "archive restores, which needn't clear them but
+  MAY". The reference's clearing conforms. No change.
 
 ## Settled in v0.94
 

@@ -174,7 +174,7 @@ describe("transport (§7 Transport, v0.93)", () => {
       const h = new Headers(init?.headers);
       seen.push(`${init?.method} ${String(u).replace("https://cms.example", "")} ${h.get("Authorization") ?? "-"} ${init?.credentials ?? "-"}`);
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
-      return new Response(JSON.stringify({ origin: "https://cms.example", spec: "0.94", auth: "grants" }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ origin: "https://cms.example", spec: "0.95", auth: "grants" }), { status: 200, headers: { "Content-Type": "application/json" } });
     }) as typeof globalThis.fetch;
     let token = "a";
     const c = new PatchlogClient({ baseUrl: "https://cms.example", token: () => token, fetch });

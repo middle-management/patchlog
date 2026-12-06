@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/middle-management/patchlog/internal/core"
+	"github.com/middle-management/patchlog/internal/ids"
 	"github.com/middle-management/patchlog/internal/pgtest"
 	"github.com/middle-management/patchlog/internal/seal"
 	"github.com/middle-management/patchlog/internal/seal/xwingtest"
@@ -92,6 +93,11 @@ func TestUnreadableNamespaceDocument(t *testing.T) {
 	opg := mint(t, e.opPriv, map[string]any{"kid": "operator", "sub": "op:root", "ns": []any{"old"}, "can": []any{"purge-ns"},
 		"exp": e.clock.Now().Add(time.Hour).Format(time.RFC3339)})
 	expect(t, e.do(req{method: "POST", path: "/ns/old/purge?force=1", bearer: opg}), 428)
+	// Its head can't be read (500), but a stale If-Match's 412 names it,
+	// as patchlog ns purge --force --yes takes it.
+	if r := e.do(req{method: "POST", path: "/ns/old/purge?force=1", ifMatch: ids.ID{}.String(), bearer: opg}); r.Code != 412 || r.Str("head") != head {
+		t.Fatalf("a stale purge: %d %s", r.Code, r.Body)
+	}
 	expect(t, e.do(req{method: "POST", path: "/ns/old/purge?force=1", ifMatch: head, bearer: opg}), 204)
 	expectCode(t, e.get("/r/old/x", g), 410, "purged")
 	if rep, err := core.CheckUpgrade(ctx, core.Options{Path: path}); err != nil || rep.Unreadable() {
