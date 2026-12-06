@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"sync"
+	"sync/atomic"
 
 	"github.com/middle-management/patchlog/internal/ids"
 )
@@ -14,7 +15,13 @@ import (
 //   - rows that never change once committed: an author's id and name, a
 //     namespace's id by name. The engine keeps them (idCache), learnt from
 //     transactions that hadn't written yet, so never a row of their own
-//     that a rollback could take back. (Neither is ever deleted.)
+//     that a rollback could take back. A namespace's row is never deleted;
+//     an author's is removed by the namespace purge that leaves no row
+//     referring to it (collectShared), after which the engine forgets
+//     every author it cached, and the other instances do at their next
+//     tail (tailer.go). Its number is never given again, and a write that
+//     names it from a cache not yet forgotten is refused by the trigger
+//     that records a namespace's authors, and runs again (isRemoved).
 //   - resource and revision rows, which the check and the insert each read
 //     several times, and resources found missing (and namespace rows: in
 //     a read transaction, as a branch page resolves through its bases
@@ -32,6 +39,19 @@ type idCache struct {
 	authors     sync.Map // string -> int64
 	authorNames sync.Map // int64 -> string
 	nss         sync.Map // string -> int64
+	// gen counts forgetAuthors: a transaction that began before the last
+	// one learns no author (tx.idGen), since what it reads may be a row
+	// removed since.
+	gen atomic.Int64
+}
+
+// forgetAuthors drops every cached author, after a purge removed some
+// (collectShared) here or on another instance (tailer.go), or a write was
+// refused for naming one removed (isRemoved).
+func (c *idCache) forgetAuthors() {
+	c.gen.Add(1)
+	c.authors.Clear()
+	c.authorNames.Clear()
 }
 
 // memo is a transaction's resource and revision rows, and namespace rows
@@ -133,7 +153,7 @@ func (t *tx) wrote() {
 }
 
 func (t *tx) learnAuthor(name string, id int64) {
-	if t.dirty {
+	if t.dirty || t.idGen != t.e.ids.gen.Load() {
 		return
 	}
 	t.e.ids.authors.Store(name, id)

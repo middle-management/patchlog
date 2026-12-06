@@ -3779,8 +3779,9 @@ readable after a purge (but in a sealed namespace), and its other URLs answered 
 the read check. A grant in `Authorization` that doesn't decode, or whose rules don't compile, is
 `401` before the `410`, and one over `grantSize` or `rulesPerGrant` `413`, a public namespace's
 too (v0.92): they are request-shape errors (§C.2 item 1). The `authors` and `grants` rows the
-purged namespace's entries pointed into stay, shared and referenced by nothing of it, though
-v0.92 has those no other namespace refers to go too (docs/SPEC-FEEDBACK.md, Reference gaps).
+purged namespace's entries pointed into go too where no other namespace refers to them (§8.5
+Shared storage): such a grant and author are deleted (on SQLite the author's row keeps its
+number, its name blanked), and their numbers are never given again.
 
 `maxTtl` is judged on the root block alone, `exp − max(now, nbf)`.
 

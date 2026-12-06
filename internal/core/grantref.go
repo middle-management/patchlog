@@ -45,6 +45,14 @@ func (c *grantRootCache) get(id ids.ID) (grantRoot, bool) {
 	return r, ok
 }
 
+// reset forgets every cached root, after a purge removed stored grants
+// (collectShared): their subjects stay in no cache either.
+func (c *grantRootCache) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m = nil
+}
+
 func (c *grantRootCache) put(id ids.ID, r grantRoot) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

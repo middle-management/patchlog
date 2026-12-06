@@ -75,6 +75,8 @@ How to write an entry (each version's section becomes its GitHub release notes):
 
 - The development Compose stack publishes its ports on 127.0.0.1 only, its host-network variant
   listens there too; `PATCHLOG_BIND=0.0.0.0` shares it with other hosts on purpose.
+- A namespace purge also removes the authors and stored grants (subject ids, root grant metadata)
+  that no other namespace refers to (§8.5 Shared storage), and those earlier purges left.
 
 ### Upgrading
 
@@ -107,6 +109,8 @@ How to write an entry (each version's section becomes its GitHub release notes):
 - **Stop instances of the previous version before upgrading:** a migration drops
   `revisions.rules`, which their writes still name; on SQLite it rewrites `revisions` at first
   start.
+- **Namespace authors:** a migration reads `ns_log`, `ns_config` and `revisions` once to record
+  each namespace's authors; writes wait for it.
 
 ## v0.39.0
 
