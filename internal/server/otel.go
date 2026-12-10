@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/middle-management/patchlog/internal/core"
+	"github.com/middle-management/patchlog/internal/servertiming"
 	"github.com/middle-management/patchlog/internal/telemetry"
 )
 
@@ -69,28 +70,38 @@ func annotate(r *http.Request) {
 	}
 }
 
-// writeOp is an engine write being observed; nil while telemetry is off.
+// writeOp is an engine write being observed; nil while telemetry and the
+// Server-Timing header are off, and in nil while only the header is on.
 type writeOp struct {
-	in    *serverInst
-	span  trace.Span
-	kind  string
-	start time.Time
+	in     *serverInst
+	span   trace.Span
+	kind   string
+	start  time.Time
+	timing func() // ends the write's Server-Timing phase
 }
 
 func startWrite(ctx context.Context, method, kind, ns string, attrs ...attribute.KeyValue) (context.Context, *writeOp) {
+	timing := servertiming.Start(ctx, "write")
 	in := inst.Get()
 	if in == nil {
-		return ctx, nil
+		if servertiming.From(ctx) == nil {
+			return ctx, nil
+		}
+		return ctx, &writeOp{timing: timing}
 	}
 	attrs = append(attrs, attrNS.String(ns), attrKind.String(kind))
 	ctx, span := in.tracer.Start(ctx, "core."+method, trace.WithAttributes(attrs...))
-	return ctx, &writeOp{in: in, span: span, kind: kind, start: time.Now()}
+	return ctx, &writeOp{in: in, span: span, kind: kind, start: time.Now(), timing: timing}
 }
 
 // end records the write's outcome: status is the success status (201
 // created, 200 replayed or dry run), err the failure.
 func (o *writeOp) end(status int, replayed, dryRun bool, err error) {
 	if o == nil {
+		return
+	}
+	o.timing()
+	if o.in == nil {
 		return
 	}
 	outcome := "ok"

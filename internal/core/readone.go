@@ -6,6 +6,8 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+
+	"github.com/middle-management/patchlog/internal/servertiming"
 )
 
 // Reads of one statement, without a transaction (Postgres).
@@ -113,6 +115,7 @@ func (e *Engine) readOne(ctx context.Context, ns string, f func(t *tx) error) (e
 // readAlone runs f with a tx that has no transaction and runs at most one
 // statement.
 func (e *Engine) readAlone(ctx context.Context, f func(t *tx) error) (err error) {
+	defer servertiming.Start(ctx, "db")()
 	ctx, span := e.dbSpan(ctx, "core.db.read")
 	defer func() {
 		if errors.Is(err, errNeedsTx) {

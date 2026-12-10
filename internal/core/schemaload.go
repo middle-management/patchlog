@@ -12,6 +12,7 @@ import (
 	"github.com/middle-management/patchlog/internal/jsv"
 	"github.com/middle-management/patchlog/internal/lru"
 	"github.com/middle-management/patchlog/internal/schema"
+	"github.com/middle-management/patchlog/internal/servertiming"
 )
 
 // validateStep is step 5 for one step (§6.1, §6.2): it validates the
@@ -208,6 +209,7 @@ func (t *tx) validateDoc(doc any, size int, changed []string, partial bool, sc *
 	if !ok {
 		return "", vm.over()
 	}
+	endTiming := servertiming.Start(t.ctx, "validate")
 	span := validateSpan(t.ctx, s, doc, size)
 	var steps int
 	var err error
@@ -228,6 +230,7 @@ func (t *tx) validateDoc(doc any, size int, changed []string, partial bool, sc *
 		steps, err = t.e.validator.ValidateBudget(doc, load, budget)
 	}
 	endValidateSpan(span, err, steps, mode)
+	endTiming()
 	vm.Steps += steps
 	if be := (*schema.BudgetError)(nil); errors.As(err, &be) {
 		vm.Over = true

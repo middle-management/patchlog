@@ -9,15 +9,20 @@ import (
 	"os"
 
 	"github.com/middle-management/patchlog/internal/lifecycle"
+	"github.com/middle-management/patchlog/internal/servertiming"
 	"github.com/middle-management/patchlog/internal/telemetry"
 )
 
-// server wraps srv with the health endpoints (ready: /_ready's check, may
-// be nil) and the phased shutdown the flags configure.
+// server wraps srv with the Server-Timing header (--server-timing), the
+// health endpoints (ready: /_ready's check, may be nil) and the phased
+// shutdown the flags configure.
 func (f *shutdownArgs) server(name string, srv *http.Server, ready func(context.Context) error) *lifecycle.Server {
 	allowH2C(srv)
 	// Traced inside the health endpoints lifecycle adds: probes aren't.
 	srv.Handler = telemetry.Handler(srv.Handler)
+	if f.ServerTiming {
+		srv.Handler = servertiming.Handler(srv.Handler)
+	}
 	return lifecycle.New(srv, lifecycle.Options{Name: name, Timeout: f.ShutdownTimeout, Delay: f.ShutdownDelay, Ready: ready, Logf: log.Printf})
 }
 
