@@ -43,6 +43,7 @@ import (
 	"github.com/middle-management/patchlog/internal/lru"
 	"github.com/middle-management/patchlog/internal/rules"
 	"github.com/middle-management/patchlog/internal/schema"
+	"github.com/middle-management/patchlog/internal/servertiming"
 	"github.com/middle-management/patchlog/internal/sig"
 )
 
@@ -956,6 +957,7 @@ func (e *Engine) markServed(ctx context.Context, ns string) error {
 }
 
 func (e *Engine) read1(ctx context.Context, f func(t *tx) error) (err error) {
+	defer servertiming.Start(ctx, "db")()
 	ctx, span := e.dbSpan(ctx, "core.db.read")
 	defer func() { endDBSpan(span, err) }()
 	e.stmts.prepare(e.db)
@@ -1013,6 +1015,7 @@ func panicErr(p any) error {
 // never leaves its transaction, and the connection, open.
 func (e *Engine) update(ctx context.Context, f func(t *tx) error) (err error) {
 	defer func() { err = asUnavailable(err) }()
+	defer servertiming.Start(ctx, "db")()
 	ctx, span := e.dbSpan(ctx, "core.db.update")
 	defer func() { endDBSpan(span, err) }()
 	rotate, err := e.update1(ctx, f)

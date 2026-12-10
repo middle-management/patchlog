@@ -50,8 +50,10 @@ func splitList(vals ...string) []string {
 	return out
 }
 
-// shutdownArgs are the --shutdown-* flags of serve, index, tree and dav.
+// shutdownArgs are the HTTP server flags of serve, index, streams and dav:
+// --shutdown-* and --server-timing.
 type shutdownArgs struct {
+	ServerTiming    bool          `arg:"--server-timing,env:PATCHLOG_SERVER_TIMING" help:"add a Server-Timing header to responses: the time until the headers (total) and, from serve, in database transactions (db), schema validation (validate) and engine writes (write); for debugging, since it tells every client how a request's time was spent"`
 	ShutdownTimeout time.Duration `arg:"--shutdown-timeout" default:"30s" placeholder:"DURATION" help:"on SIGTERM/SIGINT, how long in-flight requests are waited for before they are cancelled (long-polls and event streams end at once)"`
 	ShutdownDelay   time.Duration `arg:"--shutdown-delay" default:"0s" placeholder:"DURATION" help:"on SIGTERM/SIGINT, how long to keep serving with /_health answering 503 before stopping, so load balancers take the instance out of rotation first"`
 }

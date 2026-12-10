@@ -1088,6 +1088,28 @@ with an `otlp` receiver and `prometheus`/`otlp` exporters). For a binary on its 
 `OTEL_TRACES_EXPORTER=console OTEL_METRICS_EXPORTER=none patchlog serve --dev` prints spans to
 stderr.
 
+### Server-Timing
+
+`--server-timing` (or `PATCHLOG_SERVER_TIMING=1`) on `serve`, `index`, `streams` and `dav` adds a
+[`Server-Timing`](https://www.w3.org/TR/server-timing/) header to every response, which browser
+developer tools show in the request's Timing tab:
+
+```
+Server-Timing: write;dur=4.210, db;dur=3.902;desc="2", validate;dur=0.310, total;dur=4.586
+```
+
+| Metric | Time spent |
+| --- | --- |
+| `total` | from the request's arrival until its headers were written (for an event stream or long-poll, until it began answering) |
+| `db` | in database transactions, waiting for the write lock included (`serve`) |
+| `validate` | validating documents against their schemas (`serve`) |
+| `write` | in the engine's writes, authorisation, validation and commit included (`serve`) |
+
+`desc` is how many times a phase ran when it ran more than once. Phases overlap, so they don't add
+up to `total`. It needs no telemetry setup and costs next to nothing, but it tells every client how
+a request's time was spent, so keep it to debugging and to deployments whose clients you trust.
+A CDN that caches a response keeps the header it was first served with.
+
 ### Playground
 
 `serve` also hosts a web playground at **`/playground/`** (turn it off with `--playground=false`).
