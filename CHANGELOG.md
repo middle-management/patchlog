@@ -10,7 +10,7 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
-## Unreleased
+## v0.41.0
 
 - `--server-timing` on `serve`, `index`, `streams` and `dav` adds a `Server-Timing` header: time in
   the database, schema validation and writes, and in total ([Server-Timing](docs/GUIDE.md#server-timing)).
