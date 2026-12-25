@@ -1297,17 +1297,19 @@ func (t *tx) purgeUnreadable(n *nsRow, req Request, ifMatch string, force bool, 
 }
 
 // purgeNSNow purges namespace n, its checks passed (PurgeNamespace,
-// purgeUnreadable), as author: its content, sealed bytes and epoch keys go, a purge-ns entry is appended, and then everything of n but its
-// name and that entry's id (trimPurgedNS). It returns the entry's ns_id.
+// purgeUnreadable), as author: its data and epoch keys are destroyed, its
+// archives deleted, a purge-ns entry appended, and its row marked purged,
+// keeping its name and that entry's id (markPurged). Its other rows are
+// queued for removal (purgeremoval.go). It returns the entry's ns_id.
 func (t *tx) purgeNSNow(n *nsRow, forced bool, author int64) string {
 	t.deleteArchives(`res IN (SELECT res FROM resources WHERE ns = ?)`, n.id)
 	t.deleteDEKs(`ns = ?`, n.id)
-	// Sealed bytes and epoch keys go too (§E.2, §8.5).
-	t.deleteSealed(`ns = ?`, n.id)
-	t.deleteBlobEpochs(`ns = ?`, n.id)
 	t.deleteEpochKeys(n.id)
-	// Blob bytes kept as files, and shared ones no one else names.
-	t.purgeBlobs(`res IN (SELECT res FROM resources WHERE ns = ?)`, n.id)
+	// What the background jobs would act on.
+	for _, table := range []string{"rotations_due", "purge_follow_waiting", "purge_follow_names", "purge_follows"} {
+		_, err := t.Exec(`DELETE FROM `+table+` WHERE ns = ?`, n.id)
+		t.must(err)
+	}
 	t.metaChanged = true
 	entry := map[string]any{"kind": "purge-ns"}
 	if forced {
@@ -1316,84 +1318,40 @@ func (t *tx) purgeNSNow(n *nsRow, forced bool, author int64) string {
 	// The entry is chained and hashed as any (§3.5): its id is what the
 	// namespace keeps, and what every later request's 410 names.
 	_, nsID := t.appendNS(n, entry, nil, nil, n.configSeq, author)
-	t.trimPurgedNS(n, nsID)
+	t.markPurged(n, nsID)
 	t.tags = append(t.tags, "ns:"+n.name)
 	t.flushDocs = true
 	return nsID.String()
 }
 
-// purgedNSTrim is what a namespace purge deletes of namespace ns (§5,
-// §8.5, v0.91), in an order Postgres's foreign keys allow, each statement
-// taking ns as its only argument; the namespace's row stays, with its name
-// and the purge-ns entry's id. Its log, document chain, resources and
-// revisions, their ids and authors, the grant references of its entries
-// and what derives from them all go; then the authors and grants no other
-// namespace refers to (collectShared). Migration
-// 035_purged_namespaces_keep_name_and_purge_id (Postgres; 033_… on
-// SQLite) deletes the same for the namespaces purged before it, and
-// 040_… (038_… on SQLite) their authors and grants.
-var purgedNSTrim = []string{
-	`DELETE FROM head_history WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM blob_refs WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM blob_pending WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM blobs WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM blob_bytes WHERE owner IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM snapshots WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM e2e_snapshots WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM heads WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM archives WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM deks WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM rev_epochs WHERE seq IN (SELECT v.seq FROM revisions v JOIN resources r ON r.res = v.res WHERE r.ns = ?)`,
-	`DELETE FROM revisions WHERE res IN (SELECT res FROM resources WHERE ns = ?)`,
-	`DELETE FROM resources WHERE ns = ?`,
-	`DELETE FROM ns_log WHERE ns = ?`,
-	`DELETE FROM ns_config WHERE ns = ?`,
-	`DELETE FROM epoch_keys WHERE ns = ?`,
-	`DELETE FROM e2e_epochs WHERE ns = ?`,
-	`DELETE FROM seal_counts WHERE ns = ?`,
-	`DELETE FROM sealed WHERE ns = ?`,
-	`DELETE FROM blob_epochs WHERE ns = ?`,
-	`DELETE FROM rotations_due WHERE ns = ?`,
-	`DELETE FROM purge_follow_waiting WHERE ns = ?`,
-	`DELETE FROM purge_follow_names WHERE ns = ?`,
-	`DELETE FROM purge_follows WHERE ns = ?`,
-	`DELETE FROM filtered_served WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
-	`DELETE FROM filtered_views WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
-	`DELETE FROM filtered_view_exps WHERE ns = (SELECT name FROM namespaces WHERE ns = ?)`,
-}
-
-// trimPurgedNS deletes everything of namespace n but its name and the id
-// of its purge-ns entry, purge (§5, §8.5, v0.91): a purged namespace's
-// row keeps its name, which stays reserved, purge as head_id, frozen and
-// purged set, and its base and the position it was made at if it is a
-// branch, which are the base's (its branch entry) and place the branch's
-// row in the base's /branches. On Postgres the row records the purging
-// transaction (purged_xid), from which the other instances' tailers wake
-// the namespace's waiters, its log rows being gone (tailer.go).
-func (t *tx) trimPurgedNS(n *nsRow, purge ids.ID) {
-	for _, q := range purgedNSTrim {
-		_, err := t.execLong(q, n.id)
-		t.must(err)
-	}
-	t.releaseShared(n.id)
-	var err error
+// markPurged makes namespace n purged by the purge-ns entry purge, and
+// queues its rows for removal (§5, §8.5, v0.91): its row keeps its name,
+// which stays reserved, purge as head_id, frozen and purged set, and its
+// base and the position it was made at if it is a branch, which are the
+// base's (its branch entry) and place the branch's row in the base's
+// /branches. On Postgres the row records the purging transaction
+// (purged_xid), from which the other instances' tailers wake the
+// namespace's waiters and flush their caches (tailer.go).
+func (t *tx) markPurged(n *nsRow, purge ids.ID) {
+	xid := ``
 	if t.e.pg {
-		_, err = t.Exec(`UPDATE namespaces SET purged = 1, frozen = 1, head_id = ?, head_seq = NULL, config_seq = NULL, base_config_seq = NULL, purged_xid = pg_current_xact_id() WHERE ns = ?`, purge[:], n.id)
-	} else {
-		_, err = t.Exec(`UPDATE namespaces SET purged = 1, frozen = 1, head_id = ?, head_seq = NULL, config_seq = NULL, base_config_seq = NULL WHERE ns = ?`, purge[:], n.id)
+		xid = `, purged_xid = pg_current_xact_id()`
 	}
+	_, err := t.Exec(`UPDATE namespaces SET purged = 1, frozen = 1, head_id = ?, head_seq = NULL, config_seq = NULL, base_config_seq = NULL`+xid+` WHERE ns = ?`, purge[:], n.id)
+	t.must(err)
+	_, err = t.Exec(`INSERT INTO purge_removals (ns) VALUES (?)`, n.id)
 	t.must(err)
 	t.wrote()
 	delete(t.logHeads, n.id)
-	t.trimmed = true
-	// The second CDN purge is keyed on no entry: the purge-ns entry's
-	// seq is gone, and SQLite may give it to a later entry (repurge.go).
+	t.purgedNSs = true
+	// The second CDN purge is keyed on no entry: the purge-ns entry goes
+	// too, and SQLite may give its seq to a later entry (repurge.go).
 	t.lastNS = 0
 }
 
 // releaseShared deletes namespace ns's records of the authors and grants
 // its rows referred to (ns_authors, ns_grants), its rows being deleted
-// (trimPurgedNS), and keeps them for collectShared, which runs as the
+// (removeTurn), and keeps them for collectShared, which runs as the
 // transaction commits: a transaction may write again by an author whose
 // last namespace it purged, purging several namespaces one after another.
 func (t *tx) releaseShared(ns int64) {

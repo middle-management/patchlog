@@ -1,0 +1,23 @@
+-- Migration: purged namespaces removed in background
+-- Created: 2026-12-25T20:31:35Z
+-- Checksum: b64b5880f044aa3c89cd2cd2064284bcbf33fcaa4a1a05c7a87e6ac34c672b5b
+-- Chain: d035b99c1795bedff80dcd0c9098f0da1e67bb3e08f7c7a443a5b33e6cf552f7
+--
+-- IMPORTANT: Do not modify this file after commit. The checksum above
+-- tracks the integrity of this migration. Any changes will be detected
+-- and may cause deployment issues.
+--
+
+-- current.sql: Development-only migration file
+-- 
+-- This file is automatically applied in development environments.
+-- When ready for production, commit this as a numbered migration file (NNN_name.sql)
+-- and clear this file.
+--
+-- Example usage:
+-- ALTER TABLE users ADD COLUMN new_feature_flag BOOLEAN DEFAULT false;
+-- The purged namespaces with rows left to remove (§8.5; purgeremoval.go):
+-- a purge queues its namespace in the transaction that commits it, and
+-- the leader removes the rest in short transactions, then the queue's row.
+-- What reads across namespaces leaves out the ones queued here.
+CREATE TABLE IF NOT EXISTS purge_removals (ns INTEGER PRIMARY KEY REFERENCES namespaces);

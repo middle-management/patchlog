@@ -13,7 +13,7 @@ import (
 // takes its base's lock too, so the purge waits for it there or at the
 // branch's. Runs only with PATCHLOG_TEST_PG set.
 func TestPGPurgeSkipsBranchPurgedMeanwhile(t *testing.T) {
-	a, b := twoInstances(t)
+	a, b := twoInstances(t, removeByHand)
 	ctx := context.Background()
 	mkNS(t, a, "m", map[string]any{"read": "public"})
 	if _, err := put(a, "m", "x", "", 1); err != nil {
@@ -77,8 +77,8 @@ func TestPGPurgeSkipsBranchPurgedMeanwhile(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The purge-ns left no log (§5, v0.91): any row is one that followed.
-	if len(kinds) != 0 {
+	const purgeNS = 5 // nsKindNames
+	if len(kinds) == 0 || kinds[len(kinds)-1] != purgeNS {
 		t.Fatalf("mb's log kinds %v: an entry followed purge-ns", kinds)
 	}
 }

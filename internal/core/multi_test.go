@@ -22,13 +22,17 @@ type discardPurger struct{}
 func (discardPurger) PurgeTags([]string) {}
 
 // openInstance opens an engine on url, with blob files in dir.
-func openInstance(t *testing.T, url, dir string) *Engine {
+func openInstance(t *testing.T, url, dir string, opts ...func(*Options)) *Engine {
 	t.Helper()
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	e, err := Open(Options{Path: url, BlobStore: dirBlobs(t, dir), AuthDisabled: true, RetentionInterval: -1,
-		Limits: lim, TailInterval: tailEvery, Purger: discardPurger{}})
+	o := Options{Path: url, BlobStore: dirBlobs(t, dir), AuthDisabled: true, RetentionInterval: -1,
+		Limits: lim, TailInterval: tailEvery, Purger: discardPurger{}}
+	for _, f := range opts {
+		f(&o)
+	}
+	e, err := Open(o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,9 +42,9 @@ func openInstance(t *testing.T, url, dir string) *Engine {
 
 // twoInstances opens two engines on a fresh database, sharing a blob
 // directory.
-func twoInstances(t *testing.T) (*Engine, *Engine) {
+func twoInstances(t *testing.T, opts ...func(*Options)) (*Engine, *Engine) {
 	url, dir := pgtest.NewDB(t), t.TempDir()
-	return openInstance(t, url, dir), openInstance(t, url, dir)
+	return openInstance(t, url, dir, opts...), openInstance(t, url, dir, opts...)
 }
 
 var who = Request{Cred: Credentials{Author: "a"}}
@@ -54,6 +58,17 @@ func mkNS(t *testing.T, e *Engine, ns string, doc map[string]any) string {
 		t.Fatal(err)
 	}
 	return res.ConfigID
+}
+
+// removeByHand leaves the rows of purged namespaces to removePurged.
+func removeByHand(o *Options) { o.RemovalInterval = -1 }
+
+// removePurged removes what is left of the purged namespaces, n of them.
+func removePurged(t *testing.T, e *Engine, n int) {
+	t.Helper()
+	if got, err := e.RemovePurged(context.Background()); err != nil || got != n {
+		t.Fatalf("removed %d purged namespaces, want %d: %v", got, n, err)
+	}
 }
 
 // put writes {"n": n} to ns/name: a create with ifMatch "", else an append.

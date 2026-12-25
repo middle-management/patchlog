@@ -691,10 +691,10 @@ make up-pg     # the compose stack with a postgres:16 container (compose.postgre
   pointers are micro-cached for at most that long. A wake-up for another instance's write can
   be later while an older write transaction is still running (the tailer never skips one).
 - **Background loops** that must run once per deployment (the retention applier, epoch
-  rotation, the blob sweeps, second CDN purges) run on
+  rotation, the blob sweeps, second CDN purges, the removal of purged namespaces) run on
   the instance holding a session-level advisory lock (class `0x504d`); another one takes over
   when it goes away. Before each step of a job (a resource pruned, a namespace swept, a base
-  followed, a purge resent) the leader checks on its connection that it still holds the lock,
+  followed, a purge resent, some rows of a purged namespace removed) the leader checks on its connection that it still holds the lock,
   so a leader that lost its session stops; steps are idempotent.
 - **Second CDN purge** (D.8). A stale instance, a lagging replica or a response already under
   way may hand the CDN content just purged. So the transaction that commits a CDN tag purge
@@ -1952,6 +1952,17 @@ patchlog archive restore --db patchlog.db [--from file:///moved/archive] [--ns N
   namespace. `/retention` needs a `*` key, the same authority that may prune without an archive.
 - **Restore is offline.** It re-inserts every archived patch set whose recomputed id matches the
   kept row, then clears the horizon.
+
+### Removing purged namespaces
+
+`DELETE /ns/{ns}` answers `204` before the namespace's rows and blob files are gone (§8.5 allows
+it): the purge queues the namespace in `purge_removals`, and the leader removes the rest in
+transactions of about 20 ms each (`internal/core/purgeremoval.go`), so other writes wait no longer
+than that. It starts right after the purge (within `RemovalInterval`, 10 s, where another instance
+is the leader), and carries on after a restart. From the `204` on every request is answered
+`410`, and a schema revision the namespace held is gone for references. Until the removal ends,
+documents of a namespace not encrypted at rest are still in the database file: `SELECT COUNT(*)
+FROM purge_removals` is 0 once nothing is left.
 
 ### Encryption at rest (Addendum E.1)
 
@@ -3838,9 +3849,9 @@ register a namespace it can't read (§C.2 item 2, v0.73).
 
 A purged namespace (§5, §8.5, §12; v0.91) keeps only its name, which stays reserved, and the
 id of its `purge-ns` entry: its log, namespace documents, resources and revisions, their ids,
-authors and grant references, blobs, keys and sealed bytes all go in the purge's transaction
-(migration `035_purged_namespaces_keep_name_and_purge_id`, `033_…` on SQLite, deletes the same
-for namespaces purged before it). Every request to `/r/{ns}/…` or `/ns/{ns}` and below, reads and
+authors and grant references, blobs, keys and sealed bytes all go. The purge's transaction
+destroys the keys, deletes the archives and marks the namespace purged; the rest is
+[removed in the background](#removing-purged-namespaces), and nothing reads it meanwhile. Every request to `/r/{ns}/…` or `/ns/{ns}` and below, reads and
 writes, logs, events, long-polls, `/principal`, `/keys`, filtered URLs and blob uploads included,
 answers `410` with `code: "purged"` and `head`, that id, whatever the grant (none, an expired or
 unknown-key grant, one for another namespace, an operator's), right after the request's own

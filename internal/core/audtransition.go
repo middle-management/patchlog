@@ -74,7 +74,7 @@ func (e *Engine) loadAudTransition(ctx context.Context) error {
 	tr := &audTransition{at: at, cfgAt: map[int64]int64{}}
 	var longest time.Duration
 	err = e.read(ctx, func(t *tx) error {
-		rows, err := t.Query(`SELECT ns, MAX(seq) FROM ns_config WHERE created <= ? GROUP BY ns`, atMs)
+		rows, err := t.Query(`SELECT ns, MAX(seq) FROM ns_config WHERE created <= ? AND `+notRemoving("ns")+` GROUP BY ns`, atMs)
 		if err != nil {
 			return err
 		}

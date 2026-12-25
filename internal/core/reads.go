@@ -41,13 +41,13 @@ func nfNS(public bool) *Error {
 // before every step of §7, not_offered and the 404 of an unknown id
 // included. Code "purged", with head, the ns_id of its purge-ns entry,
 // which is all a purged namespace keeps but its name (§5): the namespace
-// row's head_id (trimPurgedNS).
+// row's head_id (markPurged).
 func (t *tx) purgedNS(n *nsRow) *Error {
 	return apiErr(410, "purged", "head", t.purgeID(n).String())
 }
 
 // purgeID is the id of purged namespace n's purge-ns entry, as its row
-// keeps it (trimPurgedNS).
+// keeps it (markPurged).
 func (t *tx) purgeID(n *nsRow) ids.ID {
 	var b []byte
 	t.must(t.QueryRow(`SELECT head_id FROM namespaces WHERE ns = ?`, n.id).Scan(&b))

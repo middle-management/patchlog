@@ -10,6 +10,13 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Storage
+
+- Purging a namespace no longer holds off other writes: `DELETE /ns/{ns}` answers `204` once its keys
+  are destroyed, and the rest is [removed in the background](docs/GUIDE.md#removing-purged-namespaces).
+
 ## v0.41.1
 
 ### Fixes

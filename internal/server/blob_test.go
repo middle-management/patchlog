@@ -351,6 +351,10 @@ func TestBlobNamespacePurge(t *testing.T) {
 	expect(t, e.patchNS("z", ops(op("add", "/frozen", true)), ""), 201)
 	expect(t, e.do(req{method: "POST", path: "/ns/z/purge", ifMatch: e.nsHead("z"), author: "admin"}), 204)
 	expect(t, e.get(blobPath("z", "a", bid)), 410)
+	// The rest goes in the background: done once this returns, whoever did it.
+	if _, err := e.e.RemovePurged(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if s := e.blobStats(); s.Attached != 0 || s.Pending != 0 || s.Bytes != 0 {
 		t.Fatalf("stats %+v", s)
 	}
