@@ -1372,7 +1372,7 @@ var purgedNSTrim = []string{
 // the namespace's waiters, its log rows being gone (tailer.go).
 func (t *tx) trimPurgedNS(n *nsRow, purge ids.ID) {
 	for _, q := range purgedNSTrim {
-		_, err := t.Exec(q, n.id)
+		_, err := t.execLong(q, n.id)
 		t.must(err)
 	}
 	t.releaseShared(n.id)

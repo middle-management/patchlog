@@ -256,7 +256,7 @@ type Engine struct {
 	db        *sql.DB
 	pg        bool // Postgres (Addendum D.8), not SQLite
 	opt       Options
-	mu        sync.Mutex // serialises write transactions
+	mu        writerLock // serialises write transactions (SQLite)
 	blobs     BlobStore  // nil: in the database
 	validator *schema.Validator
 	validated validatedDocs // revisions this engine found valid (validateStep)
@@ -1028,7 +1028,9 @@ func (e *Engine) update(ctx context.Context, f func(t *tx) error) (err error) {
 func (e *Engine) update1(ctx context.Context, f func(t *tx) error) (rotate []string, err error) {
 	if !e.pg {
 		e.stmts.prepare(e.db)
-		e.mu.Lock()
+		if err := e.mu.LockContext(ctx); err != nil {
+			return nil, err // it left the queue: nothing was written
+		}
 		defer e.mu.Unlock()
 		rotate, err = e.updateOnce(ctx, f, nil, nil)
 		if err != nil && isRemoved(err) && ctx.Err() == nil {

@@ -603,7 +603,7 @@ func (t *tx) purgeBlobs(where string, args ...any) {
 		rows.Close()
 	}
 	for _, table := range []string{"blobs", "blob_pending", "blob_refs"} {
-		_, err := t.Exec(`DELETE FROM `+table+` WHERE `+where, args...)
+		_, err := t.execLong(`DELETE FROM `+table+` WHERE `+where, args...)
 		t.must(err)
 	}
 	own := `owner <> 0 AND owner IN (SELECT res FROM resources WHERE ` + where + `)`
@@ -615,7 +615,7 @@ func (t *tx) purgeBlobs(where string, args ...any) {
 		t.dropFile(f)
 	}
 	rows.Close()
-	_, err = t.Exec(`DELETE FROM blob_bytes WHERE `+own, args...)
+	_, err = t.execLong(`DELETE FROM blob_bytes WHERE `+own, args...)
 	t.must(err)
 	for _, h := range shared {
 		t.gcBytes(0, h)

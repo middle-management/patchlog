@@ -10,6 +10,19 @@ How to write an entry (each version's section becomes its GitHub release notes):
   the commit message or the docs, and the entry may link there.
 -->
 
+## Unreleased
+
+### Fixes
+
+- Purging a namespace no longer slows with the size of the whole database: minutes become seconds
+  or less, and other writes wait only that long.
+- A cancelled request leaves the write queue at once (SQLite), and a cancelled namespace purge stops
+  within the statement it is in.
+
+### Upgrading
+
+- The first start builds three indexes on `head_history` and `blobs`; writes wait for it.
+
 ## v0.41.0
 
 - `--server-timing` on `serve`, `index`, `streams` and `dav` adds a `Server-Timing` header: time in
