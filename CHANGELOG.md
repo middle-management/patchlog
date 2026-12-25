@@ -17,6 +17,8 @@ How to write an entry (each version's section becomes its GitHub release notes):
 - Purging a namespace no longer holds off other writes: `DELETE /ns/{ns}` answers `204` once its keys
   are destroyed, and the rest is [removed in the background](docs/GUIDE.md#removing-purged-namespaces).
 
+## v0.41.1
+
 ### Fixes
 
 - Purging a namespace no longer slows with the size of the whole database: minutes become seconds
