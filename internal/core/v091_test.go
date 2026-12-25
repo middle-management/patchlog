@@ -101,8 +101,7 @@ func v091PurgeNS(t *testing.T, e *Engine, ns string) string {
 // name, frozen and purged.
 func TestV091PurgedNamespaceKeepsNameAndPurgeID(t *testing.T) {
 	t.Parallel()
-	e := openInstance(t, pgtest.DB(t), t.TempDir())
-	ctx := context.Background()
+	e := openInstance(t, pgtest.DB(t), t.TempDir(), removeByHand)
 	mkNS(t, e, "old", map[string]any{"read": "public"})
 	v1, err := put(e, "old", "derby", "", 1)
 	if err != nil {
@@ -115,12 +114,26 @@ func TestV091PurgedNamespaceKeepsNameAndPurgeID(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := v091PurgeNS(t, e, "old")
+	// Before its rows are removed, as after.
+	if v091Rows(t, e, "old")["revisions"] == 0 {
+		t.Fatal("the purge removed the rows itself")
+	}
+	v091Answers(t, e, head, v1)
+	removePurged(t, e, 1)
 	for table, n := range v091Rows(t, e, "old") {
 		if n != 0 {
 			t.Errorf("%s keeps %d rows of the purged namespace", table, n)
 		}
 	}
-	_, err = e.NamespaceHead(ctx, "old", Credentials{})
+	v091Answers(t, e, head, v1)
+}
+
+// v091Answers checks what is answered for the purged namespace old, whose
+// resource derby had revision v1.
+func v091Answers(t *testing.T, e *Engine, head, v1 string) {
+	t.Helper()
+	ctx := context.Background()
+	_, err := e.NamespaceHead(ctx, "old", Credentials{})
 	v091Gone(t, "GET /ns/old", err, head)
 	_, err = e.NamespaceLog(ctx, "old", head, "", 10, Credentials{})
 	v091Gone(t, "its log at the purge-ns id", err, head)
@@ -172,7 +185,7 @@ func TestV091PurgedNamespaceKeepsNameAndPurgeID(t *testing.T) {
 // included.
 func TestV091PurgedBranchRow(t *testing.T) {
 	t.Parallel()
-	e := openInstance(t, pgtest.DB(t), t.TempDir())
+	e := openInstance(t, pgtest.DB(t), t.TempDir(), removeByHand)
 	ctx := context.Background()
 	mkNS(t, e, "docs", map[string]any{})
 	x, err := put(e, "docs", "x", "", 1)
@@ -194,6 +207,7 @@ func TestV091PurgedBranchRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := v091PurgeNS(t, e, "d-1")
+	removePurged(t, e, 1)
 	for table, n := range v091Rows(t, e, "d-1") {
 		if n != 0 {
 			t.Errorf("%s keeps %d rows of the purged branch", table, n)

@@ -67,7 +67,7 @@ func (f *collectFix) opts() Options {
 	lim := DefaultLimits()
 	fast := Rate{1e9, 1e9}
 	lim.RatePerResource, lim.RatePerPrincipal, lim.RatePerNamespace = fast, fast, fast
-	return Options{Path: f.path, Origin: "https://cms.example", BlobStore: f.blobs, OperatorKeys: f.ops, RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1,
+	return Options{Path: f.path, Origin: "https://cms.example", BlobStore: f.blobs, OperatorKeys: f.ops, RetentionInterval: -1, BlobSweepInterval: -1, RepurgeInterval: -1, RemovalInterval: -1,
 		Limits: lim, Purger: discardPurger{}, TailInterval: time.Hour}
 }
 
@@ -141,6 +141,13 @@ func (f *collectFix) freeze(e *Engine) string {
 
 func (f *collectFix) purge(e *Engine, head string) error {
 	_, err := e.PurgeNamespace(context.Background(), Request{NS: "gone", Cred: Credentials{Bearer: f.admin}}, head, false)
+	return err
+}
+
+// remove removes gone's rows, purged, in one transaction.
+func (f *collectFix) remove(e *Engine) error {
+	e.removalTurn = time.Hour
+	_, err := e.RemovePurged(context.Background())
 	return err
 }
 
@@ -239,6 +246,7 @@ func TestPurgeCollectsAuthorsAndGrants(t *testing.T) {
 	if err := f.purge(e, head); err != nil {
 		t.Fatal(err)
 	}
+	removePurged(t, e, 1)
 	// Shared rows stay, unique's go: its name and its stored grant, with
 	// its root sub.
 	for sub, gid := range map[string]string{"svc:admin": adminID, "svc:shared": sharedID, "op:root": ""} {
@@ -330,15 +338,18 @@ func holdCommit(e *Engine) (inside, release chan struct{}) {
 }
 
 // A write of another namespace reuses unique's author and grant while the
-// purge that removes them waits to commit: it waits for the purge, finds
+// removal that collects them waits to commit: it waits for it, finds
 // the rows gone, and is written again with rows of its own.
 func TestPGPurgeCollectWriteAfter(t *testing.T) {
 	f, a, b := collectInstances(t)
 	head := f.freeze(a)
 	old := f.rows(a, "svc:unique", f.uniqueID)
+	if err := f.purge(a, head); err != nil {
+		t.Fatal(err)
+	}
 	inside, release := holdCommit(a)
 	purged := make(chan error, 1)
-	go func() { purged <- f.purge(a, head) }()
+	go func() { purged <- f.remove(a) }()
 	<-inside
 	wrote := make(chan error, 1)
 	go func() {
@@ -346,7 +357,7 @@ func TestPGPurgeCollectWriteAfter(t *testing.T) {
 		wrote <- err
 	}()
 	if !waitFor(5*time.Second, func() bool { return waiting(b) > 0 }) {
-		t.Fatal("the write doesn't wait for the purge")
+		t.Fatal("the write doesn't wait for the removal")
 	}
 	close(release)
 	if err := <-purged; err != nil {
@@ -365,7 +376,7 @@ func TestPGPurgeCollectWriteAfter(t *testing.T) {
 }
 
 // The write reuses unique's author and grant first and commits after the
-// purge has begun: the purge waits for it and keeps the rows, which keep
+// removal has begun: the removal waits for it and keeps the rows, which keep
 // now refers to.
 func TestPGPurgeCollectWriteBefore(t *testing.T) {
 	f, a, b := collectInstances(t)
@@ -378,10 +389,13 @@ func TestPGPurgeCollectWriteBefore(t *testing.T) {
 		wrote <- err
 	}()
 	<-inside
+	if err := f.purge(a, head); err != nil {
+		t.Fatal(err)
+	}
 	purged := make(chan error, 1)
-	go func() { purged <- f.purge(a, head) }()
+	go func() { purged <- f.remove(a) }()
 	if !waitFor(5*time.Second, func() bool { return waiting(a) > 0 }) {
-		t.Fatal("the purge doesn't wait for the write")
+		t.Fatal("the removal doesn't wait for the write")
 	}
 	close(release)
 	if err := <-wrote; err != nil {
@@ -410,6 +424,7 @@ func TestPGPurgeCollectStaleInstanceCache(t *testing.T) {
 	if err := f.purge(a, f.freeze(a)); err != nil {
 		t.Fatal(err)
 	}
+	removePurged(t, a, 1)
 	if v, ok := b.ids.authors.Load("svc:unique"); !ok || v.(int64) != old.author {
 		t.Fatalf("b forgot unique's id before writing (%v): the test needs it cached", v)
 	}

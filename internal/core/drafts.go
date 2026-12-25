@@ -197,17 +197,18 @@ func (t *tx) copyRows(id ids.ID, name string) []copyRow {
 // once a resource of that name, in every namespace. In SQLite the CROSS
 // JOIN keeps the order and +s.name leaves the name's index out; on
 // Postgres the resource is a LATERAL subquery that OFFSET 0 keeps from
-// being flattened into a join (TestIDKeyPlans).
+// being flattened into a join (TestIDKeyPlans). A purged namespace holds no
+// copy, though its rows may not be removed yet (purgeremoval.go).
 var copyRowsSQL = [2]string{copyRowsSQLOf(false), copyRowsSQLOf(true)}
 
 func copyRowsSQLOf(pg bool) string {
 	if pg {
 		return `SELECT r.seq, s.ns, s.res, s.state FROM revisions r,
 		LATERAL (SELECT ns, res, state, name FROM resources WHERE res = r.res OFFSET 0) s
-		WHERE ` + idIsSQL(pg, "r.id") + ` AND r.kind = 0 AND s.name = ? ORDER BY s.ns, r.seq`
+		WHERE ` + idIsSQL(pg, "r.id") + ` AND r.kind = 0 AND s.name = ? AND ` + notRemoving("s.ns") + ` ORDER BY s.ns, r.seq`
 	}
 	return `SELECT r.seq, s.ns, s.res, s.state FROM revisions r CROSS JOIN resources s
-		WHERE ` + idIsSQL(pg, "r.id") + ` AND r.kind = 0 AND s.res = r.res AND +s.name = ? ORDER BY s.ns, r.seq`
+		WHERE ` + idIsSQL(pg, "r.id") + ` AND r.kind = 0 AND s.res = r.res AND +s.name = ? AND ` + notRemoving("s.ns") + ` ORDER BY s.ns, r.seq`
 }
 
 // credsRead reports whether any of creds may read resource name of n

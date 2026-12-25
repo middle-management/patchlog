@@ -175,7 +175,7 @@ func (t *tx) firstGrantEntry(id []byte, ns int64, bound sql.NullInt64) (string, 
 // A database it can't read is no failure of the check's.
 func (e *Engine) checkDerived(ctx context.Context) error {
 	rows, err := e.db.QueryContext(ctx, `SELECT l.id, p.id, `+derivedCols+` FROM ns_log l LEFT JOIN ns_log p ON p.seq = l.prev_seq`+derivedJoins+`
-		WHERE `+derivedCond)
+		WHERE `+notRemoving("l.ns")+` AND `+derivedCond)
 	if err != nil {
 		return nil
 	}
@@ -202,10 +202,10 @@ func (e *Engine) checkDerived(ctx context.Context) error {
 	rows.Close()
 	// The rows written once in place of indexes, against the entries.
 	for _, q := range []string{
-		`SELECT COUNT(*) FROM ns_config c WHERE c.first_seq IS DISTINCT FROM (SELECT MIN(l.seq) FROM ns_log l WHERE l.ns = c.ns AND l.config_seq = c.seq)`,
+		`SELECT COUNT(*) FROM ns_config c WHERE c.first_seq IS DISTINCT FROM (SELECT MIN(l.seq) FROM ns_log l WHERE l.ns = c.ns AND l.config_seq = c.seq) AND ` + notRemoving("c.ns"),
 		`SELECT COUNT(*) FROM (SELECT COALESCE(l.grant_ref, g.ref) AS ref, l.ns, MIN(l.seq) AS s FROM ns_log l LEFT JOIN grants g ON g.id = l.grant_id
 			WHERE l.grant_id IS NOT NULL OR l.grant_ref IS NOT NULL GROUP BY COALESCE(l.grant_ref, g.ref), l.ns) w
-			FULL JOIN ns_grants f ON f.grant_ref = w.ref AND f.ns = w.ns WHERE f.first_seq IS DISTINCT FROM w.s`,
+			FULL JOIN ns_grants f ON f.grant_ref = w.ref AND f.ns = w.ns WHERE f.first_seq IS DISTINCT FROM w.s AND ` + notRemoving("COALESCE(f.ns, w.ns)"),
 	} {
 		var bad int
 		if err := e.db.QueryRowContext(ctx, q).Scan(&bad); err != nil {

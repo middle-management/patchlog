@@ -205,6 +205,11 @@ type Options struct {
 	// are due. Zero means ten seconds; negative disables the loop
 	// (Repurge still sends them).
 	RepurgeInterval time.Duration
+	// RemovalInterval is how often the leader looks for purged namespaces
+	// whose rows are left to remove (purgeremoval.go), beside at its start
+	// and after its own purges. Zero means ten seconds; negative disables
+	// the loop (RemovePurged still removes them).
+	RemovalInterval time.Duration
 	// FollowPurges follows the purges of trusted origins after imports
 	// (§G.1, purgefollow.go).
 	FollowPurges FollowPurgesOptions
@@ -291,8 +296,8 @@ type Engine struct {
 	schemaScans atomic.Int64
 	cfgMu       sync.Mutex
 	cfgCache    map[int64]*Config
-	// trims counts the namespace purges this engine committed, which
-	// delete rows (trimPurgedNS): on SQLite a row's seq may be given again
+	// trims counts the namespace purges this engine committed, whose rows
+	// are then removed (purgeremoval.go): on SQLite a row's seq may be given again
 	// once the rows above it are gone, so a cache keyed by seq or res is
 	// flushed after such a commit, and a transaction that began before it
 	// caches nothing more (tx.trimGen, cacheable).
@@ -315,8 +320,12 @@ type Engine struct {
 	quiet     quietCache
 	liveQuiet atomic.Int64
 	stop      chan struct{}
-	bg        sync.WaitGroup
-	closeOnce sync.Once
+	// removeDue wakes removalLoop after a namespace purge.
+	removeDue chan struct{}
+	// removalTurn is defaultRemovalTurn, or a test's.
+	removalTurn time.Duration
+	bg          sync.WaitGroup
+	closeOnce   sync.Once
 	// grantRoots are the root sub and kid of stored grants (grantref.go).
 	grantRoots grantRootCache
 	// retentionSkipped remembers retention rules already logged as
@@ -495,7 +504,8 @@ func Open(opt Options) (*Engine, error) {
 		deks:       newDEKCache(4096),
 		cfgCache:   map[int64]*Config{},
 		stop:       make(chan struct{}),
-		started:    opt.Now().UTC(),
+		removeDue:  make(chan struct{}, 1), removalTurn: defaultRemovalTurn,
+		started: opt.Now().UTC(),
 	}
 	e.refsCache.MaxEntries = 65536
 	e.viewHeld.MaxEntries = 65536
@@ -579,6 +589,13 @@ func Open(opt Options) (*Engine, error) {
 	if e.opt.RepurgeDelay > 0 && e.opt.RepurgeInterval > 0 {
 		e.bg.Add(1)
 		go e.repurgeLoop(e.opt.RepurgeInterval)
+	}
+	if e.opt.RemovalInterval == 0 {
+		e.opt.RemovalInterval = 10 * time.Second
+	}
+	if e.opt.RemovalInterval > 0 {
+		e.bg.Add(1)
+		go e.removalLoop(e.opt.RemovalInterval)
 	}
 	if e.opt.FollowPurges.Interval == 0 {
 		e.opt.FollowPurges.Interval = 5 * time.Minute
@@ -741,11 +758,11 @@ type tx struct {
 	// appended: what a CDN purge it sends is keyed on (repurge.go).
 	lastNS    int64
 	flushDocs bool
-	// trimmed marks a write that deleted a purged namespace's rows
-	// (trimPurgedNS), and trimGen is Engine.trims as the transaction
+	// purgedNSs marks a write that purged a namespace (markPurged), whose
+	// rows are then removed, and trimGen is Engine.trims as the transaction
 	// began (cacheable).
-	trimmed bool
-	trimGen int64
+	purgedNSs bool
+	trimGen   int64
 	// sharedAuthors and sharedGrants are the authors and grants the
 	// namespaces this transaction purged referred to (releaseShared), and
 	// removedShared marks a write that removed some of them, which no
@@ -1151,8 +1168,8 @@ func (e *Engine) updateOnce(ctx context.Context, f func(t *tx) error, want map[i
 		return nil, err
 	}
 	e.removeFiles(t.dropFiles)
-	if t.trimmed {
-		// Rows are gone whose seqs and res SQLite may give again: what is
+	if t.purgedNSs {
+		// Rows go from now on whose seqs and res SQLite may give again: what is
 		// cached by them goes, and no transaction older than this commit
 		// caches more (cacheable).
 		e.trims.Add(1)
@@ -1160,6 +1177,10 @@ func (e *Engine) updateOnce(ctx context.Context, f func(t *tx) error, want map[i
 		e.cfgCache = map[int64]*Config{}
 		e.cfgMu.Unlock()
 		e.deks.flush()
+		select {
+		case e.removeDue <- struct{}{}:
+		default:
+		}
 	}
 	if t.removedShared {
 		// Authors and grants are gone (collectShared): no cache keeps

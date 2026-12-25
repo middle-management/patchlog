@@ -368,7 +368,7 @@ func (t *tx) operatorKeysAt(created time.Time) []ArchiveCandidateKey {
 			// In force from the deployment's first namespace entry, as
 			// Engine.OperatorKeyHistory publishes it.
 			var ms sql.NullInt64
-			t.must(t.QueryRow(`SELECT MIN(` + nsLogCreated + `) FROM ns_log l WHERE l.seq = (SELECT MIN(seq) FROM ns_log)`).Scan(&ms))
+			t.must(t.QueryRow(firstEntrySQL).Scan(&ms))
 			first = t.e.started
 			if ms.Valid {
 				first = time.UnixMilli(ms.Int64).UTC()

@@ -1362,7 +1362,7 @@ func (e *Engine) sizeFiles(ctx context.Context, s *BlobStats, files []string) er
 func (e *Engine) SweepBlobs(ctx context.Context) (int, error) {
 	var nss []int64
 	err := e.read(ctx, func(t *tx) error {
-		rows, err := t.Query(`SELECT DISTINCT r.ns FROM blob_pending p JOIN resources r ON r.res = p.res ORDER BY r.ns`)
+		rows, err := t.Query(`SELECT DISTINCT r.ns FROM blob_pending p JOIN resources r ON r.res = p.res WHERE ` + notRemoving("r.ns") + ` ORDER BY r.ns`)
 		t.must(err)
 		for rows.Next() {
 			var ns int64
