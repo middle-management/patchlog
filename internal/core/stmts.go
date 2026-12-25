@@ -138,6 +138,18 @@ func (t *tx) Query(q string, args ...any) (*sql.Rows, error) {
 }
 
 func (t *tx) Exec(q string, args ...any) (sql.Result, error) {
+	return t.exec(context.Background(), q, args)
+}
+
+// execLong is Exec for a statement whose work grows with a namespace (a
+// purge's deletes): it stops within the statement once the request is
+// cancelled, not only before the next one, so the transaction rolls back
+// and gives the writer up at once.
+func (t *tx) execLong(q string, args ...any) (sql.Result, error) {
+	return t.exec(t.ctx, q, args)
+}
+
+func (t *tx) exec(ctx context.Context, q string, args []any) (sql.Result, error) {
 	if t.solo {
 		panic(errNeedsTx) // a read writes nothing
 	}
@@ -149,12 +161,12 @@ func (t *tx) Exec(q string, args ...any) (sql.Result, error) {
 	}
 	t.wrote()
 	if t.e.pg {
-		return t.Tx.Exec(rebind(q), pgArgs(args)...)
+		return t.Tx.ExecContext(ctx, rebind(q), pgArgs(args)...)
 	}
 	if s := t.e.stmts.get(q); s != nil {
-		return t.Tx.StmtContext(context.Background(), s).Exec(args...)
+		return t.Tx.StmtContext(ctx, s).ExecContext(ctx, args...)
 	}
-	return t.Tx.Exec(q, args...)
+	return t.Tx.ExecContext(ctx, q, args...)
 }
 
 // insert runs an INSERT … RETURNING of one integer key and returns the
